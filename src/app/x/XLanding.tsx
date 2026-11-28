@@ -108,7 +108,7 @@ export default function XLanding() {
           ))}
         </ol>
         <p className={`${PROSE} mt-6 text-[17px] leading-snug text-black/55`}>
-          $10 a month. no card until you&apos;ve seen it.
+          free up to 100 memories. $10 a month for unlimited. no card to start.
         </p>
       </main>
 

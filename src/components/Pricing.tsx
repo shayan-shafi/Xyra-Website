@@ -26,8 +26,8 @@ export default function Pricing() {
   return (
     <section id="pricing" ref={sectionRef} className="scroll-mt-16 px-6 sm:px-12 lg:px-20 py-24 md:py-32">
       <div className="mx-auto max-w-5xl">
-        <h2 className={`${SERIF} text-5xl sm:text-6xl lg:text-7xl font-medium text-black tracking-tight leading-[1.05]`}>one plan.</h2>
-        <p className={`${PROSE} mt-4 text-lg sm:text-xl text-black/60 max-w-md`}>a seat is one person and their brain. everything is in it.</p>
+        <h2 className={`${SERIF} text-5xl sm:text-6xl lg:text-7xl font-medium text-black tracking-tight leading-[1.05]`}>free to start.</h2>
+        <p className={`${PROSE} mt-4 text-lg sm:text-xl text-black/60 max-w-md`}>your first 100 memories are free, for good. a memory is a fact, a board row, or 280 characters of a note.</p>
 
         <motion.div
           ref={cardRef}
@@ -44,11 +44,11 @@ export default function Pricing() {
               <div className="mt-6 flex items-end gap-3">
                 <span className={`${SERIF} text-[88px] sm:text-[104px] font-medium leading-[0.85] tracking-tight`}>$10</span>
                 <span className={`${MONO} pb-2 text-xs leading-relaxed text-white/60`}>
-                  a seat
+                  unlimited
                   <br />a month
                 </span>
               </div>
-              <p className={`${PROSE} mt-6 text-lg leading-snug text-white/70`}>no tiers and nothing held back for a bigger plan.</p>
+              <p className={`${PROSE} mt-6 text-lg leading-snug text-white/70`}>for when 100 isn&apos;t enough. free has every board, every connector and every ai; unlimited just keeps adding.</p>
             </div>
             <div>
               <StartButton
@@ -57,7 +57,7 @@ export default function Pricing() {
                 className={`${MONO} inline-flex w-full items-center justify-center rounded-full bg-white px-6 py-3.5 text-xs tracking-wide text-black transition-colors hover:bg-white/85`}
               />
               <p className={`${MONO} mt-4 text-[10px] leading-relaxed text-white/45`}>
-                billed monthly through stripe. cancel any time in settings and keep access to the end of the month you paid for.
+                billed monthly through stripe. cancel any time in settings: unlimited runs to the end of the month you paid for, then your brain stays free and all of it stays yours.
               </p>
             </div>
           </div>

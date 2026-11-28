@@ -2,7 +2,7 @@
 // privacy side lives in privacy.ts and these terms point at it rather than
 // repeating it.
 
-export const TERMS_UPDATED = "17 October 2026";
+export const TERMS_UPDATED = "28 November 2026";
 
 export const TERMS_MD = `
 These terms are an agreement between you and **Xyra AI, Inc.** ("Xyra", "we", "us") for your use of the Xyra app, the web app at app.xyra.dev, and xyra.dev (together, "Xyra"). By creating an account or using Xyra, you agree to them. If you do not agree, please do not use Xyra.
@@ -19,12 +19,16 @@ You must be at least 13 years old. If you are under 18, you need a parent or gua
 
 Xyra is in an early access stage. Features will change, some will break, and some may be removed. We will try hard not to lose your data, but you should not rely on Xyra as the only copy of anything important.
 
-## 3. Subscriptions
+## 3. The free plan and subscriptions
 
-Some of Xyra requires a paid subscription, currently $10 per month in US dollars, billed through Stripe.
+Xyra is **free up to 100 memories**. A memory is one fact Xyra keeps about you, one row on a board, or each 280 characters of a note. An account that joined with a friend's invite gets 150. Forgetting or deleting something frees its space.
+
+When a free account reaches its limit, everything in it stays yours to read, edit, delete and ask about, but nothing new can be added: not by you, not by Xyra, not by an AI app you connected, and not by a connector. We never delete your content because you are over the limit.
+
+Unlimited memories need a paid subscription, currently $10 per month in US dollars, billed through Stripe.
 
 - Your subscription **renews automatically** each month until you cancel.
-- You can **cancel any time** from Settings → Subscription. You keep access until the end of the period you paid for, and you will not be charged again.
+- You can **cancel any time** from Settings → Subscription. You keep unlimited until the end of the period you paid for, and you will not be charged again. After that your account is on the free plan: nothing is deleted, and if you are over the free limit you can't add more until you are under it or subscribe again.
 - Payments are not refunded for partial months, except where the law requires it.
 - If we change the price, we will tell you before it applies to you, and you can cancel before then.
 

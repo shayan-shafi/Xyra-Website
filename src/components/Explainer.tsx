@@ -118,7 +118,7 @@ export default function Explainer() {
       {/* ── Section 3: socials — feedback ticker + reels ─────────── */}
       <Socials />
 
-      {/* ── Section 4: one plan, $10 a seat ──────────────────────── */}
+      {/* ── Section 4: free up to 100 memories, $10 unlimited ─────── */}
       <Pricing />
 
       {/* ── Section 5: the ask ──────────────────────────────────── */}

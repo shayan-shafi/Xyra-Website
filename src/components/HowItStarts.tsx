@@ -196,7 +196,7 @@ export default function HowItStarts() {
             location="how_it_starts"
             className={`${MONO} inline-flex items-center rounded-full bg-black px-6 py-3 text-xs tracking-wide text-white transition-colors hover:bg-black/85`}
           />
-          <span className={`${MONO} text-[11px] text-black/45`}>no card to start. $10 a seat a month once you&apos;ve seen it.</span>
+          <span className={`${MONO} text-[11px] text-black/45`}>no card to start. free up to 100 memories, $10 a month for unlimited.</span>
         </div>
       </div>
     </section>
