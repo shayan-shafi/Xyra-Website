@@ -9,7 +9,7 @@
 // (Schibsted Grotesk), big numbers with grey units, the dither as the one
 // texture. The brain shown is the hero's made-up UT junior, never real data.
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView } from "framer-motion";
 import { track } from "@/lib/analytics";
 import StartButton from "@/components/StartButton";
@@ -212,88 +212,96 @@ function EveryScene() {
 
 const SCENES: Record<StepId, () => React.JSX.Element> = { connect: ConnectScene, ask: AskScene, fill: FillScene, every: EveryScene };
 
-// ── the proofs under the stage ───────────────────────────────────────────────
+// ── why it's better: the intro you stop retyping ─────────────────────────────
 
-function Big({ n, unit }: { n: string; unit: string }) {
+const INTRO = "quick context before we start: i'm a junior at UT studying econ, going for product roles. i lift push / pull / legs at 6pm, i'm allergic to peanuts, i'm building a budgeting app on weekends, and i like short, direct answers.";
+const INTRO_WORDS = INTRO.split(/\s+/).length;
+const ASK_WORDS = ASK.split(/\s+/).length;
+const STACK_MAX = AGENT_NAMES.length;
+const ACCENT = "#2b4cf0";
+
+/**
+ * An isometric stack of `n` sheets (room for STACK_MAX), drawn in cell units and
+ * shaded per face: a light top with a crisp rim, a mid left edge, a dark right
+ * edge. A fractional `n` drops the newest sheet in from above.
+ */
+const sheetField = (n: number) => (u: number, v: number, cols: number, rows: number) => {
+  const x = u * cols, y = v * rows;
+  const t = rows * 0.045, gap = rows * 0.03, step = t + gap;
+  const b = Math.min(rows * 0.27, cols * 0.23), a = b * 2;
+  const cx = cols / 2, y0 = rows - t - b - 1;
+  const d = Math.abs(x - cx) / a;
+  if (d > 1) return 0;
+  const half = b * (1 - d);
+  const top = Math.ceil(n) - 1;
+  for (let k = top; k >= 0; k--) {
+    const drop = k === top ? (1 - (n - k)) * step * 4 : 0;
+    const yk = y0 - k * step - drop;
+    const dy = Math.abs(y - yk);
+    if (dy <= half) {
+      const rim = half - dy < 1.1 || (1 - d) * a < 1.6;
+      return rim ? 0.97 : 0.08 + 0.1 * ((y - yk + half) / (2 * half + 0.001));
+    }
+    if (y > yk + half && y <= yk + half + t) return x < cx ? 0.5 : 0.85;
+  }
+  return 0;
+};
+
+function Big({ n, unit }: { n: string | number; unit: string }) {
   return (
-    <div className="flex items-baseline gap-2">
-      <span className="text-[64px] font-medium leading-[0.9] tracking-[-0.045em] text-[#141414] tabular-nums lg:text-[76px]">{n}</span>
-      <span className="text-[26px] font-medium tracking-[-0.02em] text-[#8e8c88] lg:text-[30px]">{unit}</span>
+    <div className="flex items-baseline gap-2.5">
+      <span className="text-[64px] font-medium leading-[0.9] tracking-[-0.045em] text-[#141414] tabular-nums lg:text-[80px]">{n}</span>
+      <span className="text-[26px] font-medium tracking-[-0.02em] text-[#8e8c88] lg:text-[32px]">{unit}</span>
     </div>
   );
 }
 
-/** One intro as a dithered column, rising from the bottom as `v` goes 0 → 1. */
-const stackField = (v: number) => (_u: number, w: number) => (1 - w <= v ? 0.14 + 0.36 * w : 0.02);
-const brainField = (v: number) => (_u: number, w: number) => (1 - w <= v ? 0.99 - 0.3 * w : 0);
-
-/** Six intros (one per ai, dithered grey) against one brain (solid ink) that all six read. */
-function IntrosPicture({ on }: { on: boolean }) {
-  const grow = useProgress(on, 1600, 200);
-  const one = useProgress(on, 900, 1500);
+function Legend({ color, children }: { color: string; children: React.ReactNode }) {
   return (
-    <div className="grid grid-cols-[1fr_auto] items-end gap-6 sm:gap-10">
-      <div>
-        <div className="flex h-[120px] items-end gap-2 sm:gap-3">
-          {AGENT_NAMES.map((a, i) => {
-            const h = Math.max(0, Math.min(1, grow * 6 - i));
-            return (
-              <div key={a} className="flex h-full flex-1 flex-col justify-end">
-                <div className="h-full w-full"><Dither field={stackField(h)} frame={h} cell={3} color={INK} /></div>
-              </div>
-            );
-          })}
-        </div>
-        <div className="mt-2.5 flex gap-2 sm:gap-3">
-          {AGENT_NAMES.map((a) => <div key={a} className="flex flex-1 justify-center"><AgentMark name={a} size={15} /></div>)}
-        </div>
-        <div className="mt-3 text-[14px] text-[#6b6a68]">without xyra: you introduce yourself six times</div>
+    <div className="flex items-center gap-2.5 text-[17px] text-[#141414]">
+      <span className="h-3 w-3 rounded-full border-[2.5px]" style={{ borderColor: color }} />
+      {children}
+    </div>
+  );
+}
+
+function WithoutSide({ on }: { on: boolean }) {
+  const p = useProgress(on, 3200, 300);
+  const n = STACK_MAX * p;
+  const field = useMemo(() => sheetField(n), [n]);
+  return (
+    <div className="flex flex-col gap-6 p-7 sm:p-10">
+      <Legend color="#9a9893">without xyra</Legend>
+      <Big n={Math.round(INTRO_WORDS * n)} unit="words" />
+      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">the same intro, typed into every ai you use. and again whenever one forgets.</p>
+      <div className="h-[230px] w-full max-w-[340px] self-center sm:h-[260px]">
+        <Dither field={field} frame={n} cell={2} color="#8e8c88" label={`${STACK_MAX} copies of the same intro`} />
       </div>
-      <div className="w-[72px] sm:w-[92px]">
-        <div className="flex h-[120px] items-end">
-          <div className="h-full w-full"><Dither field={brainField(one)} frame={one} cell={3} /></div>
+      <div className="rounded-[18px] border border-black/[0.07] bg-[#f6f5f2] px-4 py-3">
+        <div className="mb-2 flex items-center gap-2">
+          {AGENT_NAMES.map((a) => <AgentMark key={a} name={a} size={14} />)}
+          <span className="ml-1 text-[14px] text-[#6b6a68]">× {STACK_MAX}</span>
         </div>
-        <div className="mt-2.5 text-center text-[15px] font-medium text-[#141414]">xyra</div>
-        <div className="mt-3 text-[14px] leading-snug text-[#6b6a68] sm:whitespace-nowrap">with xyra: once</div>
+        <p className="line-clamp-2 text-[15px] leading-snug text-[#6b6a68]">{INTRO}</p>
       </div>
     </div>
   );
 }
 
-function ImportPicture({ on }: { on: boolean }) {
-  const p = useProgress(on, 2200, 300);
-  const field = useMemo(() => barField(p), [p]);
+function WithSide({ on }: { on: boolean }) {
+  const p = useProgress(on, 900, 2600);
+  const field = useMemo(() => sheetField(p), [p]);
   return (
-    <div>
-      <div className="rounded-[18px] rounded-br-md bg-[#141414] px-4 py-3 text-[15px] leading-snug text-white">{ASK}</div>
-      <div className="mt-5 h-[22px] w-full"><Dither field={field} frame={p} cell={2} /></div>
-      <div className="mt-2.5 flex justify-between text-[14px] text-[#6b6a68]">
-        <span>importing from claude</span>
-        <span className="tabular-nums text-[#141414]">{Math.round(MEMORY_COUNT * p)}</span>
+    <div className="flex flex-col gap-6 p-7 sm:p-10">
+      <Legend color={ACCENT}>with xyra</Legend>
+      <Big n={Math.round(ASK_WORDS * p)} unit="words" />
+      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">said once. claude, chatgpt, gemini, perplexity, grok and muse all read the same brain.</p>
+      <div className="h-[230px] w-full max-w-[340px] self-center sm:h-[260px]">
+        <Dither field={field} frame={p} cell={2} color={ACCENT} label="one line, said once" />
       </div>
+      <div className="self-start rounded-[18px] rounded-bl-md bg-[#141414] px-4 py-3 text-[15px] leading-snug text-white">{ASK}</div>
     </div>
   );
-}
-
-/** The free brain as a 10 × 10 grid of memories, filling in. */
-function FreePicture({ on }: { on: boolean }) {
-  const p = useProgress(on, 2000, 500);
-  const filled = Math.round(100 * p);
-  const field = useCallback((u: number, v: number) => {
-    const col = Math.min(9, Math.floor(u * 10)), row = Math.min(9, Math.floor(v * 10));
-    const inCell = (u * 10) % 1 < 0.72 && (v * 10) % 1 < 0.72;
-    if (!inCell) return 0;
-    return row * 10 + col < filled ? 1 : 0.12;
-  }, [filled]);
-  return (
-    <div className="aspect-square w-full max-w-[164px]">
-      <Dither field={field} frame={filled} cell={2} label={`${filled} of 100 free memories`} />
-    </div>
-  );
-}
-
-function Proof({ children, className = "" }: { children: React.ReactNode; className?: string }) {
-  return <div className={`flex flex-col gap-6 p-7 sm:p-9 ${className}`}>{children}</div>;
 }
 
 // ── the section ──────────────────────────────────────────────────────────────
@@ -397,25 +405,14 @@ export default function HowItWorks() {
         </div>
 
         {/* why it's better */}
-        <div
-          ref={proofRef}
-          className="mt-16 grid overflow-hidden rounded-[28px] border border-black/[0.08] bg-white md:mt-24 lg:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)_minmax(0,1fr)]"
-        >
-          <Proof className="border-b border-black/[0.07] lg:border-b-0 lg:border-r">
-            <Big n="6×" unit="fewer intros" />
-            <p className="max-w-md text-[17px] leading-relaxed text-[#6b6a68]">tell xyra once, and claude, chatgpt, gemini, perplexity, grok and muse all start from what you said.</p>
-            <div className="mt-auto pt-2"><IntrosPicture on={proofSeen} /></div>
-          </Proof>
-          <Proof className="border-b border-black/[0.07] lg:border-b-0 lg:border-r">
-            <Big n="1" unit="line" />
-            <p className="text-[17px] leading-relaxed text-[#6b6a68]">is the whole import. everything your ai knows about you lands in your brain.</p>
-            <div className="mt-auto pt-2"><ImportPicture on={proofSeen} /></div>
-          </Proof>
-          <Proof>
-            <Big n="100" unit="free" />
-            <p className="text-[17px] leading-relaxed text-[#6b6a68]">memories to start, no card. every one stays readable, editable and yours.</p>
-            <div className="mt-auto pt-2"><FreePicture on={proofSeen} /></div>
-          </Proof>
+        <div ref={proofRef} className="mt-16 overflow-hidden rounded-[28px] border border-black/[0.08] bg-white md:mt-24">
+          <h3 className="max-w-3xl px-7 pt-8 text-[28px] font-medium leading-[1.1] tracking-[-0.025em] text-[#141414] sm:px-10 sm:pt-10 sm:text-[38px]" style={{ textWrap: "balance" }}>
+            every new chat starts from zero. unless it reads your brain.
+          </h3>
+          <div className="mt-6 grid border-t border-black/[0.07] md:grid-cols-2">
+            <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WithoutSide on={proofSeen} /></div>
+            <WithSide on={proofSeen} />
+          </div>
         </div>
 
         <div className="mt-10 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">

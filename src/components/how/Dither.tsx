@@ -10,8 +10,9 @@ import { useEffect, useRef } from "react";
 
 const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
 
-/** u, v run 0..1 across the canvas; return how much ink that spot gets. */
-export type Field = (u: number, v: number) => number;
+/** u, v run 0..1 across the canvas (cols × rows cells, for fields that draw in
+ *  cell units); return how much ink that spot gets. */
+export type Field = (u: number, v: number, cols: number, rows: number) => number;
 
 function rgb(hex: string): [number, number, number] {
   const h = hex.replace("#", "");
@@ -55,7 +56,7 @@ export default function Dither({
       const f = fieldRef.current;
       for (let y = 0; y < rows; y++) {
         for (let x = 0; x < cols; x++) {
-          const ink = f((x + 0.5) / cols, (y + 0.5) / rows);
+          const ink = f((x + 0.5) / cols, (y + 0.5) / rows, cols, rows);
           if (ink > BAYER[(y % 4) * 4 + (x % 4)]) {
             const i = (y * cols + x) * 4;
             img.data[i] = r;
