@@ -1,6 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
-import { Playfair_Display, EB_Garamond, JetBrains_Mono } from "next/font/google";
+import { Playfair_Display, EB_Garamond, JetBrains_Mono, Schibsted_Grotesk } from "next/font/google";
 import "./globals.css";
 import SmoothScroll from "@/components/SmoothScroll";
 import AnalyticsProvider from "@/components/AnalyticsProvider";
@@ -23,6 +23,13 @@ const garamond = EB_Garamond({
 
 const jetbrains = JetBrains_Mono({
   variable: "--font-jetbrains",
+  subsets: ["latin"],
+  display: "swap",
+});
+
+// The new look's one sans (how it works first; the rest of the page follows).
+const schibsted = Schibsted_Grotesk({
+  variable: "--font-schibsted",
   subsets: ["latin"],
   display: "swap",
 });
@@ -75,7 +82,7 @@ export default function RootLayout({
   return (
     <html lang="en">
       <body
-        className={`${playfair.variable} ${garamond.variable} ${jetbrains.variable} antialiased`}
+        className={`${playfair.variable} ${garamond.variable} ${jetbrains.variable} ${schibsted.variable} antialiased`}
       >
         <SmoothScroll />
         {children}

@@ -2,6 +2,7 @@ import BrainHero from "@/components/BrainHero";
 import Explainer from "@/components/Explainer";
 import Footer from "@/components/Footer";
 import LogoMarquee from "@/components/LogoMarquee";
+import HowItWorks from "@/components/how/HowItWorks";
 
 // Top to bottom: the brain (the app's world, live: tap a node and its file
 // opens), the "used by legends at" logo rows, how it starts (#how: the first
@@ -14,6 +15,7 @@ export default function Home() {
     <div className="xyra-canvas min-h-screen">
       <BrainHero />
       <LogoMarquee />
+      <HowItWorks />
       <div id="learn">
         <Explainer />
       </div>
