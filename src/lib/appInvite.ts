@@ -16,6 +16,8 @@ export interface InviteInfo {
   days?: number;
   /** An org's promo code (ACM SIGCHI, ...): firstName is its label, as written. */
   org?: boolean;
+  /** A club's code (ACM SIGCHI, Agentic AI UIUC, ...): the page welcomes its members. */
+  club?: boolean;
   /** Extra free memories the code gives (friend invites and org codes). */
   bonus?: number;
 }
@@ -35,11 +37,11 @@ export async function lookupInvite(code: string): Promise<InviteInfo | null> {
       cache: "no-store",
     });
     if (!res.ok) return null;
-    const v = (await res.json()) as { first_name?: string; open?: boolean; org?: boolean; bonus?: number } | null;
+    const v = (await res.json()) as { first_name?: string; open?: boolean; org?: boolean; club?: boolean; bonus?: number } | null;
     if (!v || typeof v !== "object") return null;
     const name = String(v.first_name ?? "").trim();
     return v.org
-      ? { firstName: name, open: v.open !== false, org: true, bonus: Number(v.bonus) || 50 }
+      ? { firstName: name, open: v.open !== false, org: true, club: v.club === true, bonus: Number(v.bonus) || 50 }
       : { firstName: name.toLowerCase(), open: v.open !== false, bonus: 50 };
   } catch {
     return null;

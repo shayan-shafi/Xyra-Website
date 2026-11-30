@@ -14,16 +14,18 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "you're invited to xyra",
-  description: "a friend invited you to xyra. your free brain holds 150 memories instead of 100.",
-  robots: { index: false, follow: false },
-  openGraph: {
-    title: "you're invited to xyra",
-    description: "a friend invited you to xyra. your free brain holds 150 memories instead of 100.",
-    type: "website",
-  },
-};
+// A club's link (2026-11-30) previews as a welcome to its members, in Discord
+// or iMessage; every other link keeps the friend's-invite preview.
+export async function generateMetadata({ params }: { params: { code: string } }): Promise<Metadata> {
+  const code = cleanInviteCode(params.code);
+  const info = code ? await lookupInvite(code) : null;
+  const club = info?.club ? info : null;
+  const title = club ? `welcome to xyra, ${club.firstName}` : "you're invited to xyra";
+  const description = club
+    ? `${club.firstName} members get ${100 + (club.bonus ?? 50)} free memories instead of 100.`
+    : "a friend invited you to xyra. your free brain holds 150 memories instead of 100.";
+  return { title, description, robots: { index: false, follow: false }, openGraph: { title, description, type: "website" } };
+}
 
 const serif = "font-[family-name:var(--font-playfair)]";
 const body = "font-[family-name:var(--font-eb-garamond)]";
@@ -37,7 +39,9 @@ export default async function InvitePage({ params }: { params: { code: string } 
   const named = info?.org ? who : cap(who);
   const bonus = personal?.bonus ?? 50;
   const days = info?.days ?? 7;
-  const freeLine = personal
+  const freeLine = personal?.club
+    ? `As a member of ${who}, your free brain holds ${100 + bonus} memories instead of 100. No card.`
+    : personal
     ? `Your free brain holds ${100 + bonus} memories instead of 100. No card.`
     : days === 7 ? "Free up to 100 memories, plus a week of unlimited on us. No card." : `Free up to 100 memories, plus ${days} days of unlimited on us. No card.`;
   const startHref = `${APP_ORIGIN}/create-account`;
@@ -76,12 +80,14 @@ export default async function InvitePage({ params }: { params: { code: string } 
         ) : (
           <>
             <h1 className={`${serif} text-3xl sm:text-4xl font-medium text-black tracking-tight`}>
-              {who === "a friend" ? "You're invited" : `${named} invited you`}
-              <br />
-              <span className="italic">to xyra.</span>
+              {info.club ? (
+                <>Welcome to xyra,<br /><span className="italic">{who}.</span></>
+              ) : (
+                <>{who === "a friend" ? "You're invited" : `${named} invited you`}<br /><span className="italic">to xyra.</span></>
+              )}
             </h1>
             <p className={`${body} text-lg text-black/50 mt-4 leading-relaxed`}>
-              {freeLine} Start now.
+              {freeLine}{info.club ? "" : " Start now."}
             </p>
             <div className={`mt-10 inline-block border border-black/15 px-6 py-3 ${mono} text-lg tracking-[0.3em] text-black`}>
               {code}
@@ -91,7 +97,7 @@ export default async function InvitePage({ params }: { params: { code: string } 
                 href={`${APP_ORIGIN}/create-account?invite=${encodeURIComponent(code)}`}
                 className={`inline-block mt-8 w-full px-7 py-4 bg-black text-white ${mono} text-sm tracking-widest uppercase hover:bg-black/85 transition-all duration-300`}
               >
-                Accept invite
+                {info.club ? "Join xyra" : "Accept invite"}
               </a>
             </div>
             <p className={`${body} text-sm text-black/40 mt-6 leading-relaxed`}>
