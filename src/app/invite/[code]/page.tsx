@@ -3,8 +3,9 @@ import { APP_ORIGIN, cleanInviteCode, lookupInvite, type InviteInfo } from "@/li
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 
 // xyra.dev/invite/<code>: a friend's personal invite (the app's invite_codes),
-// or a shared trial code (trial_codes, e.g. the one Email Ops hands people who
-// don't have an account yet). Join on the web with the code carried along.
+// an org/shared promo code (promo_codes via invite_lookup, e.g. FRIENDWEEK, the
+// one Email Ops hands people who don't have an account yet: +50 memories), or a
+// shared trial code (trial_codes). Join on the web with the code carried along.
 // A friend's code = 150 free memories instead of 100 (2026-11-25, the app's
 // redeem_invite); a trial code still waits in the upgrade card as free days.
 // Personal codes are good for 10.
