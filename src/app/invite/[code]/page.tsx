@@ -7,7 +7,9 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 // don't have an account yet). Join on the web with the code carried along.
 // A friend's code = 150 free memories instead of 100 (2026-11-25, the app's
 // redeem_invite); a trial code still waits in the upgrade card as free days.
-// Personal codes are good for 10.
+// Personal codes are good for 10. An org's promo code (AGENTICUIUC,
+// ACMSIGCHI, ...) reads the same way with the org's name: +bonus memories,
+// redeemed by the same redeem_invite at sign-up (2026-11-30).
 
 export const dynamic = "force-dynamic";
 
@@ -31,9 +33,11 @@ export default async function InvitePage({ params }: { params: { code: string } 
   const personal: InviteInfo | null = code ? await lookupInvite(code) : null;
   const info: InviteInfo | null = personal ?? (code ? await trialCode(code) : null);
   const who = info?.firstName || "a friend";
+  const named = info?.org ? who : cap(who);
+  const bonus = personal?.bonus ?? 50;
   const days = info?.days ?? 7;
   const freeLine = personal
-    ? "Your free brain holds 150 memories instead of 100. No card."
+    ? `Your free brain holds ${100 + bonus} memories instead of 100. No card.`
     : days === 7 ? "Free up to 100 memories, plus a week of unlimited on us. No card." : `Free up to 100 memories, plus ${days} days of unlimited on us. No card.`;
   const startHref = `${APP_ORIGIN}/create-account`;
 
@@ -59,7 +63,7 @@ export default async function InvitePage({ params }: { params: { code: string } 
         ) : !info.open ? (
           <>
             <h1 className={`${serif} text-3xl sm:text-4xl font-medium text-black tracking-tight`}>
-              {who === "a friend" ? "This invite" : `${cap(who)}’s invites`} {who === "a friend" ? "is" : "are"} all used up.
+              {who === "a friend" || info.org ? "This invite" : `${named}’s invites`} {who === "a friend" || info.org ? "is" : "are"} all used up.
             </h1>
             <p className={`${body} text-lg text-black/50 mt-4 leading-relaxed`}>
               You can still start your brain.
@@ -71,7 +75,7 @@ export default async function InvitePage({ params }: { params: { code: string } 
         ) : (
           <>
             <h1 className={`${serif} text-3xl sm:text-4xl font-medium text-black tracking-tight`}>
-              {who === "a friend" ? "You're invited" : `${cap(who)} invited you`}
+              {who === "a friend" ? "You're invited" : `${named} invited you`}
               <br />
               <span className="italic">to xyra.</span>
             </h1>
@@ -91,7 +95,7 @@ export default async function InvitePage({ params }: { params: { code: string } 
             </div>
             <p className={`${body} text-sm text-black/40 mt-6 leading-relaxed`}>
               {personal
-                ? "Your 50 extra memories are added when you make your account."
+                ? `Your ${bonus} extra memories are added when you make your account.${info.org ? ` Already on xyra? Type ${code} under “have a code?” in the upgrade card.` : ""}`
                 : <>Your code waits in the upgrade card, so your week of unlimited starts when you want it. If it isn&apos;t there, type {code} under &ldquo;have a code?&rdquo;.</>}
             </p>
           </>
