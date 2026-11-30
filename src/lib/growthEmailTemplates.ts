@@ -240,7 +240,7 @@ function pillButton(label: string, href: string): string {
 
 // The invite link (xyra.dev/invite/<CODE>) gives a friend 150 free memories instead of 100. It is
 // filled per recipient: their own invite code, or for people without an
-// account the shared fallback code (a trial code). Neither → no block, never
+// account the shared fallback code (FRIENDWEEK, also +50 memories). Neither → no block, never
 // a {{token}}.
 function inviteBlock(v: Record<string, string>, introHtml: string): string {
   return has(v, "referral_link") ? referralBlock(introHtml, raw(v, "referral_link")) : "";
@@ -468,7 +468,7 @@ const newsletter: GrowthTemplate = {
     { key: "behind_scenes_images", label: "Behind the scenes images", example: "", scope: "global", section: "behind_scenes", type: "images", help: "Upload one or more images, one at a time (e.g. one of Cole and one of Shayan). Add optional alt text and a caption for each. Two images sit side by side and stack on mobile. If none are added, no image block is shown." },
     { key: "ask", label: "What we need from you", example: "Reply and tell us the one thing you wish xyra did for you.", scope: "global", multiline: true, section: "ask" },
     ...signoffFields(),
-    { key: "fallback_invite_code", label: "Code for people without an account", example: "FRIENDWEEK", scope: "global", section: "referral", help: "People with an account get their own invite link. Everyone else gets xyra.dev/invite/ this code (a shared free-week code). Blank = they get no invite block." },
+    { key: "fallback_invite_code", label: "Code for people without an account", example: "FRIENDWEEK", scope: "global", section: "referral", help: "People with an account get their own invite link. Everyone else gets xyra.dev/invite/ this code (a shared code: 50 extra free memories, so 150 instead of 100). Blank = they get no invite block." },
     { key: "referral_link", label: "Invite link", example: "https://xyra.dev/invite/ABC234", scope: "perRecipient", section: "referral", help: "Each person's own invite link, or the shared code above for people without an account." },
   ],
   buildSubject: () => "this week in xyra",
@@ -553,7 +553,7 @@ const generalMessage: GrowthTemplate = {
     { key: "cta_link", label: "Button link", example: "", scope: "global", section: "cta", help: "Public HTTPS URL." },
     { key: "referral_intro", label: "Invite line", example: "Your invite link gives a friend 150 free memories instead of 100:", scope: "global", section: "referral", multiline: true },
     ...signoffFields(),
-    { key: "fallback_invite_code", label: "Code for people without an account", example: "FRIENDWEEK", scope: "global", section: "referral", help: "People with an account get their own invite link. Everyone else gets xyra.dev/invite/ this code (a shared free-week code). Blank = they get no invite block." },
+    { key: "fallback_invite_code", label: "Code for people without an account", example: "FRIENDWEEK", scope: "global", section: "referral", help: "People with an account get their own invite link. Everyone else gets xyra.dev/invite/ this code (a shared code: 50 extra free memories, so 150 instead of 100). Blank = they get no invite block." },
     { key: "referral_link", label: "Invite link", example: "https://xyra.dev/invite/ABC234", scope: "perRecipient", section: "referral", help: "Each person's own invite link, or the shared code above for people without an account." },
   ],
   buildSubject: () => "a quick note from xyra",
@@ -763,7 +763,7 @@ export function buildRecipientValues(
   // Empty when the name is blank or the import placeholder — the greeting then
   // falls back to a neutral "Hey," instead of "Hi Xyra waitlist member,".
   const firstName = usableFirstName(recipient.name);
-  // Their own invite link (a friend gets a free week); people without an
+  // Their own invite link (a friend gets 50 extra memories); people without an
   // account get the shared fallback code instead. The old waitlist /ref/
   // links only moved people up a list that no longer exists, so they're gone.
   const code = recipient.inviteCode || cleanCode(globalValues.fallback_invite_code);
