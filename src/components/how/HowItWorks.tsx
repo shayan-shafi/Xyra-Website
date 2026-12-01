@@ -389,7 +389,7 @@ function WholeSide({ on }: { on: boolean }) {
     <div className="flex flex-col gap-6 p-7 sm:p-10">
       <Legend color="#9a9893">loading your whole brain</Legend>
       <Big n={fmt(WHOLE_TOKENS * p)} unit="tokens" />
-      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">everything, into every chat. and it gets longer every week you use it.</p>
+      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68] md:min-h-[4.9em]">everything, into every chat. and it gets longer every week you use it.</p>
       <div className={ART} {...bind}>
         <Dither field={field} frame={`${n}|${offs.join()}`} cell={CELL} color="#8e8c88" label="every shelf of the brain, stacked into one prompt" />
       </div>
@@ -400,35 +400,41 @@ function WholeSide({ on }: { on: boolean }) {
   );
 }
 
-// the same brain, read the way an ai reads xyra: tools, then the index on top,
-// then a scan down to the one shelf it needs, which lifts out
-const T_STACK = [300, 1500], T_TOOLS = [1900, 2700], T_INDEX = [2700, 3500], T_SCAN = [3500, 4500], T_OPEN = [4500, 5500];
+// the same brain stacks up beside the whole one, sheet for sheet, at the same
+// pace. Once both are full, the rest of it fades back and one shelf in the
+// middle turns blue and slides out: that one shelf is all the ai reads.
+const T_STACK = [300, 3000], T_MARK = [3300, 3900], T_PULL = [3900, 5100];
+
+/** #rrggbb between two colours. */
+const mix = (from: string, to: string, k: number) => {
+  const c = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16);
+  return "#" + [0, 1, 2].map((i) => Math.round(c(from, i) + (c(to, i) - c(from, i)) * k).toString(16).padStart(2, "0")).join("");
+};
 
 function ReadSide({ on }: { on: boolean }) {
-  const t = useClock(on, T_OPEN[1]);
+  const t = useClock(on, T_PULL[1]);
   const { offs, bind } = useRiffle(STACK);
   const p = seg(t, T_STACK[0], T_STACK[1]);
-  const lift = seg(t, T_OPEN[0], T_OPEN[1]);
-  // the blue read head: the top sheet while the index is read, then down to PICK
-  const head = t < T_INDEX[0] ? -1 : t < T_SCAN[0] ? STACK - 1 : Math.round(STACK - 1 - (STACK - 1 - PICK) * seg(t, T_SCAN[0], T_SCAN[1]));
-  const tokens = READ[0].tokens * seg(t, T_TOOLS[0], T_TOOLS[1]) + READ[1].tokens * seg(t, T_INDEX[0], T_INDEX[1]) + READ[2].tokens * lift;
-  const stage = t >= T_OPEN[0] ? 2 : t >= T_INDEX[0] ? 1 : t >= T_TOOLS[0] ? 0 : -1;
+  const mark = seg(t, T_MARK[0], T_MARK[1]);
+  const lift = seg(t, T_PULL[0], T_PULL[1]);
+  const marked = t >= T_MARK[0];
+  const tokens = READ.reduce((s, r) => s + r.tokens, 0) * lift;
+  // the chips light through the pull, the way the read happens: tools, index, shelf
+  const stage = lift <= 0 ? -1 : Math.min(2, Math.floor(lift * 3.2));
+  const rest = mix("#8e8c88", "#d9d7d2", mark);
 
-  const ghost = useMemo(() => sheetField({ n: STACK * p, offs, skip: lift > 0 ? PICK : -1 }), [p, offs, lift]);
-  const blue = useMemo(
-    () => (head < 0 ? null : sheetField({ n: STACK, offs: lift > 0 ? undefined : offs, only: head, lift })),
-    [head, lift, offs],
-  );
+  const stack = useMemo(() => sheetField({ n: STACK * p, offs, skip: marked ? PICK : -1 }), [p, offs, marked]);
+  const shelf = useMemo(() => sheetField({ n: STACK, offs: lift > 0 ? undefined : offs, only: PICK, lift }), [lift, offs]);
   return (
     <div className="flex flex-col gap-6 p-7 sm:p-10">
       <Legend color={ACCENT}>an ai reading xyra</Legend>
       <Big n={fmt(tokens)} unit="tokens" />
-      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">it reads a short index, then opens only the shelf it needs. the index stays about this size however big your brain gets.</p>
+      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68] md:min-h-[4.9em]">the same brain, but it reads a short index and pulls out only the shelf it needs. the index stays about this size however big your brain gets.</p>
       <div className={ART} {...bind}>
-        <div className="absolute inset-0"><Dither field={ghost} frame={`${p}|${lift > 0}|${offs.join()}`} cell={CELL} color="#d9d7d2" /></div>
-        {blue && (
-          <div className="absolute inset-0">
-            <Dither field={blue} frame={`${head}|${lift}|${offs.join()}`} cell={CELL} color={ACCENT} label="the one shelf an ai opens, lifted out of the brain" />
+        <div className="absolute inset-0"><Dither field={stack} frame={`${p}|${marked}|${offs.join()}|${rest}`} cell={CELL} color={rest} /></div>
+        {marked && (
+          <div className="absolute inset-0" style={{ opacity: mark }}>
+            <Dither field={shelf} frame={`${lift}|${offs.join()}`} cell={CELL} color={ACCENT} label="the one shelf an ai reads, pulled out of the brain" />
           </div>
         )}
       </div>
@@ -436,10 +442,7 @@ function ReadSide({ on }: { on: boolean }) {
         {READ.map((r, i) => (
           <span key={r.key} className="flex items-center gap-2">
             {i > 0 && <span aria-hidden className="text-[#c4c2bd]">+</span>}
-            <span
-              className="transition-colors duration-300"
-              style={{ color: i > stage ? "#b5b3ae" : i === 2 ? ACCENT : "#141414" }}
-            >
+            <span className="transition-colors duration-300" style={{ color: i > stage ? "#b5b3ae" : i === 2 ? ACCENT : "#141414" }}>
               {r.label}
             </span>
           </span>
