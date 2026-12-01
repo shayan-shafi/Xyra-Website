@@ -456,7 +456,8 @@ function ReadSide({ on }: { on: boolean }) {
 // measured and shows as pending; never fill one without a measurement.
 //   cost   — same model, same price per input token, so the saving is the
 //            token saving: 1 − 6,300 / 35,000
-//   recall — median /api/mcp function duration in production: 178 ms (p90 863)
+//   recall — shown as 0.18 sec (never rounded down): median
+//            /api/mcp function duration in production: 178 ms (p90 863)
 //            over 38 live requests, 2026-12-01 19:28–19:58 UTC, via
 //            `vercel metrics vercel.function_invocation.function_duration_ms
 //            -p xyra-app -e production --since 29m --aggregation p50
@@ -469,9 +470,9 @@ function ReadSide({ on }: { on: boolean }) {
 // Across 77 brains (same query): median 6 memories / ~414 tokens, p90 ~9,015;
 // only 9 are bigger than one xyra read (~6,300), so the token + cost claims
 // are labelled as a heavy user's brain, never as typical.
-const STATS: { key: string; legend: string; value: number | null; unit: string; caption: string }[] = [
+const STATS: { key: string; legend: string; value: number | null; decimals?: number; unit: string; caption: string }[] = [
   { key: "cost", legend: "lower cost", value: Math.round((1 - READ.reduce((s, r) => s + r.tokens, 0) / WHOLE_TOKENS) * 100), unit: "%", caption: "less input per chat, on a heavy user\u2019s brain." },
-  { key: "recall", legend: "recall", value: 178, unit: "ms", caption: "median for xyra to answer an ai, on live requests." },
+  { key: "recall", legend: "recall", value: 0.18, decimals: 2, unit: "sec", caption: "median for xyra to answer an ai, on live requests." },
   { key: "import", legend: "import", value: 13, unit: "memories", caption: "filed from one line, median across real imports." },
 ];
 
@@ -483,7 +484,7 @@ function Stat({ stat, on }: { stat: (typeof STATS)[number]; on: boolean }) {
       <Legend color={INK}>{stat.legend}</Legend>
       {stat.value === null
         ? <Big small n="…" unit={stat.unit} />
-        : <Big small n={fmt(stat.value * k)} unit={stat.unit} />}
+        : <Big small n={stat.decimals ? (stat.value * k).toFixed(stat.decimals) : fmt(stat.value * k)} unit={stat.unit} />}
       <p className="max-w-[16rem] text-[14px] leading-relaxed text-[#6b6a68]">{stat.value === null ? "measuring. " : ""}{stat.caption}</p>
     </div>
   );
