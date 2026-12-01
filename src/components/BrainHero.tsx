@@ -125,6 +125,8 @@ export default function BrainHero() {
         {READERS.map((r) => (
           <span key={r.name} className="flex items-center gap-1.5 normal-case tracking-normal text-black/70">{r.mark && <AgentMark name={r.mark} />}{r.name}</span>
         ))}
+        {/* any other mcp agent connects with a token (Settings → agents → connect an agent) */}
+        <span className="normal-case tracking-normal text-black/45">+ more</span>
       </div>
     </section>
   );
