@@ -367,10 +367,18 @@ function Big({ n, unit, small }: { n: string | number; unit: string; small?: boo
   );
 }
 
-function Legend({ color, children }: { color: string; children: React.ReactNode }) {
+function Legend({ color, live, children }: { color?: string; live?: boolean; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-2.5 text-[15px] text-[#141414]">
-      <span className="h-3 w-3 rounded-full border-[2.5px]" style={{ borderColor: color }} />
+      {live ? (
+        // a status light: lit green with a soft glow, and a slow halo when motion is allowed
+        <span className="relative flex h-3 w-3">
+          <span className="absolute inset-0 rounded-full bg-[#22c55e] opacity-60 motion-safe:animate-[how-live_2.4s_ease-out_infinite]" />
+          <span className="relative h-3 w-3 rounded-full border-[2px] border-[#15803d] bg-[#22c55e]" style={{ boxShadow: "0 0 6px rgba(34,197,94,0.75)" }} />
+        </span>
+      ) : (
+        <span className="h-3 w-3 rounded-full border-[2.5px]" style={{ borderColor: color }} />
+      )}
       {children}
     </div>
   );
@@ -483,7 +491,7 @@ function Stat({ stat, on }: { stat: (typeof STATS)[number]; on: boolean }) {
   const k = seg(t, 200, 1600);
   return (
     <div className="flex flex-col gap-3 p-6 sm:p-8">
-      <Legend color={INK}>{stat.legend}</Legend>
+      <Legend live>{stat.legend}</Legend>
       {stat.value === null
         ? <Big small n="…" unit={stat.unit} />
         : <Big small n={stat.decimals ? (stat.value * k).toFixed(stat.decimals) : fmt(stat.value * k)} unit={stat.unit} />}
@@ -621,7 +629,7 @@ export default function HowItWorks() {
         </div>
       </div>
 
-      <style>{`@keyframes how-fill { from { height: 0% } to { height: 100% } }`}</style>
+      <style>{`@keyframes how-fill { from { height: 0% } to { height: 100% } } @keyframes how-live { 0% { transform: scale(1); opacity: .55 } 70%, 100% { transform: scale(2.4); opacity: 0 } }`}</style>
     </section>
   );
 }
