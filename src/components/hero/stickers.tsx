@@ -85,6 +85,20 @@ export type AgentName = "claude" | "chatgpt" | "gemini" | "perplexity" | "grok" 
 /** In the order the app lists them. */
 export const AGENT_NAMES: AgentName[] = ["claude", "chatgpt", "gemini", "perplexity", "grok", "muse"];
 
+/**
+ * Everything that reads the brain today, for the "read by" line: the six above
+ * by OAuth, Instinct over iMessage, and Claude Code, Cursor and Hermes with a
+ * token (web Settings → agents). Add one here when the app connects it; a
+ * `mark` only where we have the real logo (Claude Code shares Claude's).
+ */
+export const READERS: { name: string; mark?: AgentName }[] = [
+  ...AGENT_NAMES.map((n) => ({ name: n, mark: n })),
+  { name: "instinct" },
+  { name: "claude code", mark: "claude" },
+  { name: "cursor" },
+  { name: "hermes" },
+];
+
 export function AgentMark({ name, size = 14 }: { name: AgentName; size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden>

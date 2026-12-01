@@ -16,7 +16,7 @@ import StartButton from "@/components/StartButton";
 import { useSectionView } from "@/lib/useSectionView";
 import LaptopShowcase from "./hero/LaptopShowcase";
 import { Sticker } from "./hero/Sticker";
-import { AGENT_NAMES, AgentMark } from "./hero/stickers";
+import { READERS, AgentMark } from "./hero/stickers";
 
 const MONO = "font-[family-name:var(--font-jetbrains)]";
 
@@ -122,8 +122,8 @@ export default function BrainHero() {
       {/* who reads the brain */}
       <div className={`mt-8 flex flex-wrap items-center justify-center gap-x-3 gap-y-1.5 px-5 ${MONO} text-[10px] uppercase tracking-[0.2em] text-black/45`}>
         read by
-        {AGENT_NAMES.map((name) => (
-          <span key={name} className="flex items-center gap-1.5 normal-case tracking-normal text-black/70"><AgentMark name={name} />{name}</span>
+        {READERS.map((r) => (
+          <span key={r.name} className="flex items-center gap-1.5 normal-case tracking-normal text-black/70">{r.mark && <AgentMark name={r.mark} />}{r.name}</span>
         ))}
       </div>
     </section>

@@ -456,7 +456,7 @@ function ReadSide({ on }: { on: boolean }) {
 // measured and shows as pending; never fill one without a measurement.
 //   cost   — same model, same price per input token, so the saving is the
 //            token saving: 1 − 6,300 / 35,000
-//   recall — median duration of /api/mcp reads (Vercel, xyra-app)       TODO
+//   recall — not shown until the median /api/mcp duration is measured (Vercel)
 //   import — median memories per "send everything" import: 13 across 44
 //            real imports (2026-12-01, xyrav2-org scripts/sql/site-benchmarks.sql).
 //            Seconds can't be measured: one call saves the whole batch at once,
@@ -464,12 +464,9 @@ function ReadSide({ on }: { on: boolean }) {
 // Across 77 brains (same query): median 6 memories / ~414 tokens, p90 ~9,015;
 // only 9 are bigger than one xyra read (~6,300), so the token + cost claims
 // are labelled as a heavy user's brain, never as typical.
-//   every  — the AIs that connect today
 const STATS: { key: string; legend: string; value: number | null; unit: string; caption: string }[] = [
   { key: "cost", legend: "lower cost", value: Math.round((1 - READ.reduce((s, r) => s + r.tokens, 0) / WHOLE_TOKENS) * 100), unit: "%", caption: "less input per chat, on a heavy user\u2019s brain." },
-  { key: "recall", legend: "recall", value: null, unit: "ms", caption: "median time for an ai to read a shelf." },
   { key: "import", legend: "import", value: 13, unit: "memories", caption: "filed from one line, median across real imports." },
-  { key: "every", legend: "every ai", value: AGENT_NAMES.length, unit: "ais", caption: "claude, chatgpt, gemini, perplexity, grok and muse read one brain." },
 ];
 
 function Stat({ stat, on }: { stat: (typeof STATS)[number]; on: boolean }) {
@@ -595,12 +592,9 @@ export default function HowItWorks() {
             <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WholeSide on={proofSeen} /></div>
             <ReadSide on={proofSeen} />
           </div>
-          <div className="grid border-t border-black/[0.07] sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid border-t border-black/[0.07] sm:grid-cols-2">
             {STATS.map((st, i) => (
-              <div
-                key={st.key}
-                className={`border-black/[0.07] ${i > 0 ? "border-t sm:border-t-0" : ""} ${i % 2 === 1 ? "sm:border-l" : ""} ${i >= 2 ? "sm:border-t lg:border-t-0" : ""} ${i === 2 ? "lg:border-l" : ""}`}
-              >
+              <div key={st.key} className={`border-black/[0.07] ${i > 0 ? "border-t sm:border-l sm:border-t-0" : ""}`}>
                 <Stat stat={st} on={proofSeen} />
               </div>
             ))}
