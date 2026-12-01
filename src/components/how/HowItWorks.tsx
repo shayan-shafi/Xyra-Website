@@ -456,7 +456,12 @@ function ReadSide({ on }: { on: boolean }) {
 // measured and shows as pending; never fill one without a measurement.
 //   cost   — same model, same price per input token, so the saving is the
 //            token saving: 1 − 6,300 / 35,000
-//   recall — not shown until the median /api/mcp duration is measured (Vercel)
+//   recall — median /api/mcp function duration in production: 178 ms (p90 863)
+//            over 38 live requests, 2026-12-01 19:28–19:58 UTC, via
+//            `vercel metrics vercel.function_invocation.function_duration_ms
+//            -p xyra-app -e production --since 29m --aggregation p50
+//            -q 'route:"/api/mcp"'`. Hobby keeps only 30 minutes, so re-sample
+//            a few windows before quoting it anywhere else.
 //   import — median memories per "send everything" import: 13 across 44
 //            real imports (2026-12-01, xyrav2-org scripts/sql/site-benchmarks.sql).
 //            Seconds can't be measured: one call saves the whole batch at once,
@@ -466,6 +471,7 @@ function ReadSide({ on }: { on: boolean }) {
 // are labelled as a heavy user's brain, never as typical.
 const STATS: { key: string; legend: string; value: number | null; unit: string; caption: string }[] = [
   { key: "cost", legend: "lower cost", value: Math.round((1 - READ.reduce((s, r) => s + r.tokens, 0) / WHOLE_TOKENS) * 100), unit: "%", caption: "less input per chat, on a heavy user\u2019s brain." },
+  { key: "recall", legend: "recall", value: 178, unit: "ms", caption: "median for xyra to answer an ai, on live requests." },
   { key: "import", legend: "import", value: 13, unit: "memories", caption: "filed from one line, median across real imports." },
 ];
 
@@ -592,7 +598,7 @@ export default function HowItWorks() {
             <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WholeSide on={proofSeen} /></div>
             <ReadSide on={proofSeen} />
           </div>
-          <div className="grid border-t border-black/[0.07] sm:grid-cols-2">
+          <div className="grid border-t border-black/[0.07] sm:grid-cols-3">
             {STATS.map((st, i) => (
               <div key={st.key} className={`border-black/[0.07] ${i > 0 ? "border-t sm:border-l sm:border-t-0" : ""}`}>
                 <Stat stat={st} on={proofSeen} />
