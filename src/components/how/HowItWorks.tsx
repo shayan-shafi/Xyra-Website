@@ -1,15 +1,15 @@
 "use client";
 
 // ─── HowItWorks ──────────────────────────────────────────────────────────────
-// Under the logo rows: how xyra works, then why it's better. Four steps on the
+// Under the logo rows. First the token panel: a heavy user's whole brain
+// loaded into every chat vs the index + one shelf an ai actually reads, with
+// the measured benchmarks under it. Then how xyra works: four steps on the
 // left drive one live stage on the right (connect an ai → say one line → the
 // brain fills → another ai already knows you); it plays on its own while it's
-// on screen and any step can be clicked. Under it, the token proof: a whole
-// brain pasted into every chat vs the index + one shelf an ai actually reads.
-// First section in the new look: one sans (Schibsted Grotesk), big numbers
-// with grey units, the dither as the one texture. The stage shows the hero's
-// made-up UT junior; the token proof uses counts (never content) measured on
-// one real brain.
+// on screen and any step can be clicked. The new look: one sans (Schibsted
+// Grotesk), big numbers with grey units, the dither as the one texture. The
+// stage shows the hero's made-up UT junior; the token panel uses counts (never
+// content) measured on one real brain.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView } from "framer-motion";
@@ -533,7 +533,26 @@ export default function HowItWorks() {
   return (
     <section id="how" ref={sectionRef} className={`${SANS} scroll-mt-16 px-6 py-24 sm:px-12 md:py-32 lg:px-20`}>
       <div className="mx-auto max-w-6xl">
-        <h2 className="max-w-3xl text-[38px] font-medium leading-[1.02] tracking-[-0.035em] text-[#141414] sm:text-[56px] lg:text-[68px]" style={{ textWrap: "balance" }}>
+        {/* why it's better, first */}
+        <div ref={proofRef} className="overflow-hidden rounded-[28px] border border-black/[0.08] bg-white md:mt-24">
+          <h2 className="max-w-3xl px-7 pt-8 text-[28px] font-medium leading-[1.1] tracking-[-0.025em] text-[#141414] sm:px-10 sm:pt-10 sm:text-[38px]" style={{ textWrap: "balance" }}>
+            your ai reads one shelf, not your whole life.
+          </h2>
+          <div className="mt-6 grid border-t border-black/[0.07] md:grid-cols-2">
+            <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WholeSide on={proofSeen} /></div>
+            <ReadSide on={proofSeen} />
+          </div>
+          <div className="grid border-t border-black/[0.07] sm:grid-cols-3">
+            {STATS.map((st, i) => (
+              <div key={st.key} className={`border-black/[0.07] ${i > 0 ? "border-t sm:border-l sm:border-t-0" : ""}`}>
+                <Stat stat={st} on={proofSeen} />
+              </div>
+            ))}
+          </div>
+          <p className="border-t border-black/[0.07] px-7 py-4 text-[13px] text-[#8e8c88] sm:px-10">based on internal evaluations. token counts are estimates.</p>
+        </div>
+
+        <h2 className="mt-20 max-w-3xl text-[38px] font-medium md:mt-28 leading-[1.02] tracking-[-0.035em] text-[#141414] sm:text-[56px] lg:text-[68px]" style={{ textWrap: "balance" }}>
           say it once. <br />every ai knows you.
         </h2>
         <p className="mt-5 max-w-xl text-[18px] leading-relaxed text-[#6b6a68] sm:text-[20px]">
@@ -595,25 +614,6 @@ export default function HowItWorks() {
               <span className="absolute bottom-4 right-6 text-[13px] text-[#8e8c88]">example brain</span>
             </div>
           </div>
-        </div>
-
-        {/* why it's better */}
-        <div ref={proofRef} className="mt-16 overflow-hidden rounded-[28px] border border-black/[0.08] bg-white md:mt-24">
-          <h3 className="max-w-3xl px-7 pt-8 text-[28px] font-medium leading-[1.1] tracking-[-0.025em] text-[#141414] sm:px-10 sm:pt-10 sm:text-[38px]" style={{ textWrap: "balance" }}>
-            your ai reads one shelf, not your whole life.
-          </h3>
-          <div className="mt-6 grid border-t border-black/[0.07] md:grid-cols-2">
-            <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WholeSide on={proofSeen} /></div>
-            <ReadSide on={proofSeen} />
-          </div>
-          <div className="grid border-t border-black/[0.07] sm:grid-cols-3">
-            {STATS.map((st, i) => (
-              <div key={st.key} className={`border-black/[0.07] ${i > 0 ? "border-t sm:border-l sm:border-t-0" : ""}`}>
-                <Stat stat={st} on={proofSeen} />
-              </div>
-            ))}
-          </div>
-          <p className="border-t border-black/[0.07] px-7 py-4 text-[13px] text-[#8e8c88] sm:px-10">based on internal evaluations. token counts are estimates.</p>
         </div>
 
         <div className="mt-10 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">
