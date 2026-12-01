@@ -371,11 +371,8 @@ function Legend({ color, live, children }: { color?: string; live?: boolean; chi
   return (
     <div className="flex items-center gap-2.5 text-[15px] text-[#141414]">
       {live ? (
-        // a status light: lit green with a soft glow, and a slow halo when motion is allowed
-        <span className="relative flex h-3 w-3">
-          <span className="absolute inset-0 rounded-full bg-[#22c55e] opacity-60 motion-safe:animate-[how-live_2.4s_ease-out_infinite]" />
-          <span className="relative h-3 w-3 rounded-full border-[2px] border-[#15803d] bg-[#22c55e]" style={{ boxShadow: "0 0 6px rgba(34,197,94,0.75)" }} />
-        </span>
+        // the same black ring, lit green inside
+        <span className="h-3 w-3 rounded-full border-[2.5px] border-[#141414] bg-[#22c55e]" />
       ) : (
         <span className="h-3 w-3 rounded-full border-[2.5px]" style={{ borderColor: color }} />
       )}
@@ -629,7 +626,7 @@ export default function HowItWorks() {
         </div>
       </div>
 
-      <style>{`@keyframes how-fill { from { height: 0% } to { height: 100% } } @keyframes how-live { 0% { transform: scale(1); opacity: .55 } 70%, 100% { transform: scale(2.4); opacity: 0 } }`}</style>
+      <style>{`@keyframes how-fill { from { height: 0% } to { height: 100% } }`}</style>
     </section>
   );
 }
