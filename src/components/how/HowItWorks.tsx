@@ -217,48 +217,138 @@ const SCENES: Record<StepId, () => React.JSX.Element> = { connect: ConnectScene,
 // ── why it's better: what an ai reads ─────────────────────────────────────────
 // Sizes measured on one real brain (the founder's, 2026-12-01, over MCP):
 // 357 memories, 16 notes holding 55,201 characters, 323 board rows. Tokens are
-// estimated at 4 characters each: a memory line as an AI receives it runs about
-// 150 characters, a board row about 100. The read is "/" (the index, about
-// 8,200 characters; it keeps 30 memories however big the brain gets) plus one
-// shelf (fitness, 18 memories). Change these only from a new measurement.
+// estimated at 4 characters each; a memory line as an AI receives it runs about
+// 150 characters, a board row about 100.
+//   whole brain ≈ (357*150 + 55,201 + 323*100) / 4 ≈ 35,100
+//   an ai on xyra pays three things:
+//     tools  — the connector's tool definitions + instructions, sent with every
+//              chat whether or not it reads anything (api/mcp.ts: ~8,500 chars
+//              of descriptions + ~2,200 of instructions + schema) ≈ 3,500
+//     index  — "/" for this brain, ~8,200 chars; it keeps 30 memories however
+//              big the brain gets ≈ 2,000
+//     shelf  — one shelf (fitness, 18 memories + its page) ≈ 800
+// Change these only from a new measurement.
 const BRAIN = { memories: 357, notes: 16, rows: 323 };
-const WHOLE_TOKENS = 35000; // (357*150 + 55201 + 323*100) / 4 ≈ 35,100
-const READ_TOKENS = 3000; // (8,200 + 18*150 + ~600 shelf page) / 4 ≈ 2,900
+const WHOLE_TOKENS = 35000;
+const READ = [
+  { key: "tools", label: "xyra's tools", tokens: 3500 },
+  { key: "index", label: "/", tokens: 2000 },
+  { key: "shelf", label: "/health/fitness.md", tokens: 800 },
+] as const;
 const STACK = 8;
 const PICK = 3; // the shelf the ai opens
 const ACCENT = "#2b4cf0";
+const CELL = 2;
+
+/** The stack's measurements in cells, shared by the drawing and the hover. */
+function geom(cols: number, rows: number) {
+  const t = rows * 0.035, step = t + rows * 0.022;
+  const b = Math.min(rows * 0.2, cols * 0.18), a = b * 2;
+  return { t, step, b, a, y0: rows - t - b - 1 };
+}
 
 /**
- * An isometric stack of `n` sheets, drawn in cell units and shaded per face: a
- * light top with a crisp rim, a mid left edge, a dark right edge. A fractional
- * `n` drops the newest sheet in from above. `only` draws just that sheet,
- * lifted up and out by `lift` (0..1); `skip` leaves that sheet out.
+ * An isometric stack of `n` sheets, shaded per face: a light top with a crisp
+ * rim, a mid left edge, a dark right edge. A fractional `n` drops the newest
+ * sheet in from above. `offs` raises sheets (in steps, for the hover riffle);
+ * `only` draws just that sheet, lifted up and out by `lift` (0..1); `skip`
+ * leaves one out.
  */
-const sheetField = (n: number, only = -1, lift = 0, skip = -1) => (u: number, v: number, cols: number, rows: number) => {
-  const x = u * cols, y = v * rows;
-  const t = rows * 0.035, gap = rows * 0.022, step = t + gap;
-  const b = Math.min(rows * 0.22, cols * 0.19), a = b * 2;
-  const y0 = rows - t - b - 1;
-  const top = Math.ceil(n) - 1;
-  for (let k = top; k >= 0; k--) {
-    if (only >= 0 && k !== only) continue;
-    if (k === skip) continue;
-    const up = k === only ? lift : 0;
-    const cx = cols / 2 + up * cols * 0.12;
-    const d = Math.abs(x - cx) / a;
-    if (d > 1) continue;
-    const half = b * (1 - d);
-    const drop = k === top && only < 0 ? (1 - (n - k)) * step * 4 : 0;
-    const yk = y0 - k * step - drop - up * rows * 0.34;
-    const dy = Math.abs(y - yk);
-    if (dy <= half) {
-      const rim = half - dy < 1.1 || (1 - d) * a < 1.6;
-      return rim ? 0.97 : 0.08 + 0.1 * ((y - yk + half) / (2 * half + 0.001));
+const sheetField = (o: { n: number; offs?: number[]; only?: number; lift?: number; skip?: number }) =>
+  (u: number, v: number, cols: number, rows: number) => {
+    const { n, offs, only = -1, lift = 0, skip = -1 } = o;
+    const x = u * cols, y = v * rows;
+    const { t, step, b, a, y0 } = geom(cols, rows);
+    const top = Math.ceil(n) - 1;
+    for (let k = top; k >= 0; k--) {
+      if ((only >= 0 && k !== only) || k === skip) continue;
+      const up = k === only ? lift : 0;
+      const cx = cols / 2 + up * cols * 0.12;
+      const d = Math.abs(x - cx) / a;
+      if (d > 1) continue;
+      const half = b * (1 - d);
+      const drop = k === top && only < 0 ? (1 - (n - k)) * step * 4 : 0;
+      const yk = y0 - k * step - drop - (offs?.[k] ?? 0) * step - up * rows * 0.34;
+      const dy = Math.abs(y - yk);
+      if (dy <= half) {
+        const rim = half - dy < 1.1 || (1 - d) * a < 1.6;
+        return rim ? 0.97 : 0.08 + 0.1 * ((y - yk + half) / (2 * half + 0.001));
+      }
+      if (y > yk + half && y <= yk + half + t) return x < cx ? 0.5 : 0.85;
     }
-    if (y > yk + half && y <= yk + half + t) return x < cx ? 0.5 : 0.85;
-  }
-  return 0;
+    return 0;
+  };
+
+/** Milliseconds since `on`, ticking until `end`; jumps to `end` when motion is reduced. */
+function useClock(on: boolean, end: number): number {
+  const [t, setT] = useState(0);
+  useEffect(() => {
+    if (!on) return;
+    if (still()) { setT(end); return; }
+    let raf = 0;
+    const start = performance.now();
+    const tick = (now: number) => {
+      const k = Math.min(end, now - start);
+      setT(k);
+      if (k < end) raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
+  }, [on, end]);
+  return t;
+}
+
+/** 0 → 1 between two moments on a clock, eased out. */
+const seg = (t: number, from: number, to: number) => {
+  const k = Math.min(1, Math.max(0, (t - from) / (to - from)));
+  return 1 - Math.pow(1 - k, 3);
 };
+
+/**
+ * Hovering the stack riffles it open at the sheet under the pointer: the sheets
+ * above it rise, the one under the pointer lifts a little, and a spring with a
+ * touch of overshoot makes them settle with a jiggle.
+ */
+function useRiffle(count: number) {
+  const [offs, setOffs] = useState<number[]>(() => Array(count).fill(0));
+  const pos = useRef<number[]>(Array(count).fill(0));
+  const vel = useRef<number[]>(Array(count).fill(0));
+  const hover = useRef(-1);
+  const raf = useRef(0);
+
+  const run = () => {
+    if (raf.current) return;
+    const tick = () => {
+      let moving = false;
+      for (let k = 0; k < count; k++) {
+        const h = hover.current;
+        const goal = h < 0 ? 0 : k > h ? 1.7 : k === h ? 0.8 : 0;
+        vel.current[k] = vel.current[k] * 0.74 + (goal - pos.current[k]) * 0.16;
+        pos.current[k] += vel.current[k];
+        if (Math.abs(vel.current[k]) > 0.002 || Math.abs(goal - pos.current[k]) > 0.002) moving = true;
+        else pos.current[k] = goal;
+      }
+      setOffs([...pos.current]);
+      raf.current = moving ? requestAnimationFrame(tick) : 0;
+    };
+    raf.current = requestAnimationFrame(tick);
+  };
+
+  useEffect(() => () => cancelAnimationFrame(raf.current), []);
+
+  const onPointerMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (still()) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    const cols = Math.floor(r.width / CELL), rows = Math.floor(r.height / CELL);
+    const x = (e.clientX - r.left) / CELL, y = (e.clientY - r.top) / CELL;
+    const { step, a, y0 } = geom(cols, rows);
+    const k = Math.abs(x - cols / 2) > a ? -1 : Math.min(count - 1, Math.max(0, Math.round((y0 - y) / step)));
+    if (k !== hover.current) { hover.current = k; run(); }
+  };
+  const onPointerLeave = () => { hover.current = -1; run(); };
+
+  return { offs, bind: { onPointerMove, onPointerLeave } };
+}
 
 function Big({ n, unit }: { n: string | number; unit: string }) {
   // tabular digits keep a ticking count from jittering; the comma stays proportional
@@ -284,20 +374,24 @@ function Legend({ color, children }: { color: string; children: React.ReactNode 
   );
 }
 
-const ART = "relative h-[230px] w-full max-w-[360px] self-center sm:h-[270px]";
+const ART = "relative h-[240px] w-full max-w-[360px] self-center sm:h-[280px]";
 const CARD = "rounded-[18px] border border-black/[0.07] bg-[#f6f5f2] px-4 py-3 text-[15px] leading-snug text-[#6b6a68]";
+const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
+// the whole brain lands sheet by sheet, the count climbing with it
 function WholeSide({ on }: { on: boolean }) {
-  const p = useProgress(on, 3200, 300);
+  const t = useClock(on, 3000);
+  const { offs, bind } = useRiffle(STACK);
+  const p = seg(t, 300, 3000);
   const n = STACK * p;
-  const field = useMemo(() => sheetField(n), [n]);
+  const field = useMemo(() => sheetField({ n, offs }), [n, offs]);
   return (
     <div className="flex flex-col gap-6 p-7 sm:p-10">
-      <Legend color="#9a9893">pasting your whole context</Legend>
-      <Big n={Math.round(WHOLE_TOKENS * p).toLocaleString("en-US")} unit="tokens" />
-      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">all of it, into every chat. and it gets longer every week you use it.</p>
-      <div className={ART}>
-        <Dither field={field} frame={n} cell={2} color="#8e8c88" label="every shelf of the brain, stacked into one prompt" />
+      <Legend color="#9a9893">loading your whole brain</Legend>
+      <Big n={fmt(WHOLE_TOKENS * p)} unit="tokens" />
+      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">everything, into every chat. and it gets longer every week you use it.</p>
+      <div className={ART} {...bind}>
+        <Dither field={field} frame={`${n}|${offs.join()}`} cell={CELL} color="#8e8c88" label="every shelf of the brain, stacked into one prompt" />
       </div>
       <div className={CARD}>
         {BRAIN.memories} memories · {BRAIN.notes} notes · {BRAIN.rows} board rows, every time
@@ -306,26 +400,50 @@ function WholeSide({ on }: { on: boolean }) {
   );
 }
 
+// the same brain, read the way an ai reads xyra: tools, then the index on top,
+// then a scan down to the one shelf it needs, which lifts out
+const T_STACK = [300, 1500], T_TOOLS = [1900, 2700], T_INDEX = [2700, 3500], T_SCAN = [3500, 4500], T_OPEN = [4500, 5500];
+
 function ReadSide({ on }: { on: boolean }) {
-  const p = useProgress(on, 3200, 300);
-  const lift = useProgress(on, 1100, 3000);
-  const ghost = useMemo(() => sheetField(STACK * p, -1, 0, lift > 0 ? PICK : -1), [p, lift]);
-  const picked = useMemo(() => sheetField(STACK, PICK, lift), [lift]);
-  const tokens = p < 1 ? 0 : READ_TOKENS * lift;
+  const t = useClock(on, T_OPEN[1]);
+  const { offs, bind } = useRiffle(STACK);
+  const p = seg(t, T_STACK[0], T_STACK[1]);
+  const lift = seg(t, T_OPEN[0], T_OPEN[1]);
+  // the blue read head: the top sheet while the index is read, then down to PICK
+  const head = t < T_INDEX[0] ? -1 : t < T_SCAN[0] ? STACK - 1 : Math.round(STACK - 1 - (STACK - 1 - PICK) * seg(t, T_SCAN[0], T_SCAN[1]));
+  const tokens = READ[0].tokens * seg(t, T_TOOLS[0], T_TOOLS[1]) + READ[1].tokens * seg(t, T_INDEX[0], T_INDEX[1]) + READ[2].tokens * lift;
+  const stage = t >= T_OPEN[0] ? 2 : t >= T_INDEX[0] ? 1 : t >= T_TOOLS[0] ? 0 : -1;
+
+  const ghost = useMemo(() => sheetField({ n: STACK * p, offs, skip: lift > 0 ? PICK : -1 }), [p, offs, lift]);
+  const blue = useMemo(
+    () => (head < 0 ? null : sheetField({ n: STACK, offs: lift > 0 ? undefined : offs, only: head, lift })),
+    [head, lift, offs],
+  );
   return (
     <div className="flex flex-col gap-6 p-7 sm:p-10">
       <Legend color={ACCENT}>an ai reading xyra</Legend>
-      <Big n={Math.round(tokens).toLocaleString("en-US")} unit="tokens" />
+      <Big n={fmt(tokens)} unit="tokens" />
       <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">it reads a short index, then opens only the shelf it needs. the index stays about this size however big your brain gets.</p>
-      <div className={ART}>
-        <div className="absolute inset-0"><Dither field={ghost} frame={`${p}-${lift > 0}`} cell={2} color="#d9d7d2" /></div>
-        {lift > 0 && <div className="absolute inset-0"><Dither field={picked} frame={lift} cell={2} color={ACCENT} label="one shelf lifted out of the brain" /></div>}
+      <div className={ART} {...bind}>
+        <div className="absolute inset-0"><Dither field={ghost} frame={`${p}|${lift > 0}|${offs.join()}`} cell={CELL} color="#d9d7d2" /></div>
+        {blue && (
+          <div className="absolute inset-0">
+            <Dither field={blue} frame={`${head}|${lift}|${offs.join()}`} cell={CELL} color={ACCENT} label="the one shelf an ai opens, lifted out of the brain" />
+          </div>
+        )}
       </div>
       <div className={`${CARD} flex flex-wrap items-center gap-x-2 gap-y-1`}>
-        <span className="text-[#141414]">/</span><span aria-hidden>→</span>
-        <span className="text-[#141414]">/health/</span><span aria-hidden>→</span>
-        <span style={{ color: ACCENT }}>fitness.md</span>
-        <span className="text-[#8e8c88]">· 18 memories</span>
+        {READ.map((r, i) => (
+          <span key={r.key} className="flex items-center gap-2">
+            {i > 0 && <span aria-hidden className="text-[#c4c2bd]">+</span>}
+            <span
+              className="transition-colors duration-300"
+              style={{ color: i > stage ? "#b5b3ae" : i === 2 ? ACCENT : "#141414" }}
+            >
+              {r.label}
+            </span>
+          </span>
+        ))}
       </div>
     </div>
   );
@@ -434,14 +552,14 @@ export default function HowItWorks() {
         {/* why it's better */}
         <div ref={proofRef} className="mt-16 overflow-hidden rounded-[28px] border border-black/[0.08] bg-white md:mt-24">
           <h3 className="max-w-3xl px-7 pt-8 text-[28px] font-medium leading-[1.1] tracking-[-0.025em] text-[#141414] sm:px-10 sm:pt-10 sm:text-[38px]" style={{ textWrap: "balance" }}>
-            your brain keeps growing. what an ai reads doesn&rsquo;t.
+            your ai reads one shelf, not your whole life.
           </h3>
           <div className="mt-6 grid border-t border-black/[0.07] md:grid-cols-2">
             <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WholeSide on={proofSeen} /></div>
             <ReadSide on={proofSeen} />
           </div>
           <p className="border-t border-black/[0.07] px-7 py-4 text-[13px] leading-relaxed text-[#8e8c88] sm:px-10">
-            measured on one real brain, our founder&rsquo;s: {BRAIN.memories} memories, {BRAIN.notes} notes, {BRAIN.rows} board rows. tokens estimated at about 4 characters each.
+            measured on one real brain, our founder&rsquo;s: {BRAIN.memories} memories, {BRAIN.notes} notes, {BRAIN.rows} board rows. the xyra side counts the connector&rsquo;s tool definitions, the index and one shelf. tokens estimated at about 4 characters each.
           </p>
         </div>
 
