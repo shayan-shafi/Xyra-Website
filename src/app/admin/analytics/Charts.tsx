@@ -71,7 +71,7 @@ function XAxis({ data }: { data: TimePoint[] }) {
 // Clean vertical bars, integer Y gridlines, thin centered bars, value labels
 // above bars when the range is short, and a shared x-axis below.
 export function SignupsPerDayChart({ data }: { data: TimePoint[] }) {
-  if (data.length === 0) return <EmptyChart label="No signups in this range yet." />;
+  if (data.length === 0) return <EmptyChart label="No accounts in this range yet." />;
 
   const maxSignups = Math.max(...data.map(d => d.signups));
   const { top, ticks } = niceScale(maxSignups);
@@ -110,7 +110,7 @@ export function SignupsPerDayChart({ data }: { data: TimePoint[] }) {
             {data.map(d => {
               const hpct = (d.signups / top) * 100;
               return (
-                <div key={d.date} className="relative flex-1 min-w-0 h-full" title={`${shortDay(d.date)}: ${d.signups} signup${d.signups === 1 ? "" : "s"}`}>
+                <div key={d.date} className="relative flex-1 min-w-0 h-full" title={`${shortDay(d.date)}: ${d.signups} account${d.signups === 1 ? "" : "s"}`}>
                   {d.signups > 0 ? (
                     <div
                       className="absolute bottom-0 left-1/2 -translate-x-1/2 w-[62%] max-w-[15px] rounded-t-[2px] bg-gray-900"
@@ -190,7 +190,7 @@ export function VisitorsPerDayChart({ data }: { data: TimePoint[] }) {
 // ── Horizontal bar chart of signups by source (colored per source) ────────────
 export function SourceSignupsChart({ data }: { data: SourceChartRow[] }) {
   const rows = data.filter(r => r.signups > 0).slice(0, 8);
-  if (rows.length === 0) return <EmptyChart label="No attributed signups in this range yet." />;
+  if (rows.length === 0) return <EmptyChart label="No attributed accounts in this range yet." />;
   const max = Math.max(1, ...rows.map(r => r.signups));
 
   return (
