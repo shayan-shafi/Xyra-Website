@@ -30,23 +30,25 @@ type StepId = "connect" | "ask" | "fill" | "every";
 const STEPS: { id: StepId; title: string; body: string; ms: number }[] = [
   { id: "connect", title: "connect your ai", body: "one click in settings. claude, chatgpt, gemini, perplexity, grok and muse all connect the same way.", ms: 3800 },
   { id: "ask", title: "say one line", body: "tell it to send everything it knows about you to xyra. that's the whole import.", ms: 5400 },
-  { id: "fill", title: "watch your brain fill", body: "every memory lands on a shelf, tagged with the ai it came from. read, edit or delete any of it.", ms: 5600 },
-  { id: "every", title: "every ai knows you", body: "open gemini, or any ai you connect, and it reads the same brain. no more intros.", ms: 6400 },
+  { id: "fill", title: "import your tools", body: "connect granola, google calendar, wispr flow or canvas, and what's in them files itself onto your shelves. any agent on mcp can write to it too.", ms: 5800 },
+  { id: "every", title: "every ai knows you", body: "open hermes, or any ai you connect. it reads the same brain and already knows what's next.", ms: 9200 },
 ];
 
 const NAMES: Record<AgentName, string> = {
   claude: "claude", chatgpt: "chatgpt", gemini: "gemini", perplexity: "perplexity", grok: "grok", muse: "muse",
 };
 
-// what the import drops in: the hero's demo brain, all of it from claude this time
-const ARRIVALS: [text: string, shelf: string][] = [
-  ["junior at UT, wants a product role after graduation", "career"],
-  ["lifts at 6pm, push / pull / legs", "routines"],
-  ["allergic to peanuts, carries an epipen", "allergies"],
-  ["building a budgeting app on weekends", "side project"],
-  ["prefers short, direct answers", "preferences"],
-  ["recruiting season opens in january", "career"],
+// what the connected tools drop in on top of the claude import, all for the
+// hero's made-up UT junior (the stage is labelled "example brain")
+const TOOL_ARRIVALS: [text: string, shelf: string, via: string][] = [
+  ["ship receipt scanning before demo day", "side project", "granola"],
+  ["coffee chat with sam from stripe, thu 3pm", "schedule", "google calendar"],
+  ["econ 341 problem set due friday", "classes", "canvas"],
+  ["wants to run a 5k in march", "goals", "wispr flow"],
+  ["pm internship: round two next week", "career", "granola"],
+  ["midterm in econ 341, oct 14", "classes", "canvas"],
 ];
+const TOOL_ADDS = 46;
 
 const still = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -160,28 +162,29 @@ function AskScene() {
 
 function FillScene() {
   const p = useProgress(true, 3600, 150);
-  const shown = useBeats(ARRIVALS.map((_, i) => 300 + i * 520));
-  const field = useMemo(() => barField(p), [p]);
+  const shown = useBeats(TOOL_ARRIVALS.map((_, i) => 300 + i * 520));
+  const field = useMemo(() => barField(0.55 + 0.45 * p), [p]);
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-baseline gap-3">
         <span className="text-[72px] font-medium leading-[0.9] tracking-[-0.045em] text-[#141414] tabular-nums sm:text-[88px]">
-          {Math.round(MEMORY_COUNT * p)}
+          {MEMORY_COUNT + Math.round(TOOL_ADDS * p)}
         </span>
         <span className="text-[28px] font-medium tracking-[-0.02em] text-[#8e8c88] sm:text-[34px]">memories</span>
+        <span className="ml-auto text-[15px] text-[#6b6a68] tabular-nums">+{Math.round(TOOL_ADDS * p)} from your tools</span>
       </div>
       <div className="mt-5 h-[30px] w-full">
-        <Dither field={field} frame={p} cell={3} label={`${Math.round(MEMORY_COUNT * p)} of ${MEMORY_COUNT} memories imported`} />
+        <Dither field={field} frame={p} cell={3} label={`${MEMORY_COUNT + Math.round(TOOL_ADDS * p)} memories after importing tools`} />
       </div>
       <ul className="mt-6 flex flex-col">
-        {ARRIVALS.map(([text, shelf], i) => (
+        {TOOL_ARRIVALS.map(([text, shelf, via], i) => (
           <li
             key={text}
             className={`flex items-center gap-3 border-b border-black/[0.07] py-2.5 transition-all duration-500 ${i < shown ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"}`}
           >
             <span className="min-w-0 flex-1 truncate text-[16px] text-[#141414]">{text}</span>
             <span className="hidden shrink-0 text-[14px] text-[#6b6a68] sm:inline">{shelf}</span>
-            <span className="flex shrink-0 items-center gap-1.5 text-[14px] text-[#6b6a68]"><AgentMark name="claude" size={13} />via claude</span>
+            <span className="shrink-0 rounded-full border border-black/10 px-2.5 py-0.5 text-[13px] text-[#141414]">{via}</span>
           </li>
         ))}
       </ul>
@@ -189,23 +192,44 @@ function FillScene() {
   );
 }
 
+// Hermes in its terminal: asked cold, it reads xyra and knows what to build
+const TERM = { fontFamily: "ui-monospace, 'SF Mono', Menlo, Consolas, monospace" } as const;
+const HERMES_ASK = "okay. who am i, what do you know, and what do we need to build next?";
+const HERMES_READS = ["xyra_read /", "xyra_read /work/side-project.md", "xyra_read /learning/classes.md"];
+
 function EveryScene() {
-  const beat = useBeats([200, 1500, 3600]);
+  const beat = useBeats([300, 2900, 3500, 4100, 4900]);
   return (
-    <div className="flex h-full flex-col">
-      <div className="flex items-center gap-2 text-[15px] text-[#6b6a68]"><AgentMark name="gemini" size={16} />gemini · a different ai</div>
-      <div className="mt-auto flex flex-col gap-4 pb-2">
-        <div className={`self-end rounded-[22px] rounded-br-md bg-[#141414] px-5 py-3.5 text-[19px] leading-snug text-white transition-opacity duration-300 ${beat >= 1 ? "opacity-100" : "opacity-0"}`}>
-          <Typed text="what do you know about me?" on={beat >= 1} />
+    <div className="-m-7 flex h-[calc(100%+3.5rem)] flex-col sm:-m-10 sm:h-[calc(100%+5rem)]" style={TERM}>
+      <div className="flex items-center border-b border-black/[0.08] bg-[#f6f5f2] px-4 py-2.5">
+        <span className="flex gap-1.5">
+          <span className="h-3 w-3 rounded-full bg-[#ff5f57]" />
+          <span className="h-3 w-3 rounded-full bg-[#febc2e]" />
+          <span className="h-3 w-3 rounded-full bg-[#28c840]" />
+        </span>
+        <span className="flex-1 pr-12 text-center text-[13px] font-semibold text-[#141414]">Hermes Agent</span>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-hidden p-5 text-[14px] leading-relaxed text-[#141414] sm:p-7 sm:text-[15px]">
+        <div
+          aria-hidden
+          className="select-none text-[28px] font-black leading-none tracking-[0.06em] text-[#d4a72c] sm:text-[36px]"
+          style={{ textShadow: "2px 2px 0 #8a6a12, 3px 3px 0 #5c470c" }}
+        >
+          HERMES-AGENT
         </div>
-        <div className={`max-w-[92%] self-start rounded-[22px] rounded-bl-md border border-black/[0.08] bg-[#f6f5f2] px-5 py-4 text-[19px] leading-snug text-[#141414] transition-opacity duration-500 ${beat >= 2 ? "opacity-100" : "opacity-0"}`}>
-          you&apos;re a junior at UT going for product roles. you lift push / pull / legs at 6pm, and you&apos;re allergic to peanuts, so i&apos;ll keep that in mind.
+        <div className={`flex gap-2 transition-opacity duration-300 ${beat >= 1 ? "opacity-100" : "opacity-0"}`}>
+          <span className="shrink-0 text-[#8e8c88]">❯</span>
+          <span className="min-w-0"><Typed text={HERMES_ASK} on={beat >= 1} speed={30} /></span>
         </div>
-        <div className={`flex flex-wrap items-center gap-2 transition-opacity duration-500 ${beat >= 3 ? "opacity-100" : "opacity-0"}`}>
-          <span className="text-[14px] text-[#6b6a68]">read from your xyra brain:</span>
-          {["career", "routines", "allergies"].map((s) => (
-            <span key={s} className="rounded-full border border-black/10 bg-white px-2.5 py-1 text-[13px] text-[#141414]">{s}</span>
+        <div className="flex flex-col gap-0.5">
+          {HERMES_READS.map((r, i) => (
+            <div key={r} className={`flex items-center gap-2 text-[13px] text-[#6b6a68] transition-opacity duration-300 sm:text-[14px] ${beat >= 2 + i ? "opacity-100" : "opacity-0"}`}>
+              <span style={{ color: ACCENT }}>⏺</span>{r}
+            </div>
           ))}
+        </div>
+        <div className={`transition-all duration-500 ${beat >= 5 ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"}`}>
+          you&apos;re a junior at UT going for product roles, building a budgeting app on weekends. your granola notes say receipt scanning ships before demo day, so that&apos;s next. start on it?
         </div>
       </div>
     </div>
