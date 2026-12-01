@@ -561,9 +561,6 @@ export default function HowItWorks() {
             <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WholeSide on={proofSeen} /></div>
             <ReadSide on={proofSeen} />
           </div>
-          <p className="border-t border-black/[0.07] px-7 py-4 text-[13px] leading-relaxed text-[#8e8c88] sm:px-10">
-            measured on one real brain, our founder&rsquo;s: {BRAIN.memories} memories, {BRAIN.notes} notes, {BRAIN.rows} board rows. the xyra side counts the connector&rsquo;s tool definitions, the index and one shelf. tokens estimated at about 4 characters each.
-          </p>
         </div>
 
         <div className="mt-10 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">
