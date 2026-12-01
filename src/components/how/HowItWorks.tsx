@@ -49,6 +49,13 @@ const TOOL_ARRIVALS: [text: string, shelf: string, via: string][] = [
   ["midterm in econ 341, oct 14", "classes", "canvas"],
 ];
 const TOOL_ADDS = 46;
+// Real app icons only (copied from the app's mobile/assets/connectors, where
+// these two are marked real). Google Calendar's and Canvas's icons there are
+// still placeholders, so those two show their name until the real logos land.
+const TOOL_ICONS: Record<string, string> = {
+  granola: "/assets/connectors/granola.png",
+  "wispr flow": "/assets/connectors/wispr.png",
+};
 
 const still = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
@@ -184,7 +191,12 @@ function FillScene() {
           >
             <span className="min-w-0 flex-1 truncate text-[16px] text-[#141414]">{text}</span>
             <span className="hidden shrink-0 text-[14px] text-[#6b6a68] sm:inline">{shelf}</span>
-            <span className="shrink-0 rounded-full border border-black/10 px-2.5 py-0.5 text-[13px] text-[#141414]">{via}</span>
+            {TOOL_ICONS[via] ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={TOOL_ICONS[via]} alt={via} title={via} width={24} height={24} className="h-6 w-6 shrink-0 rounded-[6px] ring-1 ring-black/10" />
+            ) : (
+              <span className="shrink-0 rounded-full border border-black/10 px-2.5 py-0.5 text-[13px] text-[#141414]">{via}</span>
+            )}
           </li>
         ))}
       </ul>
