@@ -49,12 +49,14 @@ const TOOL_ARRIVALS: [text: string, shelf: string, via: string][] = [
   ["midterm in econ 341, oct 14", "classes", "canvas"],
 ];
 const TOOL_ADDS = 46;
-// Real app icons only (copied from the app's mobile/assets/connectors, where
-// these two are marked real). Google Calendar's and Canvas's icons there are
-// still placeholders, so those two show their name until the real logos land.
+// Real app icons only: granola + wispr from the app's mobile/assets/connectors
+// (marked real there); google calendar + canvas supplied by Shayan 2026-12-01
+// (canvas cropped to its mark on white). A tool without one shows its name.
 const TOOL_ICONS: Record<string, string> = {
   granola: "/assets/connectors/granola.png",
   "wispr flow": "/assets/connectors/wispr.png",
+  "google calendar": "/assets/connectors/google-calendar.png",
+  canvas: "/assets/connectors/canvas.png",
 };
 
 const still = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
