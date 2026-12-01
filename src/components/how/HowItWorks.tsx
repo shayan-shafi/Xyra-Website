@@ -350,32 +350,32 @@ function useRiffle(count: number) {
   return { offs, bind: { onPointerMove, onPointerLeave } };
 }
 
-function Big({ n, unit }: { n: string | number; unit: string }) {
+function Big({ n, unit, small }: { n: string | number; unit: string; small?: boolean }) {
   // tabular digits keep a ticking count from jittering; the comma stays proportional
   const parts = String(n).split(",");
   return (
     <div className="flex items-baseline gap-2.5">
-      <span className="text-[56px] font-medium leading-[0.9] tracking-[-0.045em] text-[#141414] tabular-nums sm:text-[64px] lg:text-[80px]">
+      <span className={`font-medium leading-[0.9] tracking-[-0.045em] text-[#141414] tabular-nums ${small ? "text-[44px] lg:text-[52px]" : "text-[56px] sm:text-[64px] lg:text-[80px]"}`}>
         {parts.map((d, i) => (
           <span key={i}>{i > 0 && <span style={{ fontVariantNumeric: "proportional-nums", marginLeft: "-0.04em" }}>,</span>}{d}</span>
         ))}
       </span>
-      <span className="text-[24px] font-medium tracking-[-0.02em] text-[#8e8c88] sm:text-[26px] lg:text-[32px]">{unit}</span>
+      <span className={`font-medium tracking-[-0.02em] text-[#8e8c88] ${small ? "text-[20px] lg:text-[22px]" : "text-[24px] sm:text-[26px] lg:text-[32px]"}`}>{unit}</span>
     </div>
   );
 }
 
 function Legend({ color, children }: { color: string; children: React.ReactNode }) {
   return (
-    <div className="flex items-center gap-2.5 text-[17px] text-[#141414]">
+    <div className="flex items-center gap-2.5 text-[15px] text-[#141414]">
       <span className="h-3 w-3 rounded-full border-[2.5px]" style={{ borderColor: color }} />
       {children}
     </div>
   );
 }
 
-const ART = "relative h-[240px] w-full max-w-[360px] self-center sm:h-[280px]";
-const CARD = "rounded-[18px] border border-black/[0.07] bg-[#f6f5f2] px-4 py-3 text-[15px] leading-snug text-[#6b6a68]";
+const ART = "relative h-[170px] w-full max-w-[270px] self-center sm:h-[190px]";
+const CARD = "rounded-[18px] border border-black/[0.07] bg-[#f6f5f2] px-3.5 py-2.5 text-[14px] leading-snug text-[#6b6a68]";
 const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
 // the whole brain lands sheet by sheet, the count climbing with it
@@ -386,10 +386,10 @@ function WholeSide({ on }: { on: boolean }) {
   const n = STACK * p;
   const field = useMemo(() => sheetField({ n, offs }), [n, offs]);
   return (
-    <div className="flex flex-col gap-6 p-7 sm:p-10">
+    <div className="flex h-full flex-col gap-4 p-6 sm:p-8">
       <Legend color="#9a9893">loading your whole brain</Legend>
-      <Big n={fmt(WHOLE_TOKENS * p)} unit="tokens" />
-      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68] md:min-h-[4.9em]">everything, into every chat. and it gets longer every week you use it.</p>
+      <Big small n={fmt(WHOLE_TOKENS * p)} unit="tokens" />
+      <p className="max-w-xs text-[15px] leading-relaxed text-[#6b6a68] md:min-h-[3.3em]">everything, into every chat. and it grows every week.</p>
       <div className={ART} {...bind}>
         <Dither field={field} frame={`${n}|${offs.join()}`} cell={CELL} color="#8e8c88" label="every shelf of the brain, stacked into one prompt" />
       </div>
@@ -426,10 +426,10 @@ function ReadSide({ on }: { on: boolean }) {
   const stack = useMemo(() => sheetField({ n: STACK * p, offs, skip: marked ? PICK : -1 }), [p, offs, marked]);
   const shelf = useMemo(() => sheetField({ n: STACK, offs: lift > 0 ? undefined : offs, only: PICK, lift }), [lift, offs]);
   return (
-    <div className="flex flex-col gap-6 p-7 sm:p-10">
+    <div className="flex h-full flex-col gap-4 p-6 sm:p-8">
       <Legend color={ACCENT}>an ai reading xyra</Legend>
-      <Big n={fmt(tokens)} unit="tokens" />
-      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68] md:min-h-[4.9em]">the same brain, but it reads a short index and pulls out only the shelf it needs. the index stays about this size however big your brain gets.</p>
+      <Big small n={fmt(tokens)} unit="tokens" />
+      <p className="max-w-xs text-[15px] leading-relaxed text-[#6b6a68] md:min-h-[3.3em]">the same brain. it reads a short index and pulls out only the shelf it needs.</p>
       <div className={ART} {...bind}>
         <div className="absolute inset-0"><Dither field={stack} frame={`${p}|${marked}|${offs.join()}|${rest}`} cell={CELL} color={rest} /></div>
         {marked && (
@@ -448,6 +448,35 @@ function ReadSide({ on }: { on: boolean }) {
           </span>
         ))}
       </div>
+    </div>
+  );
+}
+
+// The quick benchmarks under the two stacks. A null value is still being
+// measured and shows as pending; never fill one without a measurement.
+//   cost   — same model, same price per input token, so the saving is the
+//            token saving: 1 − 6,300 / 35,000
+//   recall — median duration of /api/mcp reads (Vercel, xyra-app)       TODO
+//   import — median seconds from the first to the last memory of one
+//            "send everything" import (agent_events, 'imported …' rows)  TODO
+//   every  — the AIs that connect today
+const STATS: { key: string; legend: string; value: number | null; unit: string; caption: string }[] = [
+  { key: "cost", legend: "lower cost", value: Math.round((1 - READ.reduce((s, r) => s + r.tokens, 0) / WHOLE_TOKENS) * 100), unit: "%", caption: "less input per chat than loading the whole brain." },
+  { key: "recall", legend: "recall", value: null, unit: "ms", caption: "median time for an ai to read a shelf." },
+  { key: "import", legend: "import", value: null, unit: "sec", caption: "median from one line to a filed brain." },
+  { key: "every", legend: "every ai", value: AGENT_NAMES.length, unit: "ais", caption: "claude, chatgpt, gemini, perplexity, grok and muse read one brain." },
+];
+
+function Stat({ stat, on }: { stat: (typeof STATS)[number]; on: boolean }) {
+  const t = useClock(on, 1600);
+  const k = seg(t, 200, 1600);
+  return (
+    <div className="flex flex-col gap-3 p-6 sm:p-8">
+      <Legend color={INK}>{stat.legend}</Legend>
+      {stat.value === null
+        ? <Big small n="…" unit={stat.unit} />
+        : <Big small n={fmt(stat.value * k)} unit={stat.unit} />}
+      <p className="max-w-[16rem] text-[14px] leading-relaxed text-[#6b6a68]">{stat.value === null ? "measuring. " : ""}{stat.caption}</p>
     </div>
   );
 }
@@ -560,6 +589,16 @@ export default function HowItWorks() {
           <div className="mt-6 grid border-t border-black/[0.07] md:grid-cols-2">
             <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WholeSide on={proofSeen} /></div>
             <ReadSide on={proofSeen} />
+          </div>
+          <div className="grid border-t border-black/[0.07] sm:grid-cols-2 lg:grid-cols-4">
+            {STATS.map((st, i) => (
+              <div
+                key={st.key}
+                className={`border-black/[0.07] ${i > 0 ? "border-t sm:border-t-0" : ""} ${i % 2 === 1 ? "sm:border-l" : ""} ${i >= 2 ? "sm:border-t lg:border-t-0" : ""} ${i === 2 ? "lg:border-l" : ""}`}
+              >
+                <Stat stat={st} on={proofSeen} />
+              </div>
+            ))}
           </div>
           <p className="border-t border-black/[0.07] px-7 py-4 text-[13px] text-[#8e8c88] sm:px-10">based on internal evaluations. token counts are estimates.</p>
         </div>
