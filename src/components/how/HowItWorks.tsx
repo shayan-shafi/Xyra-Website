@@ -387,7 +387,7 @@ function WholeSide({ on }: { on: boolean }) {
   const field = useMemo(() => sheetField({ n, offs }), [n, offs]);
   return (
     <div className="flex h-full flex-col gap-4 p-6 sm:p-8">
-      <Legend color="#9a9893">loading your whole brain</Legend>
+      <Legend color="#9a9893">loading a heavy user&rsquo;s whole brain</Legend>
       <Big small n={fmt(WHOLE_TOKENS * p)} unit="tokens" />
       <p className="max-w-xs text-[15px] leading-relaxed text-[#6b6a68] md:min-h-[3.3em]">everything, into every chat. and it grows every week.</p>
       <div className={ART} {...bind}>
@@ -457,13 +457,18 @@ function ReadSide({ on }: { on: boolean }) {
 //   cost   — same model, same price per input token, so the saving is the
 //            token saving: 1 − 6,300 / 35,000
 //   recall — median duration of /api/mcp reads (Vercel, xyra-app)       TODO
-//   import — median seconds from the first to the last memory of one
-//            "send everything" import (agent_events, 'imported …' rows)  TODO
+//   import — median memories per "send everything" import: 13 across 44
+//            real imports (2026-12-01, xyrav2-org scripts/sql/site-benchmarks.sql).
+//            Seconds can't be measured: one call saves the whole batch at once,
+//            and the wait is the AI writing its list before it calls xyra.
+// Across 77 brains (same query): median 6 memories / ~414 tokens, p90 ~9,015;
+// only 9 are bigger than one xyra read (~6,300), so the token + cost claims
+// are labelled as a heavy user's brain, never as typical.
 //   every  — the AIs that connect today
 const STATS: { key: string; legend: string; value: number | null; unit: string; caption: string }[] = [
-  { key: "cost", legend: "lower cost", value: Math.round((1 - READ.reduce((s, r) => s + r.tokens, 0) / WHOLE_TOKENS) * 100), unit: "%", caption: "less input per chat than loading the whole brain." },
+  { key: "cost", legend: "lower cost", value: Math.round((1 - READ.reduce((s, r) => s + r.tokens, 0) / WHOLE_TOKENS) * 100), unit: "%", caption: "less input per chat, on a heavy user\u2019s brain." },
   { key: "recall", legend: "recall", value: null, unit: "ms", caption: "median time for an ai to read a shelf." },
-  { key: "import", legend: "import", value: null, unit: "sec", caption: "median from one line to a filed brain." },
+  { key: "import", legend: "import", value: 13, unit: "memories", caption: "filed from one line, median across real imports." },
   { key: "every", legend: "every ai", value: AGENT_NAMES.length, unit: "ais", caption: "claude, chatgpt, gemini, perplexity, grok and muse read one brain." },
 ];
 
