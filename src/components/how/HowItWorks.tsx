@@ -4,10 +4,12 @@
 // Under the logo rows: how xyra works, then why it's better. Four steps on the
 // left drive one live stage on the right (connect an ai → say one line → the
 // brain fills → another ai already knows you); it plays on its own while it's
-// on screen and any step can be clicked. Under it, three proofs set as big
-// numbers with dithered pictures. First section in the new look: one sans
-// (Schibsted Grotesk), big numbers with grey units, the dither as the one
-// texture. The brain shown is the hero's made-up UT junior, never real data.
+// on screen and any step can be clicked. Under it, the token proof: a whole
+// brain pasted into every chat vs the index + one shelf an ai actually reads.
+// First section in the new look: one sans (Schibsted Grotesk), big numbers
+// with grey units, the dither as the one texture. The stage shows the hero's
+// made-up UT junior; the token proof uses counts (never content) measured on
+// one real brain.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView } from "framer-motion";
@@ -212,31 +214,42 @@ function EveryScene() {
 
 const SCENES: Record<StepId, () => React.JSX.Element> = { connect: ConnectScene, ask: AskScene, fill: FillScene, every: EveryScene };
 
-// ── why it's better: the intro you stop retyping ─────────────────────────────
-
-const INTRO = "quick context before we start: i'm a junior at UT studying econ, going for product roles. i lift push / pull / legs at 6pm, i'm allergic to peanuts, i'm building a budgeting app on weekends, and i like short, direct answers.";
-const INTRO_WORDS = INTRO.split(/\s+/).length;
-const ASK_WORDS = ASK.split(/\s+/).length;
-const STACK_MAX = AGENT_NAMES.length;
+// ── why it's better: what an ai reads ─────────────────────────────────────────
+// Sizes measured on one real brain (the founder's, 2026-12-01, over MCP):
+// 357 memories, 16 notes holding 55,201 characters, 323 board rows. Tokens are
+// estimated at 4 characters each: a memory line as an AI receives it runs about
+// 150 characters, a board row about 100. The read is "/" (the index, about
+// 8,200 characters; it keeps 30 memories however big the brain gets) plus one
+// shelf (fitness, 18 memories). Change these only from a new measurement.
+const BRAIN = { memories: 357, notes: 16, rows: 323 };
+const WHOLE_TOKENS = 35000; // (357*150 + 55201 + 323*100) / 4 ≈ 35,100
+const READ_TOKENS = 3000; // (8,200 + 18*150 + ~600 shelf page) / 4 ≈ 2,900
+const STACK = 8;
+const PICK = 3; // the shelf the ai opens
 const ACCENT = "#2b4cf0";
 
 /**
- * An isometric stack of `n` sheets (room for STACK_MAX), drawn in cell units and
- * shaded per face: a light top with a crisp rim, a mid left edge, a dark right
- * edge. A fractional `n` drops the newest sheet in from above.
+ * An isometric stack of `n` sheets, drawn in cell units and shaded per face: a
+ * light top with a crisp rim, a mid left edge, a dark right edge. A fractional
+ * `n` drops the newest sheet in from above. `only` draws just that sheet,
+ * lifted up and out by `lift` (0..1); `skip` leaves that sheet out.
  */
-const sheetField = (n: number) => (u: number, v: number, cols: number, rows: number) => {
+const sheetField = (n: number, only = -1, lift = 0, skip = -1) => (u: number, v: number, cols: number, rows: number) => {
   const x = u * cols, y = v * rows;
-  const t = rows * 0.045, gap = rows * 0.03, step = t + gap;
-  const b = Math.min(rows * 0.27, cols * 0.23), a = b * 2;
-  const cx = cols / 2, y0 = rows - t - b - 1;
-  const d = Math.abs(x - cx) / a;
-  if (d > 1) return 0;
-  const half = b * (1 - d);
+  const t = rows * 0.035, gap = rows * 0.022, step = t + gap;
+  const b = Math.min(rows * 0.22, cols * 0.19), a = b * 2;
+  const y0 = rows - t - b - 1;
   const top = Math.ceil(n) - 1;
   for (let k = top; k >= 0; k--) {
-    const drop = k === top ? (1 - (n - k)) * step * 4 : 0;
-    const yk = y0 - k * step - drop;
+    if (only >= 0 && k !== only) continue;
+    if (k === skip) continue;
+    const up = k === only ? lift : 0;
+    const cx = cols / 2 + up * cols * 0.12;
+    const d = Math.abs(x - cx) / a;
+    if (d > 1) continue;
+    const half = b * (1 - d);
+    const drop = k === top && only < 0 ? (1 - (n - k)) * step * 4 : 0;
+    const yk = y0 - k * step - drop - up * rows * 0.34;
     const dy = Math.abs(y - yk);
     if (dy <= half) {
       const rim = half - dy < 1.1 || (1 - d) * a < 1.6;
@@ -248,10 +261,16 @@ const sheetField = (n: number) => (u: number, v: number, cols: number, rows: num
 };
 
 function Big({ n, unit }: { n: string | number; unit: string }) {
+  // tabular digits keep a ticking count from jittering; the comma stays proportional
+  const parts = String(n).split(",");
   return (
     <div className="flex items-baseline gap-2.5">
-      <span className="text-[64px] font-medium leading-[0.9] tracking-[-0.045em] text-[#141414] tabular-nums lg:text-[80px]">{n}</span>
-      <span className="text-[26px] font-medium tracking-[-0.02em] text-[#8e8c88] lg:text-[32px]">{unit}</span>
+      <span className="text-[56px] font-medium leading-[0.9] tracking-[-0.045em] text-[#141414] tabular-nums sm:text-[64px] lg:text-[80px]">
+        {parts.map((d, i) => (
+          <span key={i}>{i > 0 && <span style={{ fontVariantNumeric: "proportional-nums", marginLeft: "-0.04em" }}>,</span>}{d}</span>
+        ))}
+      </span>
+      <span className="text-[24px] font-medium tracking-[-0.02em] text-[#8e8c88] sm:text-[26px] lg:text-[32px]">{unit}</span>
     </div>
   );
 }
@@ -265,41 +284,49 @@ function Legend({ color, children }: { color: string; children: React.ReactNode 
   );
 }
 
-function WithoutSide({ on }: { on: boolean }) {
+const ART = "relative h-[230px] w-full max-w-[360px] self-center sm:h-[270px]";
+const CARD = "rounded-[18px] border border-black/[0.07] bg-[#f6f5f2] px-4 py-3 text-[15px] leading-snug text-[#6b6a68]";
+
+function WholeSide({ on }: { on: boolean }) {
   const p = useProgress(on, 3200, 300);
-  const n = STACK_MAX * p;
+  const n = STACK * p;
   const field = useMemo(() => sheetField(n), [n]);
   return (
     <div className="flex flex-col gap-6 p-7 sm:p-10">
-      <Legend color="#9a9893">without xyra</Legend>
-      <Big n={Math.round(INTRO_WORDS * n)} unit="words" />
-      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">the same intro, typed into every ai you use. and again whenever one forgets.</p>
-      <div className="h-[230px] w-full max-w-[340px] self-center sm:h-[260px]">
-        <Dither field={field} frame={n} cell={2} color="#8e8c88" label={`${STACK_MAX} copies of the same intro`} />
+      <Legend color="#9a9893">pasting your whole context</Legend>
+      <Big n={Math.round(WHOLE_TOKENS * p).toLocaleString("en-US")} unit="tokens" />
+      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">all of it, into every chat. and it gets longer every week you use it.</p>
+      <div className={ART}>
+        <Dither field={field} frame={n} cell={2} color="#8e8c88" label="every shelf of the brain, stacked into one prompt" />
       </div>
-      <div className="rounded-[18px] border border-black/[0.07] bg-[#f6f5f2] px-4 py-3">
-        <div className="mb-2 flex items-center gap-2">
-          {AGENT_NAMES.map((a) => <AgentMark key={a} name={a} size={14} />)}
-          <span className="ml-1 text-[14px] text-[#6b6a68]">× {STACK_MAX}</span>
-        </div>
-        <p className="line-clamp-2 text-[15px] leading-snug text-[#6b6a68]">{INTRO}</p>
+      <div className={CARD}>
+        {BRAIN.memories} memories · {BRAIN.notes} notes · {BRAIN.rows} board rows, every time
       </div>
     </div>
   );
 }
 
-function WithSide({ on }: { on: boolean }) {
-  const p = useProgress(on, 900, 2600);
-  const field = useMemo(() => sheetField(p), [p]);
+function ReadSide({ on }: { on: boolean }) {
+  const p = useProgress(on, 3200, 300);
+  const lift = useProgress(on, 1100, 3000);
+  const ghost = useMemo(() => sheetField(STACK * p, -1, 0, lift > 0 ? PICK : -1), [p, lift]);
+  const picked = useMemo(() => sheetField(STACK, PICK, lift), [lift]);
+  const tokens = p < 1 ? 0 : READ_TOKENS * lift;
   return (
     <div className="flex flex-col gap-6 p-7 sm:p-10">
-      <Legend color={ACCENT}>with xyra</Legend>
-      <Big n={Math.round(ASK_WORDS * p)} unit="words" />
-      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">said once. claude, chatgpt, gemini, perplexity, grok and muse all read the same brain.</p>
-      <div className="h-[230px] w-full max-w-[340px] self-center sm:h-[260px]">
-        <Dither field={field} frame={p} cell={2} color={ACCENT} label="one line, said once" />
+      <Legend color={ACCENT}>an ai reading xyra</Legend>
+      <Big n={Math.round(tokens).toLocaleString("en-US")} unit="tokens" />
+      <p className="max-w-sm text-[17px] leading-relaxed text-[#6b6a68]">it reads a short index, then opens only the shelf it needs. the index stays about this size however big your brain gets.</p>
+      <div className={ART}>
+        <div className="absolute inset-0"><Dither field={ghost} frame={`${p}-${lift > 0}`} cell={2} color="#d9d7d2" /></div>
+        {lift > 0 && <div className="absolute inset-0"><Dither field={picked} frame={lift} cell={2} color={ACCENT} label="one shelf lifted out of the brain" /></div>}
       </div>
-      <div className="self-start rounded-[18px] rounded-bl-md bg-[#141414] px-4 py-3 text-[15px] leading-snug text-white">{ASK}</div>
+      <div className={`${CARD} flex flex-wrap items-center gap-x-2 gap-y-1`}>
+        <span className="text-[#141414]">/</span><span aria-hidden>→</span>
+        <span className="text-[#141414]">/health/</span><span aria-hidden>→</span>
+        <span style={{ color: ACCENT }}>fitness.md</span>
+        <span className="text-[#8e8c88]">· 18 memories</span>
+      </div>
     </div>
   );
 }
@@ -407,12 +434,15 @@ export default function HowItWorks() {
         {/* why it's better */}
         <div ref={proofRef} className="mt-16 overflow-hidden rounded-[28px] border border-black/[0.08] bg-white md:mt-24">
           <h3 className="max-w-3xl px-7 pt-8 text-[28px] font-medium leading-[1.1] tracking-[-0.025em] text-[#141414] sm:px-10 sm:pt-10 sm:text-[38px]" style={{ textWrap: "balance" }}>
-            every new chat starts from zero. unless it reads your brain.
+            your brain keeps growing. what an ai reads doesn&rsquo;t.
           </h3>
           <div className="mt-6 grid border-t border-black/[0.07] md:grid-cols-2">
-            <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WithoutSide on={proofSeen} /></div>
-            <WithSide on={proofSeen} />
+            <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WholeSide on={proofSeen} /></div>
+            <ReadSide on={proofSeen} />
           </div>
+          <p className="border-t border-black/[0.07] px-7 py-4 text-[13px] leading-relaxed text-[#8e8c88] sm:px-10">
+            measured on one real brain, our founder&rsquo;s: {BRAIN.memories} memories, {BRAIN.notes} notes, {BRAIN.rows} board rows. tokens estimated at about 4 characters each.
+          </p>
         </div>
 
         <div className="mt-10 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">
