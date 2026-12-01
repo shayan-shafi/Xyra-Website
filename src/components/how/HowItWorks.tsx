@@ -351,14 +351,16 @@ function useRiffle(count: number) {
 }
 
 function Big({ n, unit, small }: { n: string | number; unit: string; small?: boolean }) {
-  // tabular digits keep a ticking count from jittering; the comma stays proportional
-  const parts = String(n).split(",");
+  // tabular digits keep a ticking count from jittering; commas and the decimal point stay proportional
+  const parts = String(n).split(/([,.])/);
   return (
     <div className="flex items-baseline gap-2.5">
       <span className={`font-medium leading-[0.9] tracking-[-0.045em] text-[#141414] tabular-nums ${small ? "text-[44px] lg:text-[52px]" : "text-[56px] sm:text-[64px] lg:text-[80px]"}`}>
-        {parts.map((d, i) => (
-          <span key={i}>{i > 0 && <span style={{ fontVariantNumeric: "proportional-nums", marginLeft: "-0.04em" }}>,</span>}{d}</span>
-        ))}
+        {parts.map((d, i) =>
+          d === "," || d === "."
+            ? <span key={i} style={{ fontVariantNumeric: "proportional-nums", marginLeft: "-0.04em" }}>{d}</span>
+            : <span key={i}>{d}</span>,
+        )}
       </span>
       <span className={`font-medium tracking-[-0.02em] text-[#8e8c88] ${small ? "text-[20px] lg:text-[22px]" : "text-[24px] sm:text-[26px] lg:text-[32px]"}`}>{unit}</span>
     </div>
