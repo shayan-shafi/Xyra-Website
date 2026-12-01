@@ -561,6 +561,7 @@ export default function HowItWorks() {
             <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><WholeSide on={proofSeen} /></div>
             <ReadSide on={proofSeen} />
           </div>
+          <p className="border-t border-black/[0.07] px-7 py-4 text-[13px] text-[#8e8c88] sm:px-10">based on internal evaluations. token counts are estimates.</p>
         </div>
 
         <div className="mt-10 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">
