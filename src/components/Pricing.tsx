@@ -5,9 +5,9 @@
 // enforces today (a memory = a fact, a board row, or 280 characters of a note;
 // at 100 everything stays readable, editable and deletable, nothing new can be
 // added). Built in the how-it-works kit: one sans, big numbers with grey
-// units, dithered art. Each side draws the xyra brain filling up: free fills
-// its six shelves to 100 and stops at a dashed edge; unlimited fills them and
-// keeps opening new shelves in blue, pulling back to fit. The small print matches the
+// units, dithered art. Each side draws the xyra brain forming its nodes: free
+// forms ten (100 memories) and stops; unlimited forms the
+// same ten in step, then keeps forming blue nodes, pulling back to fit. The small print matches the
 // terms page. (The old right-hand CoffeeScene stays on disk.)
 //
 // Refer a friend (+200 memories each) is NOT built yet: it shows only on the
@@ -25,60 +25,60 @@ const SANS = "font-[family-name:var(--font-schibsted)]";
 const INK = "#141414";
 const CELL = 2;
 const FREE = 100;
-const FILL = [300, 2700]; // ms: the first 100 land
-const PACE = 6; // memories a second after that, on unlimited
+const FILL = [300, 5300]; // ms: the first 100 land, a node every half second
+const PACE = 10; // memories a second after that, on unlimited: a blue node a second
 
 const REFER_LIVE = false; // flip once refer-a-friend ships in the app
 const SHOW_REFER = REFER_LIVE || process.env.NODE_ENV === "development";
 
 // ── the brain, filling ──────────────────────────────────────────────────────
 // The xyra brain as the app draws it, in the section's dither: a shaded core
-// with its shelves (moons) around it. Memories file onto six shelves in turn
-// and each moon swells with what it holds; at 100 the free brain is full.
-// Past 100 (unlimited) new shelves open on outer orbits, in blue, and the view
-// pulls back to fit them. Units: 1 = half the drawing.
-const SHELVES = 6;
-const PER_SHELF = FREE / SHELVES;
-const PER_EXTRA = 20; // memories an extra (blue) shelf holds before the next opens
-const RING = 0.3; // gap between orbits
+// with its nodes (shelves) around it. Memories form the nodes one at a time,
+// ten memories a node, each one swelling in as it fills. Free forms ten and
+// caps out at 100; unlimited forms the same ten in step, then keeps forming
+// nodes in blue on outer orbits, each hanging off the nearest node inside it,
+// and the view pulls back to fit. Units: 1 = half the drawing.
+const PER_NODE = 10;
+const FIRST = FREE / PER_NODE; // the ten nodes free holds
+const ORBIT = 0.55;
+const RING = 0.28; // gap between orbits
+const ringSize = (ring: number) => FIRST + 4 * ring;
+const CLOSE = 1.35; // the ten-node brain, framed close
 
 type Moon = { x: number; y: number; r: number; blue: boolean; ring: number; px: number; py: number }; // px,py: what it hangs off
 
 function brain(m: number, spin: number) {
   const moons: Moon[] = [];
-  const first = Math.min(m, FREE);
-  for (let i = 0; i < SHELVES; i++) {
-    const held = Math.max(0, Math.min(PER_SHELF, (first - i) / SHELVES + 1));
-    if (held <= 0 || first <= i) continue;
-    const a = (i / SHELVES) * Math.PI * 2 + 0.3 + spin * 0.16;
-    const r = (0.04 + 0.075 * Math.sqrt(held / PER_SHELF)) * Math.min(1, held);
-    moons.push({ x: Math.cos(a) * 0.52, y: Math.sin(a) * 0.52 * 0.86, r, blue: false, ring: 0, px: 0, py: 0 });
+  let reach = ORBIT + 0.12;
+  for (let i = 0, ring = 0, slot = 0; i * PER_NODE < m; i++, slot++) {
+    if (slot >= ringSize(ring)) { ring++; slot = 0; }
+    const fill = Math.min(1, (m - i * PER_NODE) / PER_NODE);
+    const orbit = ORBIT + RING * ring;
+    // ring 0 forms clockwise from the top; outer rings sit offset between it
+    const a = -Math.PI / 2 + (slot / ringSize(ring)) * Math.PI * 2 + ring * 0.37 + spin * (0.14 / (1 + ring * 0.6));
+    const x = Math.cos(a) * orbit, y = Math.sin(a) * orbit * 0.86;
+    let parent = { x: 0, y: 0 };
+    if (ring > 0) {
+      let best = Infinity;
+      for (const p of moons) if (p.ring === ring - 1) { const d = Math.hypot(p.x - x, p.y - y); if (d < best) { best = d; parent = p; } }
+    }
+    const full = ring === 0 ? 0.075 : 0.055;
+    // pops in small, then swells to its size as its ten memories land
+    const r = full * (0.45 + 0.55 * Math.sqrt(fill)) * Math.min(1, fill * 4);
+    moons.push({ x, y, r, blue: i >= FIRST, ring, px: parent.x, py: parent.y });
+    reach = Math.max(reach, orbit - RING + RING * Math.min(1, ring === 0 ? 1 : fill * 2) + 0.1);
   }
   const extra = Math.max(0, m - FREE);
-  let reach = 0.52 + 0.12;
-  for (let k = 0, ring = 1, slot = 0; k * PER_EXTRA < extra; k++, slot++) {
-    const size = 6 + 4 * ring;
-    if (slot >= size) { ring++; slot = 0; }
-    const fill = Math.min(1, (extra - k * PER_EXTRA) / PER_EXTRA);
-    const orbit = 0.52 + RING * ring;
-    const a = (slot / (6 + 4 * ring)) * Math.PI * 2 + ring * 0.5 + spin * (0.16 / (1 + ring * 0.6));
-    const x = Math.cos(a) * orbit, y = Math.sin(a) * orbit * 0.86;
-    // a new shelf hangs off the nearest shelf one orbit in, the way a big shelf splits
-    let parent = { x: 0, y: 0 }, best = Infinity;
-    for (const p of moons) if (p.ring === ring - 1) { const d = Math.hypot(p.x - x, p.y - y); if (d < best) { best = d; parent = p; } }
-    moons.push({ x, y, r: (0.03 + 0.05 * Math.sqrt(fill)) * Math.min(1, fill * 3), blue: true, ring, px: parent.x, py: parent.y });
-    reach = Math.max(reach, 0.52 + RING * (ring - 1) + RING * Math.min(1, fill * 2) + 0.1);
-  }
-  const core = 0.19 + 0.05 * Math.min(1, m / FREE) + 0.03 * Math.log1p(extra / FREE);
+  const core = 0.17 + 0.05 * Math.min(1, m / FREE) + 0.03 * Math.log1p(extra / FREE);
   return { moons, core, reach };
 }
 
 /**
- * One layer of the brain. `part` "ink" draws the core, the first six shelves,
- * their links and (with `cap`) the dashed edge of the free brain; "blue" draws
- * only the shelves past 100 and their links. `zoom` shrinks the world to fit.
+ * One layer of the brain. `part` "ink" draws the core, the first ten nodes
+ * and their links; "blue" draws only the nodes past 100 and their links.
+ * `zoom` shrinks the world to fit.
  */
-const brainField = (o: { m: number; spin: number; zoom: number; part: "ink" | "blue"; cap?: boolean }): Field => {
+const brainField = (o: { m: number; spin: number; zoom: number; part: "ink" | "blue" }): Field => {
   const b = brain(o.m, o.spin);
   return (u, v, cols, rows) => {
     const S = Math.min(cols, rows) / 2;
@@ -116,11 +116,6 @@ const brainField = (o: { m: number; spin: number; zoom: number; part: "ink" | "b
       if (t <= 0 || t >= 1) continue;
       if (Math.abs(qx * ey - qy * ex) / len < cell * 0.6) return 0.5;
     }
-    // the free brain's edge
-    if (o.cap && !blue) {
-      const d = Math.hypot(px, py);
-      if (Math.abs(d - 0.84) < cell * 0.75 && Math.floor(((Math.atan2(py, px) + Math.PI) / Math.PI) * 36) % 2 === 0) return o.m >= FREE ? 0.97 : 0.5;
-    }
     return 0;
   };
 };
@@ -147,12 +142,12 @@ function useTicker(on: boolean): number {
 const ART = "relative mx-auto aspect-square w-full max-w-[260px]";
 const TAG = "text-center text-[13px] tabular-nums text-[#6b6a68]";
 
-// free: the brain fills to 100 and stops at its edge
+// free: ten nodes form, 100 memories, and it stops
 function FreeSide({ on, live, reduced }: { on: boolean; live: boolean; reduced: boolean }) {
   const t = useClock(on, FILL[1]);
   const spin = useTicker(live && !reduced) / 1000; // turns only while on screen
   const m = FREE * seg(t, FILL[0], FILL[1]);
-  const field = useMemo(() => brainField({ m, spin, zoom: 1, part: "ink", cap: true }), [m, spin]);
+  const field = useMemo(() => brainField({ m, spin, zoom: CLOSE, part: "ink" }), [m, spin]);
   return (
     <div className="flex h-full flex-col gap-4 p-6 sm:p-8">
       <Legend color="#9a9893">free</Legend>
@@ -160,7 +155,7 @@ function FreeSide({ on, live, reduced }: { on: boolean; live: boolean; reduced: 
       <p className="max-w-xs text-[15px] leading-relaxed text-[#6b6a68] md:min-h-[3.3em]">every board, every connector, every ai. no card.</p>
       <div className="my-2 flex flex-col gap-3">
         <div className={ART}>
-          <Dither field={field} frame={`${m}|${spin}`} cell={CELL} color={INK} label="a brain filling its shelves up to 100 memories, then full" />
+          <Dither field={field} frame={`${m}|${spin}`} cell={CELL} color={INK} label="a brain forming ten nodes, 100 memories, then full" />
         </div>
         <p className={TAG}>{m >= FREE ? "100 of 100 \u00b7 full" : `${fmt(m)} of 100`}</p>
       </div>
@@ -171,14 +166,14 @@ function FreeSide({ on, live, reduced }: { on: boolean; live: boolean; reduced: 
   );
 }
 
-// unlimited: the same brain fills, then keeps opening shelves in blue
+// unlimited: the same ten form in step, then blue nodes keep forming
 function UnlimitedSide({ on, reduced }: { on: boolean; reduced: boolean }) {
   const t = useTicker(on && !reduced);
-  const m = reduced ? FREE + 4 * PER_EXTRA : FREE * seg(t, FILL[0], FILL[1]) + Math.max(0, t - FILL[1]) / 1000 * PACE;
+  const m = reduced ? FREE + 8 * PER_NODE : FREE * seg(t, FILL[0], FILL[1]) + Math.max(0, t - FILL[1]) / 1000 * PACE;
   const spin = t / 1000;
   // pull back smoothly as the brain outgrows the frame
-  const zoomRef = useRef(1);
-  const goal = Math.min(1, 0.94 / brain(m, spin).reach);
+  const zoomRef = useRef(CLOSE);
+  const goal = Math.min(CLOSE, 0.94 / brain(m, spin).reach);
   zoomRef.current = reduced ? goal : zoomRef.current + (goal - zoomRef.current) * 0.06;
   const zoom = zoomRef.current;
   const ink = useMemo(() => brainField({ m, spin, zoom, part: "ink" }), [m, spin, zoom]);
@@ -192,7 +187,7 @@ function UnlimitedSide({ on, reduced }: { on: boolean; reduced: boolean }) {
         <div className={ART}>
           <div className="absolute inset-0"><Dither field={ink} frame={`${m}|${spin}|${zoom}`} cell={CELL} color={INK} /></div>
           <div className="absolute inset-0">
-            <Dither field={blue} frame={`${m}|${spin}|${zoom}`} cell={CELL} color={ACCENT} label="the same brain, still opening new shelves past 100 memories" />
+            <Dither field={blue} frame={`${m}|${spin}|${zoom}`} cell={CELL} color={ACCENT} label="the same ten nodes, then new blue nodes past 100 memories" />
           </div>
         </div>
         <p className={TAG}>{m > FREE ? <><span style={{ color: ACCENT }}>{fmt(m)}</span> and counting</> : `${fmt(m)} of 100`}</p>
