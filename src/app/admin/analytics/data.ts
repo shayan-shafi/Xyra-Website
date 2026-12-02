@@ -2,6 +2,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution, classifySource, referrerHost } from "@/lib/classifySource";
+import { fetchActivation } from "./activation";
+import { previousWindow } from "./metrics";
 
 // Supabase/PostgREST caps every single response at the project's max-rows
 // setting (commonly 1000) no matter what .limit() requests — once a table
@@ -59,11 +61,11 @@ type WaitlistRow = {
 
 // ── Public types ─────────────────────────────────────────────────────────────
 
-export type DateRange = "7d" | "30d" | "all";
+export type DateRange = "7d" | "30d" | "90d" | "all";
 
 // Preset OR a custom start/end range. "custom" is resolved from explicit
 // start/end query params; the three presets are rolling windows.
-export type RangePreset = "7d" | "30d" | "all" | "custom";
+export type RangePreset = "7d" | "30d" | "90d" | "all" | "custom";
 
 // A fully-resolved analytics window. All downstream code works off this, so
 // presets and custom ranges share one code path.
@@ -118,6 +120,25 @@ export type Summary = {
   // visits through ft_vid (accounts made after 2026-12 sign-up links).
   accountsJoinedToVisits: number;
   conversionRate: number;
+  // Accounts in the window (any source) with an AI connected by now: the
+  // app's user_activation_v1 view when it is live, else agent_tokens. Null
+  // when the app database isn't connected.
+  activated: number | null;
+  // Accounts with no site attribution (the "unknown" source row).
+  unknownAccounts: number;
+};
+
+// The previous window of equal length (null for "all time"), for tile deltas
+// and the dashed comparison line.
+export type PrevPeriod = {
+  startIso: string;
+  endIso: string;
+  uniqueVisitors: number;
+  realSignups: number;
+  successfulSignups: number;
+  activated: number | null;
+  // Visitors per Chicago day, aligned by index with signupsOverTime.
+  visitorsByDay: number[];
 };
 
 // On-site behaviour (src/lib/engagement.ts, from 2026-12). Bounce = a session
@@ -133,14 +154,6 @@ export type EngagementData = {
   outbound: { host: string; clicks: number; uniqueClickers: number }[];
 };
 
-export type FunnelStep = {
-  step: string;
-  count: number;
-  pctOfVisitors: number;
-  pctOfPrev: number;
-  dropoff: number;
-};
-
 export type TrafficSource = {
   source: string;
   // Distinct raw utm_source/first_utm_source values rolled into this row,
@@ -151,6 +164,10 @@ export type TrafficSource = {
   conversionRate: number;
   // Visitors whose first touch was a paid click (paid utm_medium or an ad click id).
   paidVisitors: number;
+  // Accounts in this row whose first touch was a paid click.
+  paidSignups: number;
+  // Accounts in this row with an AI connected by now (null: app not connected).
+  activated: number | null;
 };
 
 export type CtaRow = {
@@ -170,12 +187,6 @@ export type ScrollRow = {
   threshold: number;
   sessions: number;
   pctOfSessions: number;
-};
-
-export type CardRow = {
-  card: string;
-  clicks: number;
-  uniqueClickers: number;
 };
 
 // IMPORTANT: this is a marketing-attribution view, NOT the app's actual
@@ -316,19 +327,15 @@ export type MarketingRowDebug = {
 export type TimePoint = {
   date: string; // YYYY-MM-DD (America/Chicago)
   signups: number;
+  // Accounts made through a xyra.dev button that day (the conversion numerator).
+  siteSignups: number;
+  // Accounts made that day that have an AI connected by now.
+  activated: number;
   visitors: number;
 };
 
-// Signups + conversion by normalized source, for the source charts. Same
-// numbers as marketingSourceTotals but shaped for charting and already
-// import-free.
-export type SourceChartRow = {
-  source: string;
-  visitors: number;
-  signups: number;
-  conversionRate: number;
-  pctOfSignups: number;
-};
+// One account in the window, reduced to what the source-by-day chart needs.
+export type AccountDay = { day: string; source: string };
 
 // Performance of a specific creative/post (utm_content), grouped with its
 // source. This is what makes per-ad analysis work once each ad ships a unique
@@ -352,33 +359,16 @@ export type CampaignPerfRow = {
   pctOfSignups: number;
 };
 
-// Small breakdown of imported contacts by their import source, for the import
-// note card. Never mixed into attribution.
-export type ImportRow = {
-  source: string;
-  signups: number;
-};
-
-export type Insight = {
-  type: "warning" | "info" | "success";
-  message: string;
-};
-
-export type ActionCard = {
-  tag: "Fix" | "Watch" | "Double down" | "Promising";
-  message: string;
-};
-
+// The page's "Do this" rules and tiles live in AnalyticsView.tsx / rules.ts;
+// the conversion funnel lives on /admin/funnel. Removed in the 2026-12
+// redesign: featureCards (feature_card_click was never fired), funnel,
+// sourceChart (duplicate of trafficSources), imports, insights/actions prose.
 export type DashboardData = {
   summary: Summary;
-  funnel: FunnelStep[];
   trafficSources: TrafficSource[];
   ctaPerformance: CtaRow[];
   sectionEngagement: SectionRow[];
   scrollDepth: ScrollRow[];
-  // REMOVE IN UI: feature_card_click was never fired by the current site, so
-  // this is always empty (kept only so the existing card compiles; 2026-12).
-  featureCards: CardRow[];
   engagement: EngagementData;
   referrals: ReferralRow[];
   marketingSourceTotals: MarketingSourceTotal[];
@@ -388,12 +378,15 @@ export type DashboardData = {
   campaigns: CampaignRow[];
   // New for custom-range analysis:
   signupsOverTime: TimePoint[];
-  sourceChart: SourceChartRow[];
+  accountDays: AccountDay[];
   campaignPerformance: CampaignPerfRow[];
   contentPerformance: ContentRow[];
-  imports: ImportRow[];
-  insights: Insight[];
-  actions: ActionCard[];
+  prev: PrevPeriod | null;
+  // False when APP_SUPABASE_SERVICE_ROLE_KEY isn't set: every account number is 0.
+  appConnected: boolean;
+  // True once the app's user_activation_v1 view answers.
+  activationLive: boolean;
+  generatedAt: number;
   // The resolved window this data was computed for (echoed back for display).
   window: ResolvedWindow;
   // ISO string if ANALYTICS_TRACKING_START_DATE is set, otherwise null.
@@ -503,11 +496,11 @@ export function resolveWindow(params: {
   }
 
   // Preset range.
-  const range = params.range === "7d" || params.range === "all" ? params.range : "30d";
+  const range = params.range === "7d" || params.range === "90d" || params.range === "all" ? params.range : "30d";
   if (range === "all") {
     return { preset: "all", startIso: null, endIso: null, startDateCT: null, endDateCT: null, label: "All time", error: null };
   }
-  const days = range === "7d" ? 7 : 30;
+  const days = range === "7d" ? 7 : range === "90d" ? 90 : 30;
   const d = new Date();
   d.setDate(d.getDate() - days);
   return {
@@ -642,6 +635,7 @@ const INTERNAL_EMAILS = new Set(
   (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
 );
 type AccountRow = WaitlistRow & {
+  user_id: string;
   invite: boolean;
   /** True when visitor_id is the account's real ft_vid. */
   joined: boolean;
@@ -651,7 +645,9 @@ type AccountRow = WaitlistRow & {
   unknownReason: string | null;
 };
 
-async function accountRows(rangeStart: string | null, rangeEnd: string | null): Promise<AccountRow[]> {
+// Every account (not just the window): the caller splits them into the window
+// and the previous window.
+async function accountRows(): Promise<AccountRow[]> {
   const app = supabaseAppAdmin;
   if (!app) return [];
   const rows: AccountRow[] = [];
@@ -664,12 +660,12 @@ async function accountRows(rangeStart: string | null, rangeEnd: string | null): 
     for (const u of data.users) {
       const email = (u.email ?? "").toLowerCase();
       if (INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`))) continue;
-      if ((rangeStart && u.created_at < rangeStart) || (rangeEnd && u.created_at >= rangeEnd)) continue;
       const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
       const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
       const a = accountAttribution(meta, provider);
       const invite = typeof meta.invite_code === "string" ? (meta.invite_code as string) : null;
       rows.push({
+        user_id: u.id,
         visitor_id: a.visitorId ?? (a.fromSite ? `${ACCOUNT_VISITOR}${u.id}` : null),
         joined: !!a.visitorId,
         first_utm_source: a.first.utm_source,
@@ -717,7 +713,13 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
 
   // Signups = ACCOUNTS made on app.xyra.dev in the window (2026-11-30; this
   // used to read the old waitlist table). See accountRows().
-  const [allEvents, waitlist] = await Promise.all([eventsPromise, accountRows(rangeStart, rangeEnd)]);
+  const now = Date.now();
+  const prevWin = previousWindow(rangeStart, rangeEnd, now);
+  const inRange = (iso: string, start: string | null, end: string | null) => (!start || iso >= start) && (!end || iso < end);
+  const [allEvents, allAccounts, activation] = await Promise.all([eventsPromise, accountRows(), fetchActivation()]);
+  const appConnected = !!supabaseAppAdmin;
+  const waitlist = allAccounts.filter(w => inRange(w.created_at, rangeStart, rangeEnd));
+  const isActivated = (w: AccountRow) => activation.aiAt.has(w.user_id);
   // The admin pages share the site layout, so the team's own /admin visits were
   // tracked until 2026-12. They are not traffic.
   const events = allEvents.filter(e => !(e.path ?? "").startsWith("/admin"));
@@ -792,20 +794,9 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     untrackedBreakdown,
     accountsJoinedToVisits: trackedWaitlist.filter(w => w.joined).length,
     conversionRate,
+    activated: appConnected ? realWaitlist.filter(isActivated).length : null,
+    unknownAccounts: realWaitlist.filter(w => w.visitor_id === null).length,
   };
-
-  // ── Funnel (uses tracked signups) ─────────────────────────────
-  // Visit → press a CTA → make an account through it. The phone path (email
-  // to self, open on the laptop) is broken out step by step on /admin/funnel.
-  const funnelCounts = [uniqueVisitors, ctaClickers, successfulSignups];
-  const funnelLabels = ["Visitors", "CTA Clickers", "Accounts (from xyra.dev)"];
-  const funnel: FunnelStep[] = funnelCounts.map((count, i) => ({
-    step: funnelLabels[i],
-    count,
-    pctOfVisitors: pct(count, uniqueVisitors),
-    pctOfPrev: i === 0 ? 100 : pct(count, funnelCounts[i - 1]),
-    dropoff: i === 0 ? 0 : funnelCounts[i - 1] - count,
-  }));
 
   // ── Traffic Sources ───────────────────────────────────────────
   // Attribution uses each visitor's true first-ever touch (from the full,
@@ -844,16 +835,27 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     if (w.joined && visitorFirstSource[w.visitor_id]) return visitorFirstSource[w.visitor_id];
     return normalizeSource(w.first_utm_source, w.first_referrer, { utmMedium: w.first_utm_medium });
   };
+  // Was the account's first touch a paid click? Same signal as the visitors column.
+  const accountPaid = (w: AccountRow): boolean => {
+    if (w.visitor_id === null) return false;
+    if (w.joined && w.visitor_id in visitorFirstPaid) return visitorFirstPaid[w.visitor_id];
+    return classifySource({ utmSource: w.first_utm_source, utmMedium: w.first_utm_medium, referrer: w.first_referrer }).paid;
+  };
   const sourceSignups: Record<string, number> = {};
+  const sourcePaidSignups: Record<string, number> = {};
+  const sourceActivated: Record<string, number> = {};
   for (const w of trackedWaitlist) {
     const src = accountSource(w);
     sourceSignups[src] = (sourceSignups[src] ?? 0) + 1;
+    if (accountPaid(w)) sourcePaidSignups[src] = (sourcePaidSignups[src] ?? 0) + 1;
+    if (isActivated(w)) sourceActivated[src] = (sourceActivated[src] ?? 0) + 1;
     (sourceRaw[src] ??= new Set()).add(rawLabelOf(w.first_utm_source, w.first_referrer, null));
   }
-  const untrackedTotal = realWaitlist.filter(w => w.visitor_id === null).length;
-  if (untrackedTotal > 0) {
+  const untracked = realWaitlist.filter(w => w.visitor_id === null);
+  if (untracked.length > 0) {
     // Not in conversion (no visit to convert from): its own row so totals add up.
-    sourceSignups.unknown = untrackedTotal;
+    sourceSignups.unknown = untracked.length;
+    sourceActivated.unknown = untracked.filter(isActivated).length;
     sourceRaw.unknown = new Set(untrackedBreakdown.map(r => `${r.reason} (${r.count})`));
   }
   const allSrcs = new Set([...Object.keys(sourceVisitors), ...Object.keys(sourceSignups)]);
@@ -862,7 +864,16 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
       const visitors = sourceVisitors[src]?.size ?? 0;
       const signups = sourceSignups[src] ?? 0;
       const rawSources = Array.from(sourceRaw[src] ?? []).sort();
-      return { source: src, rawSources, visitors, signups, conversionRate: pct(signups, visitors), paidVisitors: sourcePaid[src] ?? 0 };
+      return {
+        source: src,
+        rawSources,
+        visitors,
+        signups,
+        conversionRate: pct(signups, visitors),
+        paidVisitors: sourcePaid[src] ?? 0,
+        paidSignups: sourcePaidSignups[src] ?? 0,
+        activated: appConnected ? sourceActivated[src] ?? 0 : null,
+      };
     })
     .sort((a, b) => (a.source === "unknown" ? 1 : 0) - (b.source === "unknown" ? 1 : 0) || b.signups - a.signups || b.visitors - a.visitors);
 
@@ -908,10 +919,6 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     sessions: scrollMap[t]?.size ?? 0,
     pctOfSessions: pct(scrollMap[t]?.size ?? 0, totalSessions),
   }));
-
-  // ── Feature Cards: gone (feature_card_click was never fired). The UI card
-  // reading this should be removed; see DashboardData.featureCards.
-  const featureCards: CardRow[] = [];
 
   // ── Engagement: engaged time, bounce, outbound links ──────────
   const engagedBySession: Record<string, number> = {};
@@ -1328,34 +1335,58 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   // visitors with any event that day. Both are gap-filled across the observed
   // range so quiet days render as zero rather than collapsing the axis.
   const signupsByDay: Record<string, number> = {};
+  const siteSignupsByDay: Record<string, number> = {};
+  const activatedByDay: Record<string, number> = {};
+  const trackedSet = new Set(trackedWaitlist);
   for (const w of realWaitlist) {
     const k = chicagoDayKey(w.created_at);
     signupsByDay[k] = (signupsByDay[k] ?? 0) + 1;
+    if (trackedSet.has(w)) siteSignupsByDay[k] = (siteSignupsByDay[k] ?? 0) + 1;
+    if (isActivated(w)) activatedByDay[k] = (activatedByDay[k] ?? 0) + 1;
   }
-  const visitorsByDay: Record<string, Set<string>> = {};
-  for (const e of windowedEvents) {
-    (visitorsByDay[chicagoDayKey(e.created_at)] ??= new Set()).add(e.visitor_id);
-  }
+  const dailyVisitors = (evs: EventRow[]) => {
+    const m: Record<string, Set<string>> = {};
+    for (const e of evs) (m[chicagoDayKey(e.created_at)] ??= new Set()).add(e.visitor_id);
+    return m;
+  };
+  const visitorsByDay = dailyVisitors(windowedEvents);
+  // A bounded window spans every Chicago day in it (quiet days are zeros, and
+  // day i lines up with day i of the previous window); "all time" spans the
+  // days that have data.
+  const nowIso = new Date(now).toISOString();
+  const lastInstant = (endIso: string | null) => (endIso ? new Date(Date.parse(endIso) - 1).toISOString() : nowIso);
   const dayKeys = [...Object.keys(signupsByDay), ...Object.keys(visitorsByDay)].sort();
-  let signupsOverTime: TimePoint[] = [];
-  if (dayKeys.length > 0) {
-    const days = enumerateChicagoDays(dayKeys[0], dayKeys[dayKeys.length - 1]);
-    signupsOverTime = days.map(date => ({
-      date,
-      signups: signupsByDay[date] ?? 0,
-      visitors: visitorsByDay[date]?.size ?? 0,
-    }));
-  }
+  const firstDay = rangeStart ? chicagoDayKey(rangeStart) : dayKeys[0];
+  const lastDay = rangeStart ? chicagoDayKey(lastInstant(rangeEnd)) : dayKeys[dayKeys.length - 1];
+  const signupsOverTime: TimePoint[] = firstDay && lastDay
+    ? enumerateChicagoDays(firstDay, lastDay).map(date => ({
+        date,
+        signups: signupsByDay[date] ?? 0,
+        siteSignups: siteSignupsByDay[date] ?? 0,
+        activated: activatedByDay[date] ?? 0,
+        visitors: visitorsByDay[date]?.size ?? 0,
+      }))
+    : [];
+  const accountDays: AccountDay[] = realWaitlist.map(w => ({ day: chicagoDayKey(w.created_at), source: accountSource(w) }));
 
-  // ── Source chart data (import-free; % of real signups) ─────────
+  // ── Previous window (same length, ending where this one starts) ──
+  let prev: PrevPeriod | null = null;
+  if (prevWin) {
+    const prevEvents = events.filter(e => inRange(e.created_at, prevWin.startIso, prevWin.endIso));
+    const prevReal = allAccounts.filter(w => inRange(w.created_at, prevWin.startIso, prevWin.endIso) && !isImportSignup(w));
+    const prevByDay = dailyVisitors(prevEvents);
+    const prevDays = enumerateChicagoDays(chicagoDayKey(prevWin.startIso), chicagoDayKey(lastInstant(prevWin.endIso)));
+    prev = {
+      startIso: prevWin.startIso,
+      endIso: prevWin.endIso,
+      uniqueVisitors: new Set(prevEvents.map(e => e.visitor_id)).size,
+      realSignups: prevReal.length,
+      successfulSignups: prevReal.filter(w => w.visitor_id !== null && (!trackingStart || w.created_at >= trackingStart)).length,
+      activated: appConnected ? prevReal.filter(isActivated).length : null,
+      visitorsByDay: prevDays.map(d => prevByDay[d]?.size ?? 0),
+    };
+  }
   const totalSourceSignups = marketingSourceTotals.reduce((s, r) => s + r.signups, 0);
-  const sourceChart: SourceChartRow[] = marketingSourceTotals.map(r => ({
-    source: r.source,
-    visitors: r.visitors,
-    signups: r.signups,
-    conversionRate: r.conversionRate,
-    pctOfSignups: pct(r.signups, totalSourceSignups),
-  }));
 
   // ── Campaign performance (utm_campaign rollup) ─────────────────
   const campaignAgg: Record<string, { campaign: string; source: string; visitors: Set<string>; signups: number }> = {};
@@ -1400,74 +1431,12 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     }))
     .sort((a, b) => b.signups - a.signups || b.visitors - a.visitors);
 
-  // ── Imports breakdown (kept out of attribution entirely) ───────
-  const importBySource: Record<string, number> = {};
-  for (const w of importWaitlist) {
-    const src = (w.first_utm_source ?? "import").toLowerCase().trim() || "import";
-    importBySource[src] = (importBySource[src] ?? 0) + 1;
-  }
-  const imports: ImportRow[] = Object.entries(importBySource)
-    .map(([source, signups]) => ({ source, signups }))
-    .sort((a, b) => b.signups - a.signups);
-
-  // ── Rule-based insights ───────────────────────────────────────
-  const insights: Insight[] = [];
-  const actions: ActionCard[] = [];
-
-  const ctaClickRate = pct(ctaClickers, uniqueVisitors);
-  if (uniqueVisitors >= 20) {
-    if (ctaClickRate < 5) {
-      insights.push({ type: "warning", message: `Only ${ctaClickRate}% of visitors click a CTA. Hero copy or CTA visibility may need work.` });
-      actions.push({ tag: "Fix", message: "Revisit hero headline or increase CTA button size and contrast." });
-    } else if (ctaClickRate > 15) {
-      insights.push({ type: "success", message: `Strong CTA click rate at ${ctaClickRate}% — the hero is resonating.` });
-    }
-  }
-
-  if (ctaClickers >= 10) {
-    if (ctaToAccountRate < 30) {
-      insights.push({ type: "warning", message: `Only ${ctaToAccountRate}% of people who press a CTA make an account. They may be dropping on the create-account page or the phone email step.` });
-      actions.push({ tag: "Fix", message: "Open the Funnel tab to see which step after the button loses them (phone email vs laptop sign-up)." });
-    } else if (ctaToAccountRate > 60) {
-      insights.push({ type: "success", message: `${ctaToAccountRate}% of CTA pressers make an account. The step after the button is working.` });
-    }
-  }
-
-  const scrollHalfPct = scrollDepth.find(s => s.threshold === 50)?.pctOfSessions ?? 0;
-  if (totalSessions >= 20 && scrollHalfPct < 40) {
-    insights.push({ type: "warning", message: `Only ${scrollHalfPct}% of sessions reach the halfway mark — key content may need to move higher.` });
-    actions.push({ tag: "Fix", message: "Move the product explainer or social proof above the fold or earlier in the scroll." });
-  }
-
-  for (const src of trafficSources) {
-    if (src.source !== "direct" && src.source !== "unknown" && src.visitors > 15 && src.conversionRate < 3) {
-      insights.push({ type: "warning", message: `'${src.source}' brings ${src.visitors} visitors but only ${src.conversionRate}% convert — possible audience or messaging mismatch.` });
-      actions.push({ tag: "Watch", message: `Audit the ${src.source} audience and whether the landing page matches their intent.` });
-      break;
-    }
-  }
-
-  for (const src of trafficSources) {
-    if (src.source !== "direct" && src.source !== "unknown" && src.visitors >= 3 && src.visitors <= 25 && src.conversionRate > 30) {
-      insights.push({ type: "success", message: `'${src.source}' converts at ${src.conversionRate}% with low volume — strong early signal.` });
-      actions.push({ tag: "Double down", message: `Invest more in ${src.source} — early data suggests it sends highly qualified visitors.` });
-      break;
-    }
-  }
-
-  if (uniqueVisitors >= 30 && conversionRate > 15) {
-    insights.push({ type: "success", message: `${conversionRate}% of visitors make an account. That is strong for a landing page.` });
-    actions.push({ tag: "Promising", message: "Consider increasing traffic spend — conversion is strong enough to justify it." });
-  }
-
   return {
     summary,
-    funnel,
     trafficSources,
     ctaPerformance,
     sectionEngagement,
     scrollDepth,
-    featureCards,
     engagement,
     referrals,
     marketingSourceTotals,
@@ -1476,12 +1445,13 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     marketingDebug,
     campaigns,
     signupsOverTime,
-    sourceChart,
+    accountDays,
     campaignPerformance,
     contentPerformance,
-    imports,
-    insights,
-    actions,
+    prev,
+    appConnected,
+    activationLive: activation.view !== null,
+    generatedAt: now,
     window,
     trackingStartDate: trackingStart,
   };

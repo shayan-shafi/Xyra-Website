@@ -4,6 +4,10 @@ import { fetchAll } from "@/lib/fetchAll";
 import type { ResolvedWindow } from "../analytics/data";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution, type AccountAttribution } from "@/lib/classifySource";
+import { fetchActivation, type ActivationRow } from "../analytics/activation";
+import { previousWindow } from "../analytics/metrics";
+import { accountSourceKey } from "../analytics/sources";
+import { buildPath, type AccountFlags, type PathFunnel, type PathKey } from "./steps";
 
 // Data layer for /admin/funnel (Brain/01-xyra/funnel-optimization-plan.md, stage 2).
 //
@@ -23,9 +27,6 @@ const INTERNAL_EMAILS = new Set(
   (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
 );
 const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`));
-
-// Agent tokens that aren't an AI (the phone widget uses the same table).
-const NOT_AN_AI = new Set(["iphone widget"]);
 
 export type Path = "phone" | "laptop" | "unknown";
 // How the account was made. "unknown" = not through xyra.dev at all (phone
@@ -49,13 +50,39 @@ export type CreativeRow = {
 };
 
 export type RecentAccount = {
+  id: string;
   email: string;
   createdAt: string;
   source: Source;
+  // Source key from the shared model, the same one Analytics shows ("x",
+  // "search · google", "direct", "unknown").
+  sourceKey: string;
+  // For "unknown" accounts: what the app stored instead (a best guess).
+  unknownReason: string | null;
   creative: string | null;
   reached: string; // furthest step
   internal: boolean;
+  flags: AccountFlags;
+  // The activation view's row, when it is live.
+  activation: Pick<
+    ActivationRow,
+    | "tour_outcome"
+    | "tour_last_step"
+    | "first_action_kind"
+    | "first_action_at"
+    | "time_to_first_action_s"
+    | "first_ai_connected_app"
+    | "first_ai_connected_at"
+    | "active_days_7d"
+    | "boards_7d"
+    | "memories_7d"
+    | "last_seen_at"
+    | "platform"
+    | "signup_method"
+  > | null;
 };
+
+export type OriginRow = { origin: Source; accounts: number; tour: number; ai: number; paying: number };
 
 export type FunnelData = {
   window: ResolvedWindow;
@@ -76,6 +103,17 @@ export type FunnelData = {
   unattributed: { siteAccounts: number; withoutAdTags: number };
   creatives: CreativeRow[];
   recent: RecentAccount[];
+  // ── 2026-12 redesign ──
+  // One funnel per path; post-signup steps follow that path's accounts.
+  paths: Record<PathKey, PathFunnel>;
+  // Every account in the window reduced to its milestones (no emails), for the "Do this" rules.
+  cohort: AccountFlags[];
+  byOrigin: OriginRow[];
+  // Previous window of equal length (null for all time).
+  prev: { visitors: number; accounts: number; activated: number } | null;
+  // True once the app's user_activation_v1 view answers.
+  activationLive: boolean;
+  generatedAt: number;
 };
 
 type EventRow = {
@@ -124,14 +162,15 @@ function eventSource(e: EventRow): string {
   });
 }
 
-function siteEvents(w: ResolvedWindow) {
+// `fromIso` may reach back before the window (the previous period, for deltas).
+function siteEvents(w: ResolvedWindow, fromIso: string | null) {
   const db = supabaseAdmin!;
   return fetchAll<EventRow>((from, to) => {
     let q = db
       .from("analytics_events")
       .select("visitor_id, event_name, utm_source, utm_campaign, utm_content, referrer, metadata, created_at")
       .in("event_name", ["pageview", "cta_click", "handoff_open", "handoff_success"]);
-    if (w.startIso) q = q.gte("created_at", w.startIso);
+    if (fromIso) q = q.gte("created_at", fromIso);
     if (w.endIso) q = q.lt("created_at", w.endIso);
     return q.order("id", { ascending: true }).range(from, to);
   }, "funnel/analytics_events");
@@ -188,7 +227,15 @@ function sourceOf(u: AuthUser): { source: Source; attr: Attribution; a: AccountA
 export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolean): Promise<FunnelData | null> {
   if (!supabaseAdmin) return null;
 
-  const [events, handoffs] = await Promise.all([siteEvents(w), handoffRows(w)]);
+  const now = Date.now();
+  const prevWin = previousWindow(w.startIso, w.endIso, now);
+  const [fetched, handoffs, activation] = await Promise.all([
+    siteEvents(w, prevWin?.startIso ?? w.startIso),
+    handoffRows(w),
+    supabaseAppAdmin ? fetchActivation() : Promise.resolve(null),
+  ]);
+  const events = fetched.filter((e) => inWindow(e.created_at, w));
+  const view = activation?.view ?? null;
 
   // ── site ───────────────────────────────────────────────────────────────
   const visitorDevice = new Map<string, string>();
@@ -233,19 +280,16 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
   // ── app ────────────────────────────────────────────────────────────────
   const appConnected = !!supabaseAppAdmin;
   let accounts: (AuthUser & { source: Source; attr: Attribution; a: AccountAttribution; internal: boolean })[] = [];
-  let tokenAt = new Map<string, string>();
+  let prevAccounts: AuthUser[] = [];
+  const tokenAt = activation?.aiAt ?? new Map<string, string>();
   let integrationAt = new Map<string, string>();
   const eventAt: Record<string, Map<string, string>> = {};
   const subStatus = new Map<string, { status: string | null; customer: string | null }>();
 
   if (supabaseAppAdmin) {
     const app = supabaseAppAdmin;
-    const [users, tokens, integrations, pevents, subs] = await Promise.all([
+    const [users, integrations, pevents, subs] = await Promise.all([
       authUsers(),
-      fetchAll<{ user_id: string; name: string | null; created_at: string }>(
-        (from, to) => app.from("agent_tokens").select("user_id, name, created_at").range(from, to),
-        "funnel/agent_tokens",
-      ),
       fetchAll<{ user_id: string; created_at: string }>(
         (from, to) => app.from("user_integrations").select("user_id, created_at").range(from, to),
         "funnel/user_integrations",
@@ -274,7 +318,11 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
       .filter((u) => includeInternal || !u.internal)
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
-    tokenAt = firstBy(tokens, (t) => !NOT_AN_AI.has((t.name ?? "").trim().toLowerCase()));
+    if (prevWin) {
+      prevAccounts = users.filter(
+        (u) => u.created_at >= prevWin.startIso && u.created_at < prevWin.endIso && (includeInternal || !isInternal((u.email ?? "").toLowerCase())),
+      );
+    }
     integrationAt = firstBy(integrations);
     for (const name of ["paywall_view", "checkout_started", "subscription_started"]) {
       eventAt[name] = firstBy(pevents, (e) => e.event_name === name);
@@ -347,12 +395,96 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
     { label: "Account created", n: laptopAccounts.length, note: "site button or ad tags, no link token" },
   ];
 
+  // ── one funnel per path (2026-12) ─────────────────────────────────────
+  // Post-signup milestones come from user_activation_v1 when it is live (the
+  // app's own definitions); until then the tour uses firstrun_done, AI uses
+  // agent_tokens, and first action / skipped / came back are pending.
+  const live = view !== null;
+  const flagsOf = (u: (typeof accounts)[number]): AccountFlags => {
+    const r = reachedOf(u);
+    const v = view?.get(u.id);
+    return {
+      createdAt: u.created_at,
+      tourDone: v ? v.tour_outcome === "completed" : r.tourDone,
+      tourSkipped: live ? v?.tour_outcome === "skipped" : null,
+      tourTimedOut: live ? v?.tour_outcome === "timed_out" : null,
+      firstAction: live ? !!v?.first_action_at : null,
+      ai: r.ai,
+      paying: r.paid,
+      paywall: r.paywall,
+      checkout: r.checkout,
+      backD1: live ? v?.returned_d1 === true : null,
+      backD7: live ? v?.returned_d7 === true : null,
+    };
+  };
+  const flagMap = new Map(accounts.map((u) => [u.id, flagsOf(u)]));
+  const cohortOf = (list: typeof accounts) => list.map((u) => flagMap.get(u.id)!);
+  const pressedAny = new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped), ...Array.from(emailSent)]);
+  const otherAccounts = accounts.length - siteAccounts.length;
+  const accountInfo = (what: string) =>
+    `${what}${otherAccounts > 0 ? ` ${otherAccounts} more came from the app, an invite or a typed URL (see By origin).` : ""}`;
+  const paths: Record<PathKey, PathFunnel> = {
+    all: buildPath(
+      [
+        { key: "visitors", label: "Visitors", n: pageviewVisitors.size, info: "Unique people with a pageview in the window." },
+        { key: "start", label: "Pressed Start", n: pressedAny.size, info: "Pressed a start button (phone or laptop), or sent the phone email from the /x landing." },
+        { key: "account", label: "Account", n: siteAccounts.length, info: accountInfo("Accounts made through xyra.dev (a site button or a phone link).") },
+      ],
+      cohortOf(siteAccounts),
+      live,
+      now,
+    ),
+    phone: buildPath(
+      [
+        { key: "visitors", label: "Phone visitors", n: phoneV, info: `Visitors tagged as on a phone. ${untagged} visitors from before device tagging are only in All.` },
+        { key: "start", label: "Pressed Start", n: ctaPhone.size, info: "Pressed start on a phone (opens the send-to-laptop sheet)." },
+        { key: "email", label: "Email sent", n: emailSent.size, info: "Sent themselves the laptop link." },
+        { key: "laptop_open", label: "Opened on a laptop", n: handoffs.filter((h) => h.laptop_opened_at).length },
+        { key: "account", label: "Account", n: handoffAccounts.length, info: "Accounts that carry a phone-link token." },
+      ],
+      cohortOf(handoffAccounts),
+      live,
+      now,
+    ),
+    laptop: buildPath(
+      [
+        { key: "visitors", label: "Laptop visitors", n: desktopV, info: `Visitors tagged as on a laptop or desktop. ${untagged} untagged visitors are only in All.` },
+        { key: "start", label: "Pressed Start", n: ctaLaptop.size, info: "Pressed start on a laptop (straight to app sign-up)." },
+        { key: "account", label: "Account", n: laptopAccounts.length, info: "Site button or ad tags, no phone-link token." },
+      ],
+      cohortOf(laptopAccounts),
+      live,
+      now,
+    ),
+  };
+  const byOrigin: OriginRow[] = (["site", "handoff", "invite", "unknown"] as Source[]).map((origin) => {
+    const c = cohortOf(accounts.filter((u) => u.source === origin));
+    return {
+      origin,
+      accounts: c.length,
+      tour: c.filter((f) => f.tourDone).length,
+      ai: c.filter((f) => f.ai).length,
+      paying: c.filter((f) => f.paying).length,
+    };
+  });
+
+  // ── previous window (deltas) ───────────────────────────────────────────
+  let prev: FunnelData["prev"] = null;
+  if (prevWin) {
+    const pv = new Set<string>();
+    for (const e of fetched) {
+      if (e.event_name === "pageview" && e.created_at >= prevWin.startIso && e.created_at < prevWin.endIso) pv.add(e.visitor_id);
+    }
+    prev = { visitors: pv.size, accounts: prevAccounts.length, activated: prevAccounts.filter((u) => tokenAt.has(u.id)).length };
+  }
+
   // ── per creative ───────────────────────────────────────────────────────
   const rows = new Map<string, CreativeRow>();
   const row = (key: string | null | undefined, source?: string | null, campaign?: string | null) => {
     // X's ad link field has slipped spaces into pasted links ("first-dat   e-h1"),
     // so a key is the tag with all whitespace removed: one row per ad either way.
-    const k = (key ?? "").replace(/\s+/g, "") || NO_TAGS;
+    // Untagged keys are ours ("(no ad tags) · search · google") and keep their spaces.
+    const k = key?.startsWith(NO_TAGS) ? key : (key ?? "").replace(/\s+/g, "") || NO_TAGS;
     let r = rows.get(k);
     if (!r) {
       r = { key: k, source: source ?? null, campaign: campaign ?? null, visitors: 0, ctaClicks: 0, emails: 0, accounts: 0, activated: 0, paid: 0 };
@@ -409,8 +541,38 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
   // ── recent accounts (for a hand count) ─────────────────────────────────
   const recent: RecentAccount[] = accounts.slice(0, 25).map((u) => {
     const r = reachedOf(u);
-    const reached = r.paid ? "paying" : r.trial ? "trial" : r.checkout ? "checkout" : r.paywall ? "paywall" : r.ai ? "AI connected" : r.tool ? "tool connected" : r.tourDone ? "tour done" : r.tourStarted ? "tour started" : "account";
-    return { email: u.email ?? "", createdAt: u.created_at, source: u.source, creative: u.attr.utm_content ?? null, reached, internal: u.internal };
+    const f = flagMap.get(u.id)!;
+    const reached = r.paid ? "paying" : r.trial ? "trial" : r.checkout ? "checkout" : r.paywall ? "paywall" : r.ai ? "AI connected" : r.tool ? "tool connected" : f.firstAction ? "first action" : f.tourDone ? "tour done" : r.tourStarted ? "tour started" : "account";
+    const v = view?.get(u.id);
+    return {
+      id: u.id,
+      email: u.email ?? "",
+      createdAt: u.created_at,
+      source: u.source,
+      sourceKey: accountSourceKey(u.a),
+      unknownReason: u.a.unknownReason,
+      creative: u.attr.utm_content ?? null,
+      reached,
+      internal: u.internal,
+      flags: f,
+      activation: v
+        ? {
+            tour_outcome: v.tour_outcome,
+            tour_last_step: v.tour_last_step,
+            first_action_kind: v.first_action_kind,
+            first_action_at: v.first_action_at,
+            time_to_first_action_s: v.time_to_first_action_s,
+            first_ai_connected_app: v.first_ai_connected_app,
+            first_ai_connected_at: v.first_ai_connected_at,
+            active_days_7d: v.active_days_7d,
+            boards_7d: v.boards_7d,
+            memories_7d: v.memories_7d,
+            last_seen_at: v.last_seen_at,
+            platform: v.platform,
+            signup_method: v.signup_method,
+          }
+        : null,
+    };
   });
 
   return {
@@ -426,5 +588,11 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
     unattributed,
     creatives,
     recent,
+    paths,
+    cohort: accounts.map((u) => flagMap.get(u.id)!),
+    byOrigin,
+    prev,
+    activationLive: live,
+    generatedAt: now,
   };
 }
