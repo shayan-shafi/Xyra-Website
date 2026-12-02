@@ -1,11 +1,12 @@
 import Link from "next/link";
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cx } from "./cx";
 
 // primary = the one thing on the page (ink). secondary = bordered. ghost =
 // toolbar. danger = anything that sends, publishes or deletes for real, and
 // those must also confirm (type-to-confirm for sends).
 
+export type ButtonVariant = Variant;
 type Variant = "primary" | "secondary" | "ghost" | "danger";
 type Size = "sm" | "md";
 
@@ -26,14 +27,15 @@ export function buttonClass(variant: Variant = "secondary", size: Size = "md", c
   );
 }
 
-export function Button({
-  variant = "secondary",
-  size = "md",
-  className,
-  ...rest
-}: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size }) {
-  return <button type="button" className={buttonClass(variant, size, className)} {...rest} />;
-}
+export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: Variant; size?: Size };
+
+/** Forwards its ref, so popovers and confirms can return focus to it. */
+export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
+  { variant = "secondary", size = "md", className, ...rest },
+  ref,
+) {
+  return <button ref={ref} type="button" className={buttonClass(variant, size, className)} {...rest} />;
+});
 
 export function ButtonLink({
   href,

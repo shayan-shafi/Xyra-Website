@@ -32,6 +32,8 @@ const DOT: Record<Action["tone"], string> = {
   good: "bg-ui-good",
   info: "bg-ui-muted",
 };
+// One item spans the band; two or three share it evenly.
+const COLS: Record<number, string> = { 1: "", 2: "lg:grid-cols-2", 3: "lg:grid-cols-3" };
 const TONE_WORD: Record<Action["tone"], string> = { bad: "Urgent", warn: "Soon", good: "Opportunity", info: "Note" };
 
 /** Filter falsy rules, sort by priority, keep the top 3. */
@@ -64,7 +66,7 @@ export function ActionList({
           {empty}
         </p>
       ) : (
-        <ul className="grid min-w-0 flex-1 lg:grid-cols-3 lg:gap-x-5">
+        <ul className={cx("grid min-w-0 flex-1 lg:gap-x-5", COLS[shown.length])}>
           {shown.map((a) => {
             const inner = (
               <>

@@ -11,7 +11,9 @@ import { cx } from "./cx";
 //   VALUE            ╱╲_╱ spark   (short format; sparkline of the same metric)
 //   ↑ +12 vs prev 30d             (Delta: coloured only if base ≥ SMALL_N)
 //   foot                          (optional, ONE line of muted context)
-// A tile with `href` is a link to where you act on it.
+// A tile with `href` is a link to where you act on it. A value too long for
+// the tile (a connector name) truncates with an ellipsis; the full text is in
+// its title.
 //
 // `pending` marks a slot whose data is coming (e.g. engaged time, D7): shows
 // "—" and "Coming soon" so per-tab builders can wire it later without layout shifts.
@@ -38,7 +40,10 @@ export function KpiTile({ label, value, info, delta, spark, foot, href, pending,
         {href && <ArrowUpRight size={14} className="ml-auto shrink-0 text-ui-muted group-hover:text-ui-fg" aria-hidden="true" />}
       </div>
       <div className="mt-1.5 flex items-end justify-between gap-3">
-        <div className={cx("ui-figure shrink-0 whitespace-nowrap text-[28px] font-semibold leading-[34px]", pending ? "text-ui-muted" : "text-ui-fg")}>
+        <div
+          className={cx("ui-figure min-w-0 truncate whitespace-nowrap text-[28px] font-semibold leading-[34px]", pending ? "text-ui-muted" : "text-ui-fg")}
+          title={!pending && (typeof value === "string" || typeof value === "number") ? String(value) : undefined}
+        >
           {pending ? "—" : value}
         </div>
         {spark && !pending && spark.values.length > 1 && (

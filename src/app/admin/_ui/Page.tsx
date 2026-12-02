@@ -32,7 +32,7 @@ export function PageHeader({
         <h1 className="text-[22px] font-semibold leading-7 tracking-[-0.01em] text-ui-fg">{title}</h1>
         {meta && <p className="mt-0.5 truncate text-[13px] text-ui-muted">{meta}</p>}
       </div>
-      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
+      {actions && <div className="flex min-w-0 max-w-full flex-wrap items-center gap-2">{actions}</div>}
     </header>
   );
 }

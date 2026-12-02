@@ -5,7 +5,8 @@ import { cx } from "./cx";
 
 // In-page toggle (e.g. Accounts / Waitlist, Week / Month). Radio-group
 // semantics: arrow keys move the selection. For the page-level period use
-// RangeControl (it writes the URL).
+// RangeControl (it writes the URL). Too wide for its box (phones), it scrolls
+// sideways with the scrollbar hidden.
 
 export function Segmented<T extends string>({
   options,
@@ -30,7 +31,7 @@ export function Segmented<T extends string>({
     refs.current[n]?.focus();
   }
   return (
-    <div role="radiogroup" aria-label={label} className="inline-flex items-center gap-0.5 rounded-md bg-ui-sunken p-0.5">
+    <div role="radiogroup" aria-label={label} className="inline-flex max-w-full items-center gap-0.5 overflow-x-auto rounded-md bg-ui-sunken p-0.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
       {options.map((o, i) => {
         const on = o.value === value;
         return (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ArrowDown, ArrowUp, ChevronRight } from "lucide-react";
 import { Drawer } from "./Drawer";
 import { cx } from "./cx";
@@ -16,10 +16,15 @@ import { cx } from "./cx";
 //     defaultSort={{ key: "mrr", dir: "desc" }}
 //     limit={10}
 //   />
+//
+// Client-only options (they take functions): `onRowClick` makes rows act like
+// buttons without a drawer (e.g. open an editor); `selection` adds a checkbox
+// column with select-all in the header. Clicking a checkbox never clicks the row.
 
 export type Column = {
   key: string;
-  header: string;
+  /** Usually a word; a node is fine (an icon, a checkbox). */
+  header: ReactNode;
   numeric?: boolean;
   sortable?: boolean;
   /** Hide on narrow screens. */
@@ -37,6 +42,13 @@ export type Row = {
   detailSubtitle?: ReactNode;
   /** Greyed (ended, internal, test). */
   muted?: boolean;
+  /** Screen-reader name for the row's checkbox ("Select maya@…"). Defaults to the id. */
+  selectLabel?: string;
+};
+
+export type Selection = {
+  selected: ReadonlySet<string>;
+  onChange: (next: Set<string>) => void;
 };
 
 const HIDE = { sm: "hidden sm:table-cell", md: "hidden md:table-cell", lg: "hidden lg:table-cell" } as const;
@@ -49,6 +61,8 @@ export function DataTable({
   empty = "Nothing here yet",
   maxHeight = "min(70vh, 640px)",
   caption,
+  onRowClick,
+  selection,
 }: {
   columns: Column[];
   rows: Row[];
@@ -60,6 +74,10 @@ export function DataTable({
   maxHeight?: string;
   /** Screen-reader caption. */
   caption?: string;
+  /** Client only: the row acts as a button (click / Enter / Space). Rows with `detail` still open their drawer. */
+  onRowClick?: (row: Row) => void;
+  /** Client only: checkbox column + select-all over `rows`. */
+  selection?: Selection;
 }) {
   const [sort, setSort] = useState(defaultSort ?? null);
   const [all, setAll] = useState(false);
@@ -90,16 +108,39 @@ export function DataTable({
     });
   }
 
+  const clickable = (r: Row) => !!r.detail || !!onRowClick;
+  function activate(r: Row) {
+    if (r.detail) setOpenId(r.id);
+    else onRowClick?.(r);
+  }
   function onRowKey(e: KeyboardEvent, r: Row) {
-    if (r.detail && (e.key === "Enter" || e.key === " ")) {
+    if (e.target !== e.currentTarget) return; // a control inside the row has its own keys
+    if (clickable(r) && (e.key === "Enter" || e.key === " ")) {
       e.preventDefault();
-      setOpenId(r.id);
+      activate(r);
     }
+  }
+
+  const picked = selection ? rows.filter((r) => selection.selected.has(r.id)).length : 0;
+  function toggleRow(id: string) {
+    if (!selection) return;
+    const next = new Set(selection.selected);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    selection.onChange(next);
+  }
+  function toggleAll() {
+    if (!selection) return;
+    const next = new Set(selection.selected);
+    if (picked === rows.length) rows.forEach((r) => next.delete(r.id));
+    else rows.forEach((r) => next.add(r.id));
+    selection.onChange(next);
   }
 
   if (rows.length === 0) return <p className="px-4 py-6 text-center text-[13px] text-ui-muted sm:px-5">{empty}</p>;
 
-  const hasDetail = rows.some((r) => r.detail);
+  const hasDetail = rows.some((r) => r.detail) || !!onRowClick;
+  const edge = selection ? "pl-3" : "pl-4 sm:pl-5";
 
   return (
     <>
@@ -108,6 +149,11 @@ export function DataTable({
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead>
             <tr>
+              {selection && (
+                <th scope="col" className="sticky top-0 z-10 w-8 border-b border-ui-line bg-ui-surface py-2 pl-4 pr-0 text-left sm:pl-5">
+                  <SelectAll all={rows.length > 0 && picked === rows.length} some={picked > 0} onChange={toggleAll} disabled={rows.length === 0} />
+                </th>
+              )}
               {columns.map((c, i) => {
                 const active = sort?.key === c.key;
                 const ariaSort = active ? (sort!.dir === "asc" ? "ascending" : "descending") : c.sortable ? "none" : undefined;
@@ -119,7 +165,7 @@ export function DataTable({
                     className={cx(
                       "sticky top-0 z-10 whitespace-nowrap border-b border-ui-line bg-ui-surface py-2 text-[12px] font-medium text-ui-muted",
                       c.numeric ? "text-right" : "text-left",
-                      i === 0 ? "pl-4 sm:pl-5" : "pl-3",
+                      i === 0 ? edge : "pl-3",
                       i === columns.length - 1 && !hasDetail ? "pr-4 sm:pr-5" : "pr-0",
                       c.hideBelow && HIDE[c.hideBelow],
                       c.className,
@@ -153,19 +199,31 @@ export function DataTable({
             {visible.map((r) => (
               <tr
                 key={r.id}
-                tabIndex={r.detail ? 0 : undefined}
-                onClick={r.detail ? () => setOpenId(r.id) : undefined}
-                onKeyDown={r.detail ? (e) => onRowKey(e, r) : undefined}
+                tabIndex={clickable(r) ? 0 : undefined}
+                onClick={clickable(r) ? () => activate(r) : undefined}
+                onKeyDown={clickable(r) ? (e) => onRowKey(e, r) : undefined}
                 aria-haspopup={r.detail ? "dialog" : undefined}
-                className={cx("group", !!r.detail && "cursor-pointer", "hover:bg-ui-sunken/70 focus-visible:bg-ui-sunken", r.muted && "opacity-55")}
+                className={cx("group", clickable(r) && "cursor-pointer", "hover:bg-ui-sunken/70 focus-visible:bg-ui-sunken", r.muted && "opacity-55")}
               >
+                {selection && (
+                  <td className="h-9 w-8 border-b border-ui-line py-1.5 pl-4 pr-0 align-middle sm:pl-5" onClick={(e) => e.stopPropagation()}>
+                    <input
+                      type="checkbox"
+                      aria-label={r.selectLabel ?? `Select ${r.id}`}
+                      checked={selection.selected.has(r.id)}
+                      onChange={() => toggleRow(r.id)}
+                      onKeyDown={(e) => e.stopPropagation()}
+                      className={CHECK}
+                    />
+                  </td>
+                )}
                 {columns.map((c, i) => (
                   <td
                     key={c.key}
                     className={cx(
                       "h-9 border-b border-ui-line py-1.5 align-middle text-ui-fg",
                       c.numeric && "ui-num whitespace-nowrap text-right",
-                      i === 0 ? "pl-4 sm:pl-5" : "pl-3",
+                      i === 0 ? edge : "pl-3",
                       i === columns.length - 1 && !hasDetail ? "pr-4 sm:pr-5" : "pr-0",
                       c.hideBelow && HIDE[c.hideBelow],
                     )}
@@ -175,7 +233,7 @@ export function DataTable({
                 ))}
                 {hasDetail && (
                   <td className="w-8 border-b border-ui-line pr-3 text-right align-middle">
-                    {r.detail && <ChevronRight size={15} className="inline text-ui-muted group-hover:text-ui-fg" aria-hidden="true" />}
+                    {clickable(r) && <ChevronRight size={15} className="inline text-ui-muted group-hover:text-ui-fg" aria-hidden="true" />}
                   </td>
                 )}
               </tr>
@@ -200,6 +258,16 @@ export function DataTable({
       </Drawer>
     </>
   );
+}
+
+const CHECK = "h-3.5 w-3.5 cursor-pointer align-middle accent-[rgb(var(--ui-fg))]";
+
+function SelectAll({ all, some, onChange, disabled }: { all: boolean; some: boolean; onChange: () => void; disabled?: boolean }) {
+  const ref = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (ref.current) ref.current.indeterminate = some && !all;
+  }, [some, all]);
+  return <input ref={ref} type="checkbox" aria-label="Select all" checked={all} onChange={onChange} disabled={disabled} className={CHECK} />;
 }
 
 /** Two-line cell: primary + muted secondary (e.g. name over email). */

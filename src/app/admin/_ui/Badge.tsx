@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { channelLabel } from "@/lib/classifySource";
 import { cx } from "./cx";
 
 // Pill = a state word ("paying", "failed"). Tone is meaning, not decoration:
@@ -62,7 +63,9 @@ const NAMES: Record<string, string> = {
   direct: "Direct",
 };
 
-const keyOf = (s: string | null | undefined) => (s ?? "").toLowerCase().trim();
+// Accepts a channel ("reddit") or a full source key ("search · google",
+// "unknown · invite code"): colour and identity come from the channel part.
+const keyOf = (s: string | null | undefined) => (s ?? "").split(" · ")[0].toLowerCase().trim();
 
 export function sourceColor(source: string | null | undefined): string {
   const key = keyOf(source);
@@ -71,31 +74,58 @@ export function sourceColor(source: string | null | undefined): string {
   return slot ? `rgb(var(--ui-series-${slot}))` : "rgb(var(--ui-series-other))";
 }
 
+/** Short channel name: "X", "Search", "Unknown". */
 export function sourceName(source: string | null | undefined): string {
   const key = keyOf(source);
   if (UNKNOWN_SOURCES.has(key)) return "Unknown";
   return NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 }
 
+/** Full label for a source key: "Search · google"; the unknown bucket is "Unknown". */
+export function sourceLabel(source: string | null | undefined): string {
+  const key = keyOf(source);
+  if (UNKNOWN_SOURCES.has(key)) return "Unknown";
+  return channelLabel((source ?? "").trim());
+}
+
 /** Long label for the unknown ACCOUNT bucket in source lists. */
 export const UNKNOWN_LABEL = "Unknown · app, invite, typed URL";
 
-export function SourceBadge({ source, label, className }: { source: string | null | undefined; label?: ReactNode; className?: string }) {
+/**
+ * Channel dot + label. `source` may be a channel or a full source key; the
+ * default label is sourceLabel(). `long` names the unknown bucket in full
+ * (UNKNOWN_LABEL) for source lists; in a roster cell "Unknown" is enough and
+ * the long form is the tooltip.
+ */
+export function SourceBadge({
+  source,
+  label,
+  long = false,
+  className,
+}: {
+  source: string | null | undefined;
+  label?: ReactNode;
+  long?: boolean;
+  className?: string;
+}) {
   const unknown = UNKNOWN_SOURCES.has(keyOf(source));
   return (
-    <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]", unknown ? "text-ui-muted" : "text-ui-fg", className)}>
+    <span
+      title={unknown && !long ? UNKNOWN_LABEL : undefined}
+      className={cx("inline-flex items-center gap-1.5 whitespace-nowrap text-[13px]", unknown ? "text-ui-muted" : "text-ui-fg", className)}
+    >
       <span
         className={cx("h-2 w-2 shrink-0 rounded-full", unknown && "ring-1 ring-inset ring-ui-line-strong")}
         style={{ background: sourceColor(source) }}
         aria-hidden="true"
       />
-      {label ?? sourceName(source)}
+      {label ?? (unknown && long ? UNKNOWN_LABEL : sourceLabel(source))}
     </span>
   );
 }
 
 /** Small swatch for legends. */
-export function Swatch({ color, shape = "dot" }: { color: string; shape?: "dot" | "line" | "dash" }) {
+export function Swatch({ color, shape = "dot", hollow = false }: { color: string; shape?: "dot" | "line" | "dash"; hollow?: boolean }) {
   if (shape === "line" || shape === "dash")
     return (
       <svg width="14" height="8" aria-hidden="true" className="shrink-0">
@@ -111,5 +141,5 @@ export function Swatch({ color, shape = "dot" }: { color: string; shape?: "dot" 
         />
       </svg>
     );
-  return <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: color }} aria-hidden="true" />;
+  return <span className={cx("h-2 w-2 shrink-0 rounded-full", hollow && "ring-1 ring-inset ring-ui-line-strong")} style={{ background: color }} aria-hidden="true" />;
 }
