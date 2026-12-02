@@ -169,6 +169,11 @@ export function TrendChart({
               </g>
             ))}
 
+            {/* hover band behind bars */}
+            {hasBars && hover != null && (
+              <rect x={cx(hover) - band / 2} y={T} width={band} height={plotH} rx={4} style={{ fill: "rgb(var(--ui-sunken))" }} pointerEvents="none" />
+            )}
+
             {/* bars (stacked in series order) */}
             {hasBars &&
               data.map((p, i) => {
@@ -226,7 +231,7 @@ export function TrendChart({
             {/* hover crosshair + dots */}
             {hp && hover != null && (
               <g pointerEvents="none">
-                <line x1={cx(hover)} x2={cx(hover)} y1={T} y2={T + plotH} style={{ stroke: "rgb(var(--ui-line-strong))" }} strokeWidth={1} />
+                {!hasBars && <line x1={cx(hover)} x2={cx(hover)} y1={T} y2={T + plotH} style={{ stroke: "rgb(var(--ui-line-strong))" }} strokeWidth={1} />}
                 {lines.map((s) => {
                   const v = val(hp, s.key);
                   return v == null ? null : (

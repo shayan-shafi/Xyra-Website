@@ -38,12 +38,12 @@ export function KpiTile({ label, value, info, delta, spark, foot, href, pending,
         {href && <ArrowUpRight size={14} className="ml-auto shrink-0 text-ui-muted group-hover:text-ui-fg" aria-hidden="true" />}
       </div>
       <div className="mt-1.5 flex items-end justify-between gap-3">
-        <div className={cx("ui-figure min-w-0 truncate text-[28px] font-semibold leading-[34px]", pending ? "text-ui-muted" : "text-ui-fg")}>
+        <div className={cx("ui-figure shrink-0 whitespace-nowrap text-[28px] font-semibold leading-[34px]", pending ? "text-ui-muted" : "text-ui-fg")}>
           {pending ? "—" : value}
         </div>
         {spark && !pending && spark.values.length > 1 && (
-          <div className="mb-1 hidden shrink-0 sm:block">
-            <Sparkline values={spark.values} prev={spark.prev} partialLast={spark.partialLast} label={spark.label} />
+          <div className="mb-1.5 hidden min-w-[48px] max-w-[120px] flex-1 sm:block">
+            <Sparkline values={spark.values} prev={spark.prev} partialLast={spark.partialLast} label={spark.label} height={28} fluid />
           </div>
         )}
       </div>

@@ -53,15 +53,18 @@ export function ActionList({
 }) {
   const shown = items.slice(0, 3);
   return (
-    <section aria-label={title} className="h-full rounded-[10px] border border-ui-line bg-ui-surface px-4 py-3.5">
-      <h2 className="text-[13px] font-medium text-ui-fg-2">{title}</h2>
+    <section
+      aria-label={title}
+      className="flex flex-col gap-x-5 rounded-[10px] border border-ui-line bg-ui-surface px-4 py-2 lg:flex-row lg:items-start lg:py-1.5"
+    >
+      <h2 className="shrink-0 pt-1.5 text-[13px] font-medium text-ui-fg-2 lg:w-16 lg:pt-[9px]">{title}</h2>
       {shown.length === 0 ? (
-        <p className="mt-2 flex items-center gap-2 text-[14px] text-ui-fg-2">
+        <p className="flex items-center gap-2 py-2 text-[14px] text-ui-fg-2 lg:pt-2">
           <span className="h-2 w-2 rounded-full bg-ui-good" aria-hidden="true" />
           {empty}
         </p>
       ) : (
-        <ul className="mt-1.5 flex flex-col">
+        <ul className="grid min-w-0 flex-1 lg:grid-cols-3 lg:gap-x-5">
           {shown.map((a) => {
             const inner = (
               <>
@@ -75,7 +78,7 @@ export function ActionList({
               </>
             );
             return (
-              <li key={a.id} className="border-t border-ui-line first:border-t-0">
+              <li key={a.id} className="min-w-0 border-t border-ui-line first:border-t-0 lg:border-t-0">
                 {a.href ? (
                   <Link href={a.href} className="-mx-1.5 flex items-start gap-2.5 rounded-md px-1.5 py-2 hover:bg-ui-sunken">
                     {inner}

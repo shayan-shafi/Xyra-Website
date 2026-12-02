@@ -10,6 +10,7 @@ export function Sparkline({
   height = 32,
   partialLast = false,
   label,
+  fluid = false,
 }: {
   values: number[];
   prev?: number[];
@@ -18,6 +19,8 @@ export function Sparkline({
   partialLast?: boolean;
   /** Accessible summary, e.g. "MRR over the last 30 days, $380 to $412". */
   label?: string;
+  /** Stretch to the container's width (KPI tiles). Strokes stay crisp. */
+  fluid?: boolean;
 }) {
   if (values.length < 2) return null;
   const all = prev ? values.concat(prev) : values;
@@ -34,18 +37,20 @@ export function Sparkline({
   const lastX = x(n - 1, n);
   const lastY = y(values[n - 1]);
 
-  return (
+  const dotColor = flat ? "rgb(var(--ui-muted))" : "rgb(var(--ui-accent))";
+  const svg = (
     <svg
-      width={width}
+      width={fluid ? "100%" : width}
       height={height}
       viewBox={`0 0 ${width} ${height}`}
+      preserveAspectRatio={fluid ? "none" : undefined}
       role={label ? "img" : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
       className="block overflow-visible"
     >
       {prev && prev.length > 1 && (
-        <path d={path(prev)} fill="none" style={{ stroke: "rgb(var(--ui-series-prev))" }} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" />
+        <path d={path(prev)} fill="none" style={{ stroke: "rgb(var(--ui-series-prev))" }} strokeWidth={1.5} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
       )}
       {!flat && (
         <path
@@ -60,6 +65,7 @@ export function Sparkline({
         strokeWidth={1.75}
         strokeLinejoin="round"
         strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
       />
       {partialLast && (
         <path
@@ -69,9 +75,22 @@ export function Sparkline({
           strokeWidth={1.75}
           strokeDasharray="2 3"
           strokeLinecap="round"
+          vectorEffect="non-scaling-stroke"
         />
       )}
-      <circle cx={lastX} cy={lastY} r={2.75} style={{ fill: flat ? "rgb(var(--ui-muted))" : "rgb(var(--ui-accent))", stroke: "rgb(var(--ui-surface))" }} strokeWidth={1.5} />
+      {!fluid && <circle cx={lastX} cy={lastY} r={2.75} style={{ fill: dotColor, stroke: "rgb(var(--ui-surface))" }} strokeWidth={1.5} />}
     </svg>
+  );
+  if (!fluid) return svg;
+  // In fluid mode the SVG stretches non-uniformly, so the end dot is HTML.
+  return (
+    <div className="relative" style={{ height }}>
+      {svg}
+      <span
+        className="absolute h-[7px] w-[7px] -translate-x-1/2 -translate-y-1/2 rounded-full"
+        style={{ left: `${(lastX / width) * 100}%`, top: lastY, background: dotColor, boxShadow: "0 0 0 1.5px rgb(var(--ui-surface))" }}
+        aria-hidden="true"
+      />
+    </div>
   );
 }

@@ -37,13 +37,12 @@ export function PageHeader({
   );
 }
 
-/** The top band: KPI tiles left, "Do this" right on desktop; stacked on phones. */
+/** The top band: the KPI row, then the "Do this" band right under it. */
 export function Overview({ kpis, actions }: { kpis: ReactNode; actions?: ReactNode }) {
-  if (!actions) return <div className="mb-6">{kpis}</div>;
   return (
-    <div className="mb-6 grid gap-3 xl:grid-cols-[minmax(0,1fr)_340px]">
+    <div className="mb-6 flex flex-col gap-3">
       <div className="min-w-0">{kpis}</div>
-      <div className="min-w-0">{actions}</div>
+      {actions && <div className="min-w-0">{actions}</div>}
     </div>
   );
 }

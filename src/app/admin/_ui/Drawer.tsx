@@ -35,6 +35,10 @@ export function Drawer({
   const panel = useRef<HTMLDivElement>(null);
   const opener = useRef<Element | null>(null);
   const titleId = useId();
+  // Keep the latest onClose without re-running the open/close effect when a
+  // parent passes a new function each render.
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
 
   useEffect(() => {
     if (!open) return;
@@ -47,7 +51,7 @@ export function Drawer({
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.stopPropagation();
-        onClose();
+        closeRef.current();
         return;
       }
       if (e.key !== "Tab" || !el) return;
@@ -72,7 +76,7 @@ export function Drawer({
       document.body.style.overflow = prevOverflow;
       if (opener.current instanceof HTMLElement) opener.current.focus();
     };
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 

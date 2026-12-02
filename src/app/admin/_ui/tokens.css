@@ -151,6 +151,9 @@
   border-radius: 4px;
 }
 
+/* Containers focused programmatically (drawer panel) don't need a ring. */
+.ui-root [tabindex="-1"]:focus-visible { outline: none; }
+
 /* Native <details> disclosure: hide the default marker, we draw a chevron. */
 .ui-root summary::-webkit-details-marker { display: none; }
 .ui-root summary { list-style: none; }

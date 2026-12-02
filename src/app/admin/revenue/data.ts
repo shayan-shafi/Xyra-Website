@@ -71,6 +71,8 @@ export type RevenueData = {
   arpu: number;
   counts: { paying: number; free: number; trialing: number; pastDue: number; canceling: number };
   window: Totals & { newSubs: number; newMrr: number; churned: number; churnedMrr: number };
+  /** Same-length window just before this one (null for "all"). For period deltas. */
+  prevWindow: Totals | null;
   allTime: Totals;
   mrrSeries: { date: string; mrr: number }[];
   monthly: { month: string; gross: number; refunds: number; net: number }[];
@@ -178,10 +180,13 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
 
   const allTime = emptyTotals();
   const win = { ...emptyTotals(), newSubs: 0, newMrr: 0, churned: 0, churnedMrr: 0 };
+  const prevStart = windowDays ? windowStart - windowDays * DAY : null;
+  const prevWindow = prevStart !== null ? emptyTotals() : null;
   for (const t of txns) {
     if (t.currency !== currency) continue;
     addTxn(allTime, t);
     if (t.created >= windowStart) addTxn(win, t);
+    else if (prevWindow && prevStart !== null && t.created >= prevStart) addTxn(prevWindow, t);
   }
 
   // ── subscriptions
@@ -301,6 +306,7 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
     arpu: paying ? Math.round(mrr / paying) : 0,
     counts,
     window: win,
+    prevWindow,
     allTime,
     mrrSeries,
     monthly: Array.from(monthMap.values()),

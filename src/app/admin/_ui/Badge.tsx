@@ -24,34 +24,49 @@ export function Pill({ tone = "neutral", children, className }: { tone?: Tone; c
   );
 }
 
-// Channel to categorical slot. Fixed, so a channel is the same colour on every
-// tab and chart. Unmapped channels are "other" (neutral). The unknown bucket
-// (direct, app, typed URL, untagged invite) is neutral too, on purpose: it is
-// the absence of a source, not a source.
+// Channel to categorical slot. Keys are the channels of the shared source
+// model (src/lib/classifySource.ts on cole/attribution-v2). Fixed, so a channel
+// is the same colour on every tab and chart; families share a slot and the
+// label tells them apart. Unmapped channels are "other" (solid grey).
+// "direct" is a real visitor who typed xyra.dev: grey, labelled Direct.
+// "unknown" is an ACCOUNT with no site visit at all (phone app, invite link,
+// typed app.xyra.dev): hollow grey, on purpose, since it is the absence of a
+// source, not a source.
 export const SOURCE_SLOT: Record<string, number> = {
   x: 1,
   twitter: 1,
   reddit: 2,
-  google: 3,
   search: 3,
-  organic: 3,
+  google: 3,
+  ai_search: 3,
   email: 4,
   newsletter: 4,
+  sms: 4,
   instagram: 5,
   facebook: 5,
+  threads: 5,
   meta: 5,
-  tiktok: 5,
   referral: 6,
   invite: 6,
   friend: 6,
 };
-export const UNKNOWN_SOURCES = new Set(["direct", "unknown", "(none)", "none", "app", "typed", ""]);
+export const UNKNOWN_SOURCES = new Set(["unknown", "(none)", "none", ""]);
+const NAMES: Record<string, string> = {
+  x: "X",
+  twitter: "X",
+  ai_search: "AI search",
+  sms: "SMS",
+  tiktok: "TikTok",
+  linkedin: "LinkedIn",
+  youtube: "YouTube",
+  direct: "Direct",
+};
 
 const keyOf = (s: string | null | undefined) => (s ?? "").toLowerCase().trim();
 
 export function sourceColor(source: string | null | undefined): string {
   const key = keyOf(source);
-  if (UNKNOWN_SOURCES.has(key)) return "rgb(var(--ui-series-other) / 0.55)";
+  if (UNKNOWN_SOURCES.has(key)) return "rgb(var(--ui-series-other) / 0.45)";
   const slot = SOURCE_SLOT[key];
   return slot ? `rgb(var(--ui-series-${slot}))` : "rgb(var(--ui-series-other))";
 }
@@ -59,9 +74,11 @@ export function sourceColor(source: string | null | undefined): string {
 export function sourceName(source: string | null | undefined): string {
   const key = keyOf(source);
   if (UNKNOWN_SOURCES.has(key)) return "Unknown";
-  if (key === "x" || key === "twitter") return "X";
-  return key.charAt(0).toUpperCase() + key.slice(1);
+  return NAMES[key] ?? key.charAt(0).toUpperCase() + key.slice(1);
 }
+
+/** Long label for the unknown ACCOUNT bucket in source lists. */
+export const UNKNOWN_LABEL = "Unknown · app, invite, typed URL";
 
 export function SourceBadge({ source, label, className }: { source: string | null | undefined; label?: ReactNode; className?: string }) {
   const unknown = UNKNOWN_SOURCES.has(keyOf(source));
