@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { normalizeSource } from "@/lib/analyticsSource";
 
 // Supabase/PostgREST caps every single response at the project's max-rows
 // setting (commonly 1000) no matter what .limit() requests — once a table
@@ -212,42 +213,8 @@ function getTrackingStartDate(): string | null {
   return isNaN(d.getTime()) ? null : d.toISOString();
 }
 
-// Known variants that should roll up under one display source. The raw value
-// is preserved separately (DigestSource.rawSources) for debugging. These
-// double as referrer-hostname aliases (see normalizeSource's fallback below).
-const SOURCE_ALIASES: Record<string, string> = {
-  instagram: "instagram",
-  ig: "instagram",
-  "instagram.com": "instagram",
-  "www.instagram.com": "instagram",
-  "l.instagram.com": "instagram",
-  "com.instagram.android": "instagram",
-  linkedin: "linkedin",
-  "linkedin.com": "linkedin",
-  "www.linkedin.com": "linkedin",
-  "lnkd.in": "linkedin",
-  "com.linkedin.android": "linkedin",
-  youtube: "youtube",
-  "youtu.be": "youtube",
-  "youtube.com": "youtube",
-  "www.youtube.com": "youtube",
-  "com.google.android.youtube": "youtube",
-  "chatgpt.com": "chatgpt",
-  chatgpt: "chatgpt",
-};
-
-// Resolves a display source from utm_source, falling back to the referrer's
-// hostname when there's no UTM tag at all. "localhost" (dev-only artifact)
-// is never treated as a real source.
-function normalizeSource(utmSource: string | null, referrerHost: string | null = null): string {
-  const raw = utmSource?.toLowerCase().trim();
-  if (raw) return SOURCE_ALIASES[raw] ?? raw;
-
-  const host = referrerHost?.toLowerCase().trim();
-  if (!host || host === "localhost") return "direct";
-  const stripped = host.replace(/^(l|m|www)\./, "");
-  return SOURCE_ALIASES[host] ?? SOURCE_ALIASES[stripped] ?? "direct";
-}
+// Source classification: the shared model in src/lib/classifySource.ts
+// (via normalizeSource in analyticsSource.ts). No local alias map.
 
 // Internal dev/QA artifacts (manual curl tests, local validation runs) that
 // sometimes land in production analytics_events/waitlist rows. Real rows —
