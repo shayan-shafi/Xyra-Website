@@ -4,7 +4,7 @@ import { redirect } from "next/navigation";
 import { randomUUID } from "crypto";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { signUpUrl } from "@/lib/site";
-import { TOKEN_RE, appSignupUrl, isPhoneUserAgent, type HandoffRow } from "@/lib/handoff";
+import { TOKEN_RE, appSignupUrl, handoffAttribution, isPhoneUserAgent, type HandoffRow } from "@/lib/handoff";
 
 // /l/<token>?e=<1|2|3> — the link in the "send it to my laptop" emails.
 // Records the open (and whether it was on a laptop), then:
@@ -31,12 +31,13 @@ export default async function HandoffLink({
   const n = searchParams.e === "1" || searchParams.e === "2" || searchParams.e === "3" ? searchParams.e : null;
   if (!supabaseAdmin || !TOKEN_RE.test(token)) redirect(signUpUrl("handoff_link"));
 
-  const { data } = await supabaseAdmin
-    .from("handoff_requests")
-    .select("id, token, visitor_id, first_utm_source, first_utm_medium, first_utm_campaign, first_utm_content, opened_at, laptop_opened_at, claimed_at")
-    .eq("token", token)
-    .maybeSingle();
-  const row = data as (HandoffRow & { id: number }) | null;
+  const COLS =
+    "id, token, visitor_id, first_utm_source, first_utm_medium, first_utm_campaign, first_utm_content, first_referrer, first_landing_page, opened_at, laptop_opened_at, claimed_at";
+  // `attribution` comes with supabase/migrations/2026-12-02-handoff-attribution.sql.
+  // Until that column exists the select errors, so retry without it.
+  let res = await supabaseAdmin.from("handoff_requests").select(`${COLS}, attribution`).eq("token", token).maybeSingle();
+  if (res.error) res = await supabaseAdmin.from("handoff_requests").select(COLS).eq("token", token).maybeSingle();
+  const row = res.data as (HandoffRow & { id: number; first_referrer: string | null; first_landing_page: string | null; attribution?: unknown }) | null;
   if (!row) redirect(signUpUrl("handoff_link"));
 
   const ua = headers().get("user-agent");
@@ -63,7 +64,7 @@ export default async function HandoffLink({
     });
   }
 
-  const target = appSignupUrl(row, n);
+  const target = appSignupUrl(row, n, await handoffAttribution(supabaseAdmin, row));
   if (!phone) redirect(target);
 
   return (

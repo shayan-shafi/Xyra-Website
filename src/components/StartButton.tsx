@@ -16,10 +16,13 @@ import {
   fireXPurchase,
   getCurrentTouch,
   getFirstTouch,
+  getSessionReferrer,
   getVisitorId,
   getXAttribution,
+  isOptedOut,
   track,
 } from "@/lib/analytics";
+import { signupAttributionParams } from "@/lib/classifySource";
 import { signUpUrl } from "@/lib/site";
 
 const MONO = "font-[family-name:var(--font-jetbrains)]";
@@ -66,17 +69,29 @@ function suggestEmail(value: string): string | null {
   return fix ? `${value.slice(0, at)}@${fix}` : null;
 }
 
-/** The app sign-up link for this button, carrying the visit's UTM tags (no personal data). */
+/**
+ * The visit's attribution as sign-up link params (no personal data):
+ * utm_* = last touch (unchanged), ft_* = first touch, ft_vid = this browser's
+ * anonymous visitor id, lt_ref = this session's outside referrer host. The
+ * contract with the app is documented in src/lib/classifySource.ts. Someone
+ * who turned analytics off (or sends Do Not Track) gets the ad tags only, as before.
+ */
+export function signupAttribution(): [string, string][] {
+  if (typeof window === "undefined") return [];
+  const last = adTouch();
+  if (isOptedOut()) return signupAttributionParams({ first: null, last });
+  return signupAttributionParams({
+    first: getFirstTouch(),
+    last,
+    visitorId: getVisitorId(),
+    sessionReferrer: getSessionReferrer(),
+  });
+}
+
+/** The app sign-up link for this button, carrying the visit's attribution. */
 export function signUpHref(from: string): string {
   const base = signUpUrl(from);
-  if (typeof window === "undefined") return base;
-  const ft = adTouch();
-  const p = new URLSearchParams();
-  if (ft.utm_source) p.set("utm_source", ft.utm_source);
-  if (ft.utm_medium) p.set("utm_medium", ft.utm_medium);
-  if (ft.utm_campaign) p.set("utm_campaign", ft.utm_campaign);
-  if (ft.utm_content) p.set("utm_content", ft.utm_content);
-  const q = p.toString();
+  const q = new URLSearchParams(signupAttribution()).toString();
   return q ? `${base}&${q}` : base;
 }
 
@@ -217,7 +232,14 @@ export function HandoffForm({
       const res = await fetch("/api/handoff", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: value, visitor_id: getVisitorId(), first_touch: adTouch(), x }),
+        body: JSON.stringify({
+          email: value,
+          visitor_id: getVisitorId(),
+          first_touch: adTouch(),
+          // carried onto the laptop's sign-up link by /l/<token>
+          attribution: Object.fromEntries(signupAttribution()),
+          x,
+        }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "something went wrong");
@@ -242,7 +264,11 @@ export function HandoffForm({
   const skip = (
     <a
       href={signUpHref(from)}
-      onClick={() => track("handoff_skip", { cta_location: location, after: state === "sent" ? "sent" : "before" })}
+      onClick={(e) => {
+        track("handoff_skip", { cta_location: location, after: state === "sent" ? "sent" : "before" });
+        // Set at click time: a server-rendered href (the /x page) has no attribution.
+        e.currentTarget.href = signUpHref(from);
+      }}
       className={`${MONO} text-[11px] text-black/50 underline underline-offset-4 decoration-black/25`}
     >
       start on this phone anyway
