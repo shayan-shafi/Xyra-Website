@@ -29,10 +29,14 @@ export type InviterRow = {
   friends: Person[];
 };
 
+export type JoinKind = "friend" | "promo" | "trial";
+
 export type JoinRow = {
   at: string;
   person: Person;
-  kind: "friend" | "promo" | "trial";
+  kind: JoinKind;
+  /** Friend joins only: whose invite link it was (null for promo/trial or a deleted inviter). */
+  inviterId: string | null;
   via: string; // inviter's name/email, the promo label, or the trial code's days
   code: string;
   gives: string;
@@ -49,9 +53,20 @@ export type CodeRow = {
   lastUsedAt: string | null;
 };
 
-export type UnclaimedRow = { person: Person; code: string; outcome: string };
+/**
+ * What the app recorded when it tried the code (user_metadata.invite_redeemed),
+ * sorted into what it means for us:
+ *   fix      worth a look: the friend should probably have got the bonus
+ *            (inviter out of invites, a code that matches nothing, an unknown answer)
+ *   expected the app was right to refuse (own code, already had one, account too old,
+ *            or a trial code, which waits in the upgrade card by design)
+ *   pending  not tried yet: they haven't opened the workspace
+ */
+export type UnclaimedVerdict = "fix" | "expected" | "pending";
+export type UnclaimedRow = { person: Person; code: string; outcome: string; reason: string; verdict: UnclaimedVerdict };
 
 export type ReferralsData = {
+  generatedAt: number;
   linksMade: number;
   inviters: number;
   friendJoins: number;
@@ -144,6 +159,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
       at: r.redeemed_at,
       person: person(r.invitee_id),
       kind: "friend" as const,
+      inviterId: r.inviter_id,
       via: r.inviter_id ? short(person(r.inviter_id)) : "(deleted account)",
       code: r.code,
       gives: "+50 memories",
@@ -152,6 +168,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
       at: r.redeemed_at,
       person: person(r.user_id),
       kind: "promo" as const,
+      inviterId: null,
       via: promoByCode.get(r.code)?.label ?? r.code,
       code: r.code,
       gives: `+${promoByCode.get(r.code)?.bonus_memories ?? 50} memories`,
@@ -160,6 +177,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
       at: r.redeemed_at,
       person: person(r.user_id),
       kind: "trial" as const,
+      inviterId: null,
       via: "trial code",
       code: r.code,
       gives: `${r.days} days unlimited`,
@@ -183,6 +201,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
   ].sort((a, b) => Number(b.active) - Number(a.active) || b.uses - a.uses || a.code.localeCompare(b.code));
 
   // ── Codes carried at sign-up that never turned into a bonus ──────────────
+  const trialCodeSet = new Set(trialCodes.map((t) => t.code.trim().toUpperCase()));
   const claimed = new Set([...inviteRedemptions.map((r) => r.invitee_id), ...promoRedemptions.map((r) => r.user_id), ...trialRedemptions.map((r) => r.user_id)]);
   const OUTCOME: Record<string, string> = {
     bad_code: "not a friend or promo code (a trial code waits in the upgrade card)",
@@ -195,11 +214,25 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     .filter((u) => typeof u.user_metadata?.invite_code === "string" && !claimed.has(u.id))
     .map((u) => {
       const why = String(u.user_metadata?.invite_redeemed ?? "");
-      return { person: person(u.id), code: String(u.user_metadata?.invite_code), outcome: OUTCOME[why] ?? (why ? why : "not tried yet (hasn't opened the workspace)") };
+      const code = String(u.user_metadata?.invite_code);
+      const isTrial = trialCodeSet.has(code.trim().toUpperCase());
+      const verdict: UnclaimedVerdict = !why
+        ? "pending"
+        : why === "own_code" || why === "already" || why === "too_old" || (why === "bad_code" && isTrial)
+          ? "expected"
+          : "fix";
+      return {
+        person: person(u.id),
+        code,
+        reason: why,
+        verdict,
+        outcome: why === "bad_code" && isTrial ? "a trial code (waits in the upgrade card)" : OUTCOME[why] ?? (why ? why : "not tried yet (hasn't opened the workspace)"),
+      };
     })
     .sort((a, b) => (b.person.joinedAt ?? "").localeCompare(a.person.joinedAt ?? ""));
 
   return {
+    generatedAt: Date.now(),
     linksMade: inviteCodes.length,
     inviters: inviterRows.length,
     friendJoins: inviteRedemptions.length,
@@ -210,4 +243,29 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     codes,
     unclaimed,
   };
+}
+
+// ── Period helpers (pure; the page picks the window, these do the counting) ──
+
+export const RANGES = [
+  { key: "30", days: 30, label: "Last 30 days" },
+  { key: "90", days: 90, label: "Last 90 days" },
+  { key: "all", days: null, label: "All time" },
+] as const;
+export type RangeKey = (typeof RANGES)[number]["key"];
+
+export type PeriodCounts = { friend: number; promo: number; trial: number; inviters: number };
+
+/** Joins with `start <= at < end` (ms), by kind, plus how many distinct people's links brought a friend. */
+export function countJoins(joins: JoinRow[], start: number, end: number): PeriodCounts {
+  const c: PeriodCounts = { friend: 0, promo: 0, trial: 0, inviters: 0 };
+  const inviters = new Set<string>();
+  for (const j of joins) {
+    const t = Date.parse(j.at);
+    if (!(t >= start && t < end)) continue;
+    c[j.kind]++;
+    if (j.kind === "friend" && j.inviterId) inviters.add(j.inviterId);
+  }
+  c.inviters = inviters.size;
+  return c;
 }

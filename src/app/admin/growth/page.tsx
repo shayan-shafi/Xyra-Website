@@ -1,45 +1,55 @@
 export const dynamic = "force-dynamic";
 
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import LoginForm from "../analytics/LoginForm";
-import AdminNav from "@/components/AdminNav";
+import { ButtonLink, Card, EmptyState, Page, PageHeader, fmtAgo, fmtInt } from "../_ui";
 import { fetchGrowthData } from "./data";
-import GrowthDashboard from "./GrowthDashboard";
+import GrowthView from "./GrowthView";
 
-export default async function GrowthPage() {
+// /admin/growth: the site waitlist as an alpha candidate list (who to invite
+// next). Email Ops lives at /admin/growth/email and reads the recipients this
+// page stages.
+
+export const metadata: Metadata = { title: "Growth" };
+
+export default async function GrowthPage({ searchParams }: { searchParams: { view?: string } }) {
   const token = cookies().get(ADMIN_COOKIE)?.value;
   if (!token || !isValidAdminToken(token)) {
     return <LoginForm />;
   }
 
-  const data = await fetchGrowthData();
-
-  if (!data) {
-    return (
-      <main className="min-h-screen bg-gray-50 flex items-center justify-center" style={{ fontFamily: "system-ui,sans-serif" }}>
-        <div className="text-center p-8 bg-white rounded-xl border border-gray-200 max-w-sm">
-          <p className="font-semibold text-gray-900">Growth dashboard unavailable</p>
-          <p className="text-sm text-gray-500 mt-1">
-            Ensure <code className="bg-gray-100 px-1 rounded">SUPABASE_SERVICE_ROLE_KEY</code> is set in your environment.
-          </p>
-        </div>
-      </main>
-    );
+  let data: Awaited<ReturnType<typeof fetchGrowthData>> = null;
+  let error: string | null = null;
+  try {
+    data = await fetchGrowthData();
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
   }
 
   return (
-    <main className="min-h-screen bg-gray-50" style={{ fontFamily: "system-ui,-apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif" }}>
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 py-8">
-        <AdminNav current="growth" />
-        <div className="mb-6">
-          <h1 className="font-[family-name:var(--font-playfair)] text-3xl text-gray-900">Growth &amp; Referrals</h1>
-          <p className="font-[family-name:var(--font-eb-garamond)] text-base text-gray-500 mt-1">
-            {data.total.toLocaleString()} waitlist signups · internal &amp; private
-          </p>
-        </div>
-        <GrowthDashboard data={data} />
-      </div>
-    </main>
+    <Page>
+      <PageHeader
+        title="Growth"
+        meta={data ? `Waitlist · ${fmtInt(data.total)} people · ${fmtAgo(data.generatedAt)}` : "Waitlist"}
+        actions={
+          <ButtonLink href="/admin/growth/email" size="sm">
+            Email Ops →
+          </ButtonLink>
+        }
+      />
+      {error ? (
+        <Card>
+          <EmptyState title="Couldn't read the waitlist" hint={<code className="font-mono text-[12px]">{error}</code>} />
+        </Card>
+      ) : !data ? (
+        <Card>
+          <EmptyState title="The site database isn't connected" hint="Add SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy." />
+        </Card>
+      ) : (
+        <GrowthView data={data} view={searchParams.view} />
+      )}
+    </Page>
   );
 }

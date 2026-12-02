@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { normalizeSource } from "@/lib/analyticsSource";
 
 // Paginate via .range() — same reason as the analytics dashboard: PostgREST
@@ -76,6 +77,9 @@ export type GrowthUser = {
   alphaWhatsUp: string | null;
   alphaWhy: string | null;
   alphaPayOk: boolean | null;
+  // An app account exists with this email (they're in, whatever alpha_status
+  // says). Always false when the app database isn't connected.
+  hasAccount: boolean;
 };
 
 export type LeaderboardRow = {
@@ -87,6 +91,7 @@ export type LeaderboardRow = {
 };
 
 export type GrowthData = {
+  generatedAt: number;
   users: GrowthUser[];
   leaderboard: LeaderboardRow[];
   total: number;
@@ -96,6 +101,8 @@ export type GrowthData = {
   applicationFieldsAvailable: boolean;
   sources: string[];
   campaigns: string[];
+  // False when the app database isn't connected, so hasAccount is unknown.
+  accountsChecked: boolean;
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -105,6 +112,25 @@ function sourceLabel(row: WaitlistRow): string {
   if (src !== "direct") return src;
   if (row.first_ref_code || row.referred_by) return "referral · code";
   return "direct";
+}
+
+// Emails of every app account (the app's own Supabase project), so a waitlist
+// row whose person already has an account isn't shown as still waiting.
+// Read-only; null when the app database isn't connected or the call fails.
+async function appAccountEmails(): Promise<Set<string> | null> {
+  const app = supabaseAppAdmin;
+  if (!app) return null;
+  const emails = new Set<string>();
+  for (let page = 1; ; page++) {
+    const { data, error } = await app.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) {
+      console.error("admin/growth/listUsers:", error.message);
+      return null;
+    }
+    for (const u of data.users) if (u.email) emails.add(u.email.trim().toLowerCase());
+    if (data.users.length < 1000) break;
+  }
+  return emails;
 }
 
 // ── Main fetch ─────────────────────────────────────────────────────────────
@@ -127,7 +153,7 @@ export async function fetchGrowthData(): Promise<GrowthData | null> {
     (alphaFieldsAvailable ? ",alpha_status,alpha_invited_at,admin_notes" : "") +
     (applicationFieldsAvailable ? ",alpha_applied_at,alpha_whats_up,alpha_why,alpha_pay_ok" : "");
 
-  const rows = await fetchAllRows<WaitlistRow>(
+  const [rows, accounts] = await Promise.all([fetchAllRows<WaitlistRow>(
     (from, to) =>
       // `cols` is built at runtime (alpha columns are conditional), so the
       // typed client can't infer the row shape from the select string — cast
@@ -138,7 +164,7 @@ export async function fetchGrowthData(): Promise<GrowthData | null> {
         .order("created_at", { ascending: false })
         .range(from, to) as unknown as PromiseLike<{ data: WaitlistRow[] | null; error: { message: string } | null }>,
     "growth waitlist"
-  );
+  ), appAccountEmails()]);
 
   // Reward attribution recomputed from the data: count rows per referred_by.
   const rewardByCode: Record<string, number> = {};
@@ -164,6 +190,7 @@ export async function fetchGrowthData(): Promise<GrowthData | null> {
     alphaWhatsUp: applicationFieldsAvailable ? r.alpha_whats_up ?? null : null,
     alphaWhy: applicationFieldsAvailable ? r.alpha_why ?? null : null,
     alphaPayOk: applicationFieldsAvailable ? r.alpha_pay_ok ?? null : null,
+    hasAccount: accounts?.has(r.email.trim().toLowerCase()) ?? false,
   }));
 
   const leaderboard: LeaderboardRow[] = users
@@ -184,6 +211,7 @@ export async function fetchGrowthData(): Promise<GrowthData | null> {
   ).sort();
 
   return {
+    generatedAt: Date.now(),
     users,
     leaderboard,
     total: users.length,
@@ -191,5 +219,6 @@ export async function fetchGrowthData(): Promise<GrowthData | null> {
     applicationFieldsAvailable,
     sources,
     campaigns,
+    accountsChecked: accounts !== null,
   };
 }
