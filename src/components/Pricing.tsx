@@ -82,43 +82,56 @@ function brain(m: number, spin: number) {
  */
 const brainField = (o: { m: number; spin: number; zoom: number; part: "ink" | "blue" }): Field => {
   const b = brain(o.m, o.spin);
-  return (u, v, cols, rows) => {
-    const S = Math.min(cols, rows) / 2;
-    const px = ((u * cols - cols / 2) / S) / o.zoom, py = ((v * rows - rows / 2) / S) / o.zoom;
-    const cell = 1 / (S * o.zoom); // one dither cell in world units
-    const blue = o.part === "blue";
-    // moons, front of everything
+  const blue = o.part === "blue";
+  // Painted once into a buffer the first time the canvas asks (it knows its
+  // size then), back to front: links, core, nodes. Each shape only touches
+  // its own cells, so a bigger brain costs what it draws, not nodes × pixels.
+  let buf: Float32Array | null = null;
+  let W = 0;
+  const paint = (cols: number, rows: number) => {
+    W = cols;
+    const out = new Float32Array(cols * rows);
+    const k = (Math.min(cols, rows) / 2) * o.zoom; // world units → cells
+    const cx = cols / 2, cy = rows / 2, cell = 1 / k;
+    const disc = (x0: number, y0: number, r: number, shade: (dx: number, dy: number, d: number) => number) => {
+      const lo = Math.max(0, Math.floor(cx + (x0 - r) * k)), hi = Math.min(cols - 1, Math.ceil(cx + (x0 + r) * k));
+      const top = Math.max(0, Math.floor(cy + (y0 - r) * k)), bot = Math.min(rows - 1, Math.ceil(cy + (y0 + r) * k));
+      for (let y = top; y <= bot; y++) for (let x = lo; x <= hi; x++) {
+        const dx = (x + 0.5 - cx) / k - x0, dy = (y + 0.5 - cy) / k - y0, d = Math.hypot(dx, dy);
+        if (d <= r) out[y * cols + x] = shade(dx, dy, d);
+      }
+    };
+    const ball = (r: number) => (dx: number, dy: number, d: number) =>
+      d > r - cell * 1.1 ? 0.97 : 0.18 + 0.7 * (1 - Math.max(0, -0.5 * dx / r - 0.55 * dy / r + 0.66 * Math.sqrt(1 - (d / r) ** 2)));
+    // links, each node to what it hangs off: walk the line a half cell at a time
     for (const mo of b.moons) {
       if (mo.blue !== blue) continue;
-      const dx = px - mo.x, dy = py - mo.y, d = Math.hypot(dx, dy);
-      if (d <= mo.r) return d > mo.r - cell * 1.1 ? 0.97 : 0.18 + 0.7 * (1 - Math.max(0, -0.5 * dx / mo.r - 0.55 * dy / mo.r + 0.66 * Math.sqrt(1 - (d / mo.r) ** 2)));
-    }
-    if (blue) {
-      if (Math.hypot(px, py) <= b.core) return 0;
-      for (const mo of b.moons) if (!mo.blue && Math.hypot(px - mo.x, py - mo.y) <= mo.r) return 0;
-    }
-    // the core: a wire globe, shaded
-    if (!blue) {
-      const d = Math.hypot(px, py);
-      if (d <= b.core) {
-        if (d > b.core - cell * 1.1) return 0.97;
-        const nx = px / b.core, ny = py / b.core, nz = Math.sqrt(1 - nx * nx - ny * ny);
-        const lon = Math.atan2(nx, nz) + o.spin * 0.25, lat = Math.asin(Math.max(-1, Math.min(1, ny)));
-        const band = (k: number) => Math.abs(((k * 4) / Math.PI % 1 + 1) % 1 - 0.5) > 0.44;
-        const wire = band(lon) || band(lat);
-        const lit = Math.max(0, -0.45 * nx - 0.55 * ny + 0.7 * nz);
-        return wire && nz > 0.2 ? 0.85 : 0.04 + 0.32 * (1 - lit);
+      const steps = Math.ceil(Math.hypot(mo.x - mo.px, mo.y - mo.py) * k * 2);
+      for (let s = 1; s < steps; s++) {
+        const x = Math.floor(cx + (mo.px + (mo.x - mo.px) * (s / steps)) * k), y = Math.floor(cy + (mo.py + (mo.y - mo.py) * (s / steps)) * k);
+        if (x >= 0 && y >= 0 && x < cols && y < rows) out[y * cols + x] = 0.5;
       }
     }
-    // links, each shelf to what it hangs off
+    // the core: a wire globe, shaded (on the blue layer it only hides links behind it)
+    disc(0, 0, b.core, blue ? () => 0 : (dx, dy, d) => {
+      if (d > b.core - cell * 1.1) return 0.97;
+      const nx = dx / b.core, ny = dy / b.core, nz = Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny));
+      const lon = Math.atan2(nx, nz) + o.spin * 0.25, lat = Math.asin(Math.max(-1, Math.min(1, ny)));
+      const band = (a: number) => Math.abs(((a * 4) / Math.PI % 1 + 1) % 1 - 0.5) > 0.44;
+      const lit = Math.max(0, -0.45 * nx - 0.55 * ny + 0.7 * nz);
+      return (band(lon) || band(lat)) && nz > 0.2 ? 0.85 : 0.04 + 0.32 * (1 - lit);
+    });
+    // nodes, in front; the blue layer blanks under the black ones
     for (const mo of b.moons) {
-      if (mo.blue !== blue) continue;
-      const ex = mo.x - mo.px, ey = mo.y - mo.py, len = Math.hypot(ex, ey);
-      const qx = px - mo.px, qy = py - mo.py, t = (qx * ex + qy * ey) / (len * len);
-      if (t <= 0 || t >= 1) continue;
-      if (Math.abs(qx * ey - qy * ex) / len < cell * 0.6) return 0.5;
+      if (mo.r <= 0) continue;
+      if (mo.blue === blue) disc(mo.x, mo.y, mo.r, ball(mo.r));
+      else if (blue) disc(mo.x, mo.y, mo.r, () => 0);
     }
-    return 0;
+    return out;
+  };
+  return (u, v, cols, rows) => {
+    if (!buf || W !== cols || buf.length !== cols * rows) buf = paint(cols, rows);
+    return buf[Math.floor(v * rows) * cols + Math.floor(u * cols)];
   };
 };
 
@@ -129,10 +142,12 @@ function useTicker(on: boolean): number {
   useEffect(() => {
     if (!on) return;
     let raf = 0, last = performance.now();
+    let shown = -Infinity;
     const tick = (now: number) => {
       acc.current += now - last;
       last = now;
-      setT(acc.current);
+      // ~30 frames a second is plenty for a slow spin and halves the drawing
+      if (acc.current - shown >= 33) { shown = acc.current; setT(acc.current); }
       raf = requestAnimationFrame(tick);
     };
     raf = requestAnimationFrame(tick);
@@ -193,7 +208,7 @@ function UnlimitedSide({ on, reduced }: { on: boolean; reduced: boolean }) {
             <Dither field={blue} frame={`${m}|${spin}|${zoom}`} cell={CELL} color={ACCENT} label="the same ten nodes, then new blue nodes past 100 memories" />
           </div>
         </div>
-        <p className={TAG}>{m > FREE ? <><span style={{ color: ACCENT }}>{fmt(m)}</span> and counting</> : `${fmt(m)} of 100`}</p>
+        <p className={TAG}>{m > FREE ? <><span style={{ color: ACCENT }}>{fmt(m).split(",").map((d, i) => <span key={i}>{i > 0 && <span style={{ fontVariantNumeric: "proportional-nums" }}>,</span>}{d}</span>)}</span> and counting</> : `${fmt(m)} of 100`}</p>
       </div>
       <div className={`${CARD} mt-auto`}>
         billed monthly through stripe. cancel any time in settings: unlimited runs to the end of the month you paid for, then your brain stays free and all of it stays yours.
