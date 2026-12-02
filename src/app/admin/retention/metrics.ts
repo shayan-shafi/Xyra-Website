@@ -292,7 +292,7 @@ export type Headline = {
   activation: Ratio;
   /** Median seconds from signup to first action, among people who acted. */
   medianFirstSecs: number | null;
-  /** Inferred from rows rather than recorded by the app view. */
+  /** Inferred although the app view is live (before it ships, everything is inferred and the page says so once). */
   derived: { d1: boolean; d7: boolean; first: boolean };
 };
 
@@ -301,7 +301,7 @@ export function headline(users: RetentionUser[]): Headline {
   const d7 = users.filter((u) => u.act.backD7 !== null);
   const dayOld = users.filter((u) => u.ageHours >= 24);
   const acted = users.filter((u) => u.act.firstSecs !== null);
-  const anyDerived = (list: RetentionUser[], field: string) => list.some((u) => u.act.derived.includes(field));
+  const anyDerived = (list: RetentionUser[], field: string) => list.some((u) => u.act.tracked && u.act.derived.includes(field));
   return {
     d1: { kept: d1.filter((u) => u.act.backD1).length, of: d1.length },
     d7: { kept: d7.filter((u) => u.act.backD7).length, of: d7.length },
@@ -347,7 +347,7 @@ export function firstActions(users: RetentionUser[]): { rows: FirstActionRow[]; 
   return {
     rows,
     none: users.filter((u) => !u.act.firstKind && u.ageHours >= 24).length,
-    derived: users.some((u) => u.act.derived.includes("first_action_kind")),
+    derived: users.some((u) => u.act.tracked && u.act.derived.includes("first_action_kind")),
   };
 }
 

@@ -8,6 +8,7 @@ import {
   Grid,
   KpiRow,
   KpiTile,
+  Notice,
   Overview,
   Section,
   SMALL_N,
@@ -124,6 +125,7 @@ export default function RetentionView({
 
   return (
     <>
+      {!activationLive && <Notice>Activation tracking isn&apos;t live yet: first action, AI and comebacks are inferred from activity.</Notice>}
       <Overview
         kpis={
           <KpiRow>

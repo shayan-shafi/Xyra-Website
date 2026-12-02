@@ -10,6 +10,9 @@ const KINDS: (ActionKind | null)[] = ["board", "memory", "chat", "board", "conne
 const TOURS = ["completed", "skipped", "completed", "timed_out", "completed", "skipped", null] as const;
 const AIS = ["Claude", null, "ChatGPT", null, "Claude", null, "Cursor", null];
 
+const FIRST = ["Maya", "Devon", "Priya", "Lee", "Noor", "Sam", "Ava", "Jonah", "Iris", "Theo", "Lena", "Omar", "Zoe", "Kai"];
+const LAST = ["Chen", "Park", "Shah", "Novak", "Haddad", "Ortiz", "Brooks", "Reid", "Kim", "Grant", "Ruiz"];
+
 export function sampleRetention(): RetentionData {
   const now = Date.now();
   let seed = 11;
@@ -21,16 +24,16 @@ export function sampleRetention(): RetentionData {
     const kind = KINDS[i % KINDS.length];
     const keen = kind !== null && rnd() < 0.7;
     const days = kind === null ? [] : [0, ...Array.from({ length: 60 }, (_, d) => d + 1).filter((d) => d < ageDays && rnd() < (keen ? 0.5 / Math.sqrt(d) + 0.05 : 0.08))];
-    const activity = days.map((d) => t0 + d * D + (2 + rnd() * 10) * H).filter((t) => t < now);
-    const firstAt = kind ? t0 + (1 + rnd() * 25) * 60_000 * (i % 6 === 0 ? 30 : 1) : null;
+    const firstAt = kind ? Math.min(now - 60_000, t0 + (1 + rnd() * 25) * 60_000 * (i % 6 === 0 ? 30 : 1)) : null;
+    const activity = [...(firstAt ? [firstAt] : []), ...days.slice(1).map((d) => t0 + d * D + (2 + rnd() * 10) * H)].filter((t) => t < now);
     const ai = kind ? AIS[i % AIS.length] : null;
     const tour = TOURS[i % TOURS.length];
     const activeDays = Array.from(new Set(activity.map((t) => Math.floor((t - t0) / D)))).sort((a, b) => a - b);
     const hours72 = Array.from(new Set(activity.map((t) => Math.floor((t - t0) / H)).filter((h) => h < 72))).sort((a, b) => a - b);
-    const name = `Person ${String.fromCharCode(65 + (i % 26))}${i >= 26 ? Math.floor(i / 26) : ""}`;
+    const name = `${FIRST[i % FIRST.length]} ${LAST[(i * 7) % LAST.length]}`;
     users.push({
       id: `demo-${i}`,
-      email: `person${i}@example.org`,
+      email: `${FIRST[i % FIRST.length].toLowerCase()}${i}@example.org`,
       name,
       internal: false,
       signedUpAt: new Date(t0).toISOString(),

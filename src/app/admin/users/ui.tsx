@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Laptop, Smartphone } from "lucide-react";
-import { Pill, SourceBadge, cx, fmtAgo, fmtDateTime, fmtPct, type Tone } from "../_ui";
+import { Pill, SourceBadge, count, cx, fmtAgo, fmtDateTime, fmtPct, type Tone } from "../_ui";
 import type { Plan, UseMode, UserStatus } from "./data";
 import { fmtWait, type ActionKind, type Activation, type AiApp, type TourOutcome } from "./activation";
 
@@ -65,6 +65,13 @@ export const PLAN_META: Record<Plan, { label: string; tone: Tone | null }> = {
 };
 export const MODE_LABEL: Record<UseMode, string> = { app: "App only", both: "App + AI", ai: "AI only", none: "Not used" };
 
+/**
+ * Mark a value "≈" only when the app's view is live for this person and says
+ * (or we filled) that one field by inference. Before the view ships everything
+ * is inferred, and the section says so once instead of on every cell.
+ */
+export const inferred = (act: Activation | null | undefined, field: string) => !!act?.tracked && act.derived.includes(field);
+
 const APPROX_TITLE = "Inferred from activity, not recorded by the app";
 
 /** "≈" before a value the app didn't record (derived from activity rows). */
@@ -94,7 +101,7 @@ export function Platform({ act }: { act: Activation | null }) {
   if (!p) return <span className="text-ui-muted">—</span>;
   const Icon = p === "phone" ? Smartphone : p === "web" ? Laptop : null;
   return (
-    <Approx on={!!act?.derived.includes("platform")}>
+    <Approx on={inferred(act, "platform")}>
       <span className="inline-flex items-center gap-1 text-ui-fg-2">
         {Icon && <Icon size={13} aria-hidden="true" />}
         {p === "phone" ? "Phone" : p === "web" ? "Web" : p}
@@ -114,7 +121,7 @@ export function FirstActionCell({ act, ageHours }: { act: Activation | null; age
   if (!act.firstKind)
     return <span className={(ageHours ?? 99) >= 24 ? "text-ui-warn" : "text-ui-muted"}>Nothing yet</span>;
   return (
-    <Approx on={act.derived.includes("first_action_kind")}>
+    <Approx on={inferred(act, "first_action_kind")}>
       <span className="whitespace-nowrap">
         {KIND_LABEL[act.firstKind]}
         <span className="ui-num text-ui-muted"> · {fmtWait(act.firstSecs)}</span>
@@ -126,7 +133,7 @@ export function FirstActionCell({ act, ageHours }: { act: Activation | null; age
 export function AiCell({ act }: { act: Activation | null }) {
   if (!act?.aiApp) return <span className="text-ui-muted">—</span>;
   return (
-    <Approx on={act.derived.includes("first_ai_connected_app")}>
+    <Approx on={inferred(act, "first_ai_connected_app")}>
       <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
         <span className="h-2 w-2 rounded-full" style={{ background: AI_COLOR[act.aiApp] }} aria-hidden="true" />
         {AI_LABEL[act.aiApp]}
@@ -208,7 +215,7 @@ const sinceSignup = (act: Activation, isoAt: string | null) =>
 /** A person's first days as a vertical timeline: signup → tour → first action → AI → came back. */
 export function Timeline({ act, source, now }: { act: Activation; source?: string | null; now: number }) {
   const ageH = (now - new Date(act.signupAt).getTime()) / 3_600_000;
-  const d = (f: string) => act.derived.includes(f);
+  const d = (f: string) => inferred(act, f);
   const steps: Step[] = [
     {
       key: "signup",
@@ -294,14 +301,14 @@ export function Timeline({ act, source, now }: { act: Activation; source?: strin
           First 7 days <DayStrip days={act.days7} />
         </span>
         <span className="ui-num">
-          <Approx on={d("active_days_7d")}>{act.activeDays7} active days</Approx> · {act.boards7} boards · {act.memories7} memories
+          <Approx on={d("active_days_7d")}>{count(act.activeDays7, "active day")}</Approx> · {count(act.boards7, "board")} · {count(act.memories7, "memory", "memories")}
         </span>
       </div>
       <p className="mt-2 text-[12px] text-ui-muted">
         Last seen {fmtAgo(act.lastSeenAt, now)}
         {act.signupCode && ` · code ${act.signupCode}`}
         {act.handoff && " · phone → laptop handoff"}
-        {act.derived.length > 0 && " · ≈ inferred from activity"}
+        {!act.tracked ? " · inferred from activity" : act.derived.length > 0 ? " · ≈ inferred" : ""}
       </p>
     </div>
   );

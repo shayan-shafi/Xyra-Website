@@ -75,7 +75,7 @@ test("headline: D1 over 48h+, D7 over 14d+, activation over day-old, median firs
   const list = [
     ru({ age: 20, days: [0, 1, 8], act: { firstSecs: 60, activated: true } }),
     ru({ age: 20, days: [0], act: { firstSecs: 180, activated: true } }),
-    ru({ age: 5, days: [0, 1], act: { firstSecs: 120, activated: true, derived: ["returned_d1", "first_action_at"] } }),
+    ru({ age: 5, days: [0, 1], act: { tracked: true, firstSecs: 120, activated: true, derived: ["returned_d1", "first_action_at"] } }),
     ru({ age: 0.5, days: [], act: { activated: false } }),
   ];
   const h = headline(list);

@@ -154,7 +154,7 @@ export default function UsersView({ data, range }: { data: UsersData; range: Use
               value={share(s.activated)}
               info="New accounts (a day old or more) that put anything in their brain: a board, item, chat, dump, memory or note, in the app or through an AI."
               delta={actNow !== null && actPrev !== null ? { value: actNow - actPrev, format: "pts", base: s.activated.of, vs } : { value: null, vs: s.activated.of ? undefined : "no day-old signups" }}
-              foot={s.medianFirstSecs !== null ? `median ${fmtWait(s.medianFirstSecs)} to first action` : undefined}
+              foot={s.medianFirstSecs !== null ? `median ${fmtWait(s.medianFirstSecs)} to act` : undefined}
             />
             <KpiTile
               label="Active this week"
@@ -188,7 +188,7 @@ export default function UsersView({ data, range }: { data: UsersData; range: Use
           }
           aside={
             <span>
-              {count(s.n, "person", "people")} in {r.days}d{!data.activationLive && " · ≈ inferred"}
+              {count(s.n, "person", "people")} in {r.days}d{!data.activationLive && " · inferred from activity"}
             </span>
           }
         >
