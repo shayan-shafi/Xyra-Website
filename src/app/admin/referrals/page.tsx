@@ -4,7 +4,7 @@ import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import LoginForm from "../analytics/LoginForm";
 import AdminNav from "@/components/AdminNav";
-import { fetchReferralsData, type Person, type JoinRow } from "./data";
+import { fetchReferralsData, type Person, type JoinRow, type InviteFunnel } from "./data";
 
 // /admin/referrals: friends' invite links, club/shared promo codes and trial
 // codes, and who joined with each. All from the app's database (see data.ts).
@@ -56,6 +56,62 @@ const KIND: Record<JoinRow["kind"], string> = {
   trial: "bg-amber-50 text-amber-700 border-amber-200",
 };
 
+const pct = (n: number, d: number) => (d > 0 ? `${Math.round((n / d) * 100)}%` : "—");
+
+function Step({ label, value, of, sub }: { label: string; value: number; of?: number; sub?: string }) {
+  return (
+    <div className="rounded-xl border border-gray-200 p-4">
+      <div className={`${mono} text-[10px] font-medium text-gray-400 uppercase tracking-[0.12em]`}>{label}</div>
+      <div className="mt-1 flex items-baseline gap-2">
+        <span className="text-2xl font-bold text-gray-900 tabular-nums">{value}</span>
+        {of !== undefined && <span className="text-xs text-gray-400 tabular-nums">{pct(value, of)}</span>}
+      </div>
+      {sub && <div className="mt-0.5 text-xs text-gray-400">{sub}</div>}
+    </div>
+  );
+}
+
+function FunnelCard({ f }: { f: InviteFunnel }) {
+  const tapped = f.joinClicks + f.emailsAsked;
+  return (
+    <Card>
+      <H2>{f.label} · xyra.dev/invite/{f.code}</H2>
+      <p className="text-xs text-gray-400 mb-4">
+        Unique visitors since {fmtDate(f.firstSeen)}. Phones get &ldquo;email me the link&rdquo; and set up on a laptop; laptops get Join xyra.
+        Visits miss people with Do Not Track or analytics turned off, so accounts can outrun taps.
+      </p>
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-5">
+        <Step label="Opened the page" value={f.visitors} sub={`${f.qrVisitors} by QR scan · ${f.phoneVisitors} phone · ${f.laptopVisitors} laptop`} />
+        <Step label="Tapped to set up" value={tapped} of={f.visitors} sub={`${f.joinClicks} Join on a laptop · ${f.emailsAsked} emailed the link`} />
+        <Step label="Opened email on laptop" value={f.openedOnLaptop} of={f.emailsAsked} sub="of the emailed links" />
+        <Step label="Made an account" value={f.accounts} of={f.visitors} sub={`${f.bonusApplied} with the +memories applied`} />
+        <Step label="Connected an AI" value={f.connectedAi} of={f.accounts} sub="claude, chatgpt, … via the brain" />
+      </div>
+      {f.people.length === 0 ? (
+        <Empty>No accounts with {f.code} yet.</Empty>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full">
+            <thead><tr><Th>Joined</Th><Th>Who</Th><Th>How</Th><Th>Bonus</Th><Th>AIs connected</Th><Th right>Memories</Th></tr></thead>
+            <tbody>
+              {f.people.map((p) => (
+                <tr key={p.person.id}>
+                  <Td className="whitespace-nowrap text-xs text-gray-400">{fmtDate(p.person.joinedAt)}</Td>
+                  <Td><Who p={p.person} /></Td>
+                  <Td>{p.path}</Td>
+                  <Td className="text-xs">{p.bonus ? "applied" : "not yet"}</Td>
+                  <Td>{p.ais.length ? p.ais.join(", ") : <span className="text-gray-400">none yet</span>}</Td>
+                  <Td right>{p.memories}</Td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </Card>
+  );
+}
+
 function Empty({ children }: { children: React.ReactNode }) {
   return <p className="text-sm text-gray-400 italic mt-3">{children}</p>;
 }
@@ -92,6 +148,8 @@ export default async function ReferralsPage() {
               <StatCard label="Club / shared codes" value={data.promoJoins} sub="promo codes used" />
               <StatCard label="Trial codes" value={data.trialJoins} sub="days of unlimited" />
             </div>
+
+            {data.funnels.map((f) => <FunnelCard key={f.code} f={f} />)}
 
             <Card>
               <H2>Top inviters</H2>

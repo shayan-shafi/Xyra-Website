@@ -178,6 +178,8 @@ export function HandoffForm({
   autoFocus = false,
   intro,
   submitLabel = "send it to my laptop",
+  invite,
+  allowPhone = true,
 }: {
   from: string;
   location: string;
@@ -187,6 +189,10 @@ export function HandoffForm({
   /** Replaces the two opening lines; null = no intro (the page says it above). */
   intro?: ReactNode;
   submitLabel?: string;
+  /** An invite page's code (xyra.dev/invite/QUWA): rides on the emailed link so the bonus lands. */
+  invite?: string;
+  /** false = no "start on this phone anyway" (the invite page sends phones to the laptop, full stop). */
+  allowPhone?: boolean;
 }) {
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
@@ -217,7 +223,7 @@ export function HandoffForm({
       const res = await fetch("/api/handoff", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: value, visitor_id: getVisitorId(), first_touch: adTouch(), x }),
+        body: JSON.stringify({ email: value, visitor_id: getVisitorId(), first_touch: adTouch(), x, ...(invite ? { invite } : {}) }),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(typeof data.error === "string" ? data.error : "something went wrong");
@@ -239,7 +245,7 @@ export function HandoffForm({
     }
   };
 
-  const skip = (
+  const skip = !allowPhone ? null : (
     <a
       href={signUpHref(from)}
       onClick={() => track("handoff_skip", { cta_location: location, after: state === "sent" ? "sent" : "before" })}
@@ -280,7 +286,7 @@ export function HandoffForm({
             done
           </button>
         )}
-        <div className="mt-5 text-center">{skip}</div>
+        {skip && <div className="mt-5 text-center">{skip}</div>}
       </div>
     ) : (
       <form onSubmit={send} noValidate>
@@ -333,7 +339,7 @@ export function HandoffForm({
         <p className={`${MONO} mt-4 text-center text-[10px] leading-relaxed text-black/40`}>
           the link plus two reminders at most. stop them anytime. <a href="/privacy" className="underline">privacy</a>
         </p>
-        <div className="mt-4 text-center">{skip}</div>
+        {skip && <div className="mt-4 text-center">{skip}</div>}
       </form>
     )}
     </>

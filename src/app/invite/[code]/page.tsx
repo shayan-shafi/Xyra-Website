@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { isPhoneUserAgent } from "@/lib/handoff";
+import InviteCta from "./InviteCta";
 import { APP_ORIGIN, cleanInviteCode, lookupInvite, type InviteInfo } from "@/lib/appInvite";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 
@@ -35,7 +38,7 @@ const serif = "font-[family-name:var(--font-playfair)]";
 const body = "font-[family-name:var(--font-eb-garamond)]";
 const mono = "font-[family-name:var(--font-jetbrains)]";
 
-export default async function InvitePage({ params }: { params: { code: string } }) {
+export default async function InvitePage({ params, searchParams }: { params: { code: string }; searchParams: { s?: string } }) {
   const code = cleanInviteCode(params.code);
   const personal: InviteInfo | null = code ? await lookupInvite(code) : null;
   const info: InviteInfo | null = personal ?? (code ? await trialCode(code) : null);
@@ -51,6 +54,9 @@ export default async function InvitePage({ params }: { params: { code: string } 
     ? `Your free brain holds ${100 + bonus} memories instead of 100. No card.`
     : days === 7 ? "Free up to 100 memories, plus a week of unlimited on us. No card." : `Free up to 100 memories, plus ${days} days of unlimited on us. No card.`;
   const startHref = `${APP_ORIGIN}/create-account`;
+  // ?s=qr = scanned from a printed flyer (the QUWA Labs one, 2026-12-02); counted apart from typed or shared links.
+  const qr = searchParams?.s === "qr";
+  const phoneUa = isPhoneUserAgent(headers().get("user-agent"));
 
   return (
     <div className="min-h-screen bg-white flex flex-col items-center justify-center px-6">
@@ -100,14 +106,17 @@ export default async function InvitePage({ params }: { params: { code: string } 
             <div className={`mt-10 inline-block border border-black/15 px-6 py-3 ${mono} text-lg tracking-[0.3em] text-black`}>
               {code}
             </div>
-            <div>
-              <a
-                href={`${APP_ORIGIN}/create-account?invite=${encodeURIComponent(code)}`}
-                className={`inline-block mt-8 w-full px-7 py-4 bg-black text-white ${mono} text-sm tracking-widest uppercase hover:bg-black/85 transition-all duration-300`}
-              >
-                {info.club || info.sponsor ? "Join xyra" : "Accept invite"}
-              </a>
-            </div>
+            <InviteCta
+              code={code}
+              href={`${APP_ORIGIN}/create-account?invite=${encodeURIComponent(code)}&src=${qr ? "site_invite_qr" : "site_invite"}`}
+              label={info.club || info.sponsor ? "Join xyra" : "Accept invite"}
+              qr={qr}
+              // Phones get the email-me-the-link form on org codes (clubs, partners like QUWA Labs);
+              // a friend's invite keeps its one button.
+              phoneAtFirst={info.org ? phoneUa : false}
+              phoneForm={!!info.org}
+              cap={100 + bonus}
+            />
             <p className={`${body} text-sm text-black/40 mt-6 leading-relaxed`}>
               {personal
                 ? `Your ${bonus} extra memories are added when you make your account.${info.org ? ` Already on xyra? Type ${code} under “have a code?” in the upgrade card.` : ""}`

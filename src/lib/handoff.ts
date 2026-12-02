@@ -9,6 +9,9 @@
 // The link goes through xyra.dev/l/<token>, which records the open and the
 // device, then forwards to app.xyra.dev/create-account with the token and the
 // visit's UTM tags. The token is random and carries no personal data.
+// A phone on an invite page (xyra.dev/invite/<CODE>, e.g. the QUWA Labs flyer
+// QR) leaves its code on the row (invite_code, 2026-12-02), so the link opens
+// sign-up with ?invite=<CODE> and the code's bonus memories still land.
 //
 // Email copy lives here. Shayan approves any change to it before it ships.
 
@@ -38,6 +41,7 @@ export type HandoffRow = {
   laptop_opened_at: string | null;
   claimed_at: string | null;
   unsubscribed_at: string | null;
+  invite_code?: string | null;
 };
 
 /** Which email in the sequence: 1 = the link, 2 = day-1 reminder, 3 = day-3 last one. */
@@ -59,9 +63,10 @@ export function stopLinkFor(token: string): string {
 }
 
 /** Where /l/<token> sends a laptop: app sign-up, carrying the token and the visit's UTM tags. */
-export function appSignupUrl(row: Pick<HandoffRow, "token" | "first_utm_source" | "first_utm_medium" | "first_utm_campaign" | "first_utm_content">, n: string | null): string {
+export function appSignupUrl(row: Pick<HandoffRow, "token" | "first_utm_source" | "first_utm_medium" | "first_utm_campaign" | "first_utm_content" | "invite_code">, n: string | null): string {
   const p = new URLSearchParams({ src: "site_handoff", h: row.token });
   if (n) p.set("he", n);
+  if (row.invite_code) p.set("invite", row.invite_code);
   const utm: [string, string | null][] = [
     ["utm_source", row.first_utm_source],
     ["utm_medium", row.first_utm_medium],
@@ -110,8 +115,12 @@ const COPY: Record<EmailNumber, Copy> = {
 const SIGN_OFF = "shayan, xyra";
 const WHY = "you asked for this link on xyra.dev.";
 
-export function buildEmail(n: EmailNumber, token: string): { subject: string; text: string; html: string } {
-  const c = COPY[n];
+/** The extra line when the link carries an invite code (the QUWA Labs flyer). */
+const inviteLine = (code: string) => `your code ${code} is already on the link, so your extra memories land on your account.`;
+
+export function buildEmail(n: EmailNumber, token: string, invite?: string | null): { subject: string; text: string; html: string } {
+  const base = COPY[n];
+  const c = invite ? { ...base, lines: [...base.lines, inviteLine(invite)] } : base;
   const link = linkFor(token, n);
   const stop = stopLinkFor(token);
   const showStop = n < 3; // the last email has nothing left to stop
@@ -142,7 +151,7 @@ ${c.lines.map(p).join("\n")}
 
 /** Sends one email of the sequence. Returns Resend's message id, or null (and logs)
  *  if Resend refuses or isn't configured. */
-export async function sendHandoffEmail(n: EmailNumber, to: string, token: string): Promise<string | null> {
+export async function sendHandoffEmail(n: EmailNumber, to: string, token: string, invite?: string | null): Promise<string | null> {
   if (!resend) {
     console.error("handoff: RESEND_API_KEY not set");
     return null;
@@ -150,7 +159,7 @@ export async function sendHandoffEmail(n: EmailNumber, to: string, token: string
   // Not ANALYTICS_REPORT_FROM_EMAIL: that is analytics@xyra.dev in production, and the
   // sheet tells people to look for shayan@xyra.dev.
   const from = process.env.HANDOFF_FROM_EMAIL ?? "shayan@xyra.dev";
-  const { subject, text, html } = buildEmail(n, token);
+  const { subject, text, html } = buildEmail(n, token, invite);
   try {
     const { data, error } = await resend.emails.send({
       from: `shayan from xyra <${from}>`,
