@@ -372,16 +372,7 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
   const rows: Row[] = posts.map((p) => ({
     id: String(p.id),
     cells: {
-      post: (
-        <button
-          type="button"
-          onClick={() => openEditor(editorFromPost(p))}
-          className="block w-full min-w-0 rounded text-left hover:underline"
-          aria-label={`Edit ${p.title}`}
-        >
-          <CellStack primary={<span className="font-medium">{p.title}</span>} secondary={<span className="font-mono">/blog/{p.slug}</span>} />
-        </button>
-      ),
+      post: <CellStack primary={<span className="font-medium">{p.title}</span>} secondary={<span className="font-mono">/blog/{p.slug}</span>} />,
       status: <StatusPill status={p.status} />,
       views: fmtInt(p.views),
       v30: fmtInt(p.views30),
@@ -559,7 +550,7 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
           <Section
             id="posts"
             title="Posts"
-            info="Click a title to edit. Publish, Unpublish and Delete ask first."
+            info="Click a row to edit. Publish, Unpublish and Delete ask first."
             aside={`${counts.published} live · ${counts.drafts} drafts`}
             flush
           >
@@ -570,6 +561,10 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
               limit={15}
               empty="No posts yet: press New post"
               caption="Blog posts"
+              onRowClick={(r) => {
+                const p = posts.find((x) => String(x.id) === r.id);
+                if (p) openEditor(editorFromPost(p));
+              }}
             />
           </Section>
           <Section title="Top posts" info="Lifetime views; the right column is the last 30 days." aside="views · 30d">

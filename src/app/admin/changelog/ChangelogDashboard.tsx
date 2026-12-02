@@ -8,6 +8,7 @@ import {
   Button,
   ConfirmButton,
   Delta,
+  DotLabel,
   EmptyState,
   Input,
   KpiRow,
@@ -69,10 +70,9 @@ type Filter = "all" | ShipKind;
 
 function KindBadge({ kind }: { kind: ShipKind }) {
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-ui-fg">
-      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: kindColor(kind) }} aria-hidden="true" />
+    <DotLabel color={kindColor(kind)} className="text-[13px] font-medium text-ui-fg">
       {KIND[kind]?.label ?? kind}
-    </span>
+    </DotLabel>
   );
 }
 

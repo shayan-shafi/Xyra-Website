@@ -10,7 +10,7 @@ export { Card, Section, Details, Grid, Stack, Step } from "./Card";
 export { DataTable, CellStack, type Column, type Row, type Selection } from "./DataTable";
 export { Drawer, Fields } from "./Drawer";
 export { Tooltip, InfoTip } from "./Tooltip";
-export { Pill, SourceBadge, Swatch, sourceColor, sourceName, sourceLabel, SOURCE_SLOT, UNKNOWN_SOURCES, UNKNOWN_LABEL, type Tone } from "./Badge";
+export { Pill, SourceBadge, Swatch, DotLabel, sourceColor, sourceName, sourceLabel, SOURCE_SLOT, UNKNOWN_SOURCES, UNKNOWN_LABEL, type Tone } from "./Badge";
 export { EmptyState } from "./EmptyState";
 export { Skeleton, KpiSkeleton, TableSkeleton, PageSkeleton } from "./Skeleton";
 export { Button, ButtonLink, buttonClass, type ButtonProps, type ButtonVariant } from "./Button";

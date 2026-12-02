@@ -4,6 +4,7 @@ import {
   CellStack,
   DataTable,
   Details,
+  DotLabel,
   Fields,
   Grid,
   KpiRow,
@@ -39,10 +40,9 @@ const KIND: Record<JoinKind, { label: string; slot: number }> = {
 
 function KindBadge({ kind }: { kind: JoinKind }) {
   return (
-    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] text-ui-fg">
-      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: `rgb(var(--ui-series-${KIND[kind].slot}))` }} aria-hidden="true" />
+    <DotLabel color={`rgb(var(--ui-series-${KIND[kind].slot}))`} className="text-[13px] text-ui-fg">
       {KIND[kind].label}
-    </span>
+    </DotLabel>
   );
 }
 

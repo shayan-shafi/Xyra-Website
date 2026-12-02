@@ -2,6 +2,7 @@ import { Laptop, Smartphone } from "lucide-react";
 import {
   Approx,
   DayStrip,
+  DotLabel,
   Pill,
   SourceBadge,
   SPLIT_NONE,
@@ -127,10 +128,7 @@ export function AiCell({ act }: { act: Activation | null }) {
   if (!act?.aiApp) return <span className="text-ui-muted">—</span>;
   return (
     <Approx on={inferred(act, "first_ai_connected_app")}>
-      <span className="inline-flex items-center gap-1.5 whitespace-nowrap">
-        <span className="h-2 w-2 rounded-full" style={{ background: AI_COLOR[act.aiApp] }} aria-hidden="true" />
-        {AI_LABEL[act.aiApp]}
-      </span>
+      <DotLabel color={AI_COLOR[act.aiApp]}>{AI_LABEL[act.aiApp]}</DotLabel>
     </Approx>
   );
 }

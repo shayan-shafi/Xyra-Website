@@ -19,7 +19,8 @@ import { cx } from "./cx";
 //
 // Client-only options (they take functions): `onRowClick` makes rows act like
 // buttons without a drawer (e.g. open an editor); `selection` adds a checkbox
-// column with select-all in the header. Clicking a checkbox never clicks the row.
+// column with select-all in the header. Clicking a control inside a row (a
+// checkbox, a link, an inline confirm) never clicks the row.
 
 export type Column = {
   key: string;
@@ -200,7 +201,16 @@ export function DataTable({
               <tr
                 key={r.id}
                 tabIndex={clickable(r) ? 0 : undefined}
-                onClick={clickable(r) ? () => activate(r) : undefined}
+                onClick={
+                  clickable(r)
+                    ? (e) => {
+                        // A control inside the row (checkbox, link, inline confirm) keeps its own click.
+                        const ctl = (e.target as HTMLElement).closest("a,button,input,select,textarea,label,[role=group]");
+                        if (ctl && e.currentTarget.contains(ctl)) return;
+                        activate(r);
+                      }
+                    : undefined
+                }
                 onKeyDown={clickable(r) ? (e) => onRowKey(e, r) : undefined}
                 aria-haspopup={r.detail ? "dialog" : undefined}
                 className={cx("group", clickable(r) && "cursor-pointer", "hover:bg-ui-sunken/70 focus-visible:bg-ui-sunken", r.muted && "opacity-55")}

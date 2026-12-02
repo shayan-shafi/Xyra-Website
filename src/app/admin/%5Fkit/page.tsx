@@ -7,6 +7,7 @@ import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import LoginForm from "../analytics/LoginForm";
 import {
   ActionList,
+  Approx,
   BarList,
   Button,
   ButtonLink,
@@ -14,11 +15,16 @@ import {
   CellStack,
   CohortGrid,
   DataTable,
+  DayStrip,
   Delta,
   Details,
+  DotLabel,
   EmptyState,
+  Field,
   Fields,
   FunnelChart,
+  HourStrip,
+  Input,
   Grid,
   KpiRow,
   KpiSkeleton,
@@ -30,10 +36,17 @@ import {
   Pill,
   RangeControl,
   Section,
+  Select,
   SourceBadge,
+  SplitBar,
+  SPLIT_NONE,
   Stack,
+  StatusLine,
+  Step,
   Sparkline,
   TableSkeleton,
+  Textarea,
+  Timeline,
   TrendChart,
   doThis,
   fmtCompact,
@@ -45,8 +58,9 @@ import {
   type CohortRow,
   type Column,
   type Row,
+  type TrendMarker,
 } from "../_ui";
-import { DrawerDemo, SegmentedDemo } from "./KitDemos";
+import { ConfirmDemo, DrawerDemo, FilterDemo, SegmentedDemo, SelectionDemo } from "./KitDemos";
 import RevenueView from "../revenue/RevenueView";
 import { sampleRevenue } from "./sampleRevenue";
 
@@ -75,6 +89,15 @@ const visitors = series(30, 60, 1.2, 40, 3).map(Math.round);
 const visitorsPrev = series(30, 50, 0.6, 35, 9).map(Math.round);
 const accounts = series(30, 1, 0.02, 2.4, 5).map(Math.round);
 const mrr = [0, 0, 8, 8, 8, 16, 16, 16, 24, 24, 24, 24, 32, 32, 40, 40, 40, 40, 48, 48, 56, 56, 56, 64, 64, 72, 72, 72, 80, 80].map((v) => v * 100);
+
+const releases: Record<string, TrendMarker[]> = {
+  [D30[6]]: [{ key: "web", color: "rgb(var(--ui-series-1))", label: "Web", items: ["Faster brain search", "Fix: reminders on Safari"] }],
+  [D30[15]]: [
+    { key: "web", color: "rgb(var(--ui-series-1))", label: "Web", items: ["New onboarding tour"] },
+    { key: "phone", color: "rgb(var(--ui-series-5))", label: "Phone", items: ["Widget: quick capture", "Offline drafts", "Dark mode polish", "Crash on share sheet"] },
+  ],
+  [D30[24]]: [{ key: "functions", color: "rgb(var(--ui-series-3))", label: "Functions", items: ["Nightly digest"] }],
+};
 
 const sources = [
   { s: "x", n: 412, a: 19 },
@@ -243,13 +266,13 @@ function Kit() {
             label="Visitors per day, 30 days"
           />
         </Section>
-        <Section title="Accounts by source" info="TrendChart: stacked bars, unknown bucket in neutral grey.">
+        <Section title="Accounts by source" info="TrendChart: stacked bars; the unknown bucket is hollow grey (color &quot;unknown&quot;); counts get whole-number ticks.">
           <TrendChart
             data={D30.slice(-14).map((x, i) => ({ x, x_: Math.max(0, accounts[i] - 1), unk: i % 3 === 0 ? 1 : 0, reddit: i % 5 === 0 ? 1 : 0 }))}
             series={[
               { key: "x_", label: "X", kind: "bar", color: 1 },
               { key: "reddit", label: "Reddit", kind: "bar", color: 2 },
-              { key: "unk", label: "Unknown (app, invite, typed URL)", kind: "bar", color: "other" },
+              { key: "unk", label: "Unknown (app, invite, typed URL)", kind: "bar", color: "unknown" },
             ]}
             label="Accounts per day by source"
           />
@@ -280,12 +303,48 @@ function Kit() {
         </Section>
       </Grid>
 
+      <Grid>
+        <Section title="Active people per day" info="TrendChart markers: a tick per release (by kind), listed in the tooltip; Signups and Messages are tooltip-only series.">
+          <TrendChart
+            data={D30.map((x, i) => ({ x, active: 18 + Math.round(visitors[i] / 12), signups: accounts[i], messages: visitors[i] * 3 }))}
+            series={[
+              { key: "active", label: "Active people", kind: "area", color: 1 },
+              { key: "signups", label: "Signups", kind: "tooltip" },
+              { key: "messages", label: "Messages", kind: "tooltip" },
+            ]}
+            markers={releases}
+            partialLast
+            label="Active people per day with release markers"
+          />
+        </Section>
+        <Section title="Funnel options" info="FunnelChart: drop flagged from step 2 on (flagFrom), a pending step with its own label, side rows measured against accounts (of).">
+          <FunnelChart
+            flagFrom={2}
+            steps={[
+              { key: "v", label: "Visitors", n: 840 },
+              { key: "start", label: "Pressed Start", n: 120 },
+              { key: "acc", label: "Account", n: 44 },
+              { key: "tour", label: "Tour finished", n: 31 },
+              { key: "first", label: "First action", n: null, pending: true },
+              { key: "ai", label: "AI connected", n: 9 },
+              { key: "pw", label: "Saw the paywall", n: 12, side: true, of: 44 },
+              { key: "co", label: "Started checkout", n: 3, side: true, of: 44 },
+              { key: "skip", label: "Skipped the tour", n: null, side: true, pending: true, pendingLabel: "needs the app" },
+            ]}
+          />
+        </Section>
+      </Grid>
+
       <Section title="Cohort retention" info="CohortGrid: % kept per week after signup; * still running; small cohorts show counts." aside={<SegmentedDemo />}>
         <CohortGrid rows={cohorts} periods={["Wk 1", "Wk 2", "Wk 3", "Wk 4"]} />
       </Section>
 
       <Section title="People" info="DataTable: sortable headers, sticky header, numbers right-aligned, row → drawer." aside="5 people" flush details={<p className="text-[13px] text-ui-fg-2">The long tail lives here, collapsed by default.</p>}>
         <DataTable columns={cols} rows={rows} defaultSort={{ key: "mem", dir: "desc" }} limit={4} caption="People" />
+      </Section>
+
+      <Section title="Pick people" info="DataTable selection: checkbox column + select-all; ticking never clicks the row. onRowClick makes the row a button (Blog opens its editor)." flush>
+        <SelectionDemo />
       </Section>
 
       <Grid cols={3}>
@@ -334,6 +393,94 @@ function Kit() {
           <Details label="Details" hint="12 more">
             <p className="text-[13px] text-ui-fg-2">Hidden until asked for.</p>
           </Details>
+        </Specimen>
+      </Grid>
+
+      <Grid>
+        <Specimen title="Confirm (two-step, type-to-confirm)">
+          <ConfirmDemo />
+        </Specimen>
+        <Specimen title="Chips + Popover">
+          <FilterDemo />
+        </Specimen>
+      </Grid>
+
+      <Grid>
+        <Specimen title="Form fields">
+          <Card>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <Field label="Group name" htmlFor="kit-name" required missing>
+                <Input id="kit-name" placeholder="Weekly update list" />
+              </Field>
+              <Field label="Template" htmlFor="kit-tpl" info="Help goes in the ⓘ, never under the field.">
+                <Select id="kit-tpl" defaultValue="update">
+                  <option value="update">Product update</option>
+                  <option value="invite">Alpha invite</option>
+                </Select>
+              </Field>
+              <Field label="Meta description" htmlFor="kit-desc" aside="42/155" className="sm:col-span-2">
+                <Textarea id="kit-desc" rows={2} defaultValue="Xyra remembers what you tell it, across every AI you use." />
+              </Field>
+              <Input size="sm" type="search" placeholder="Toolbar search (size sm)" aria-label="Toolbar search" />
+            </div>
+          </Card>
+        </Specimen>
+        <Specimen title="Step card + status line">
+          <Step id="kit-step" n={2} title="Write" done info="A numbered step of a tool flow (Email Ops).">
+            <p className="text-[13px] text-ui-fg-2">Subject, body and image are filled in.</p>
+            <StatusLine status={{ tone: "good", text: "Draft saved" }} className="mt-2" />
+          </Step>
+        </Specimen>
+      </Grid>
+
+      <Grid>
+        <Specimen title="Timeline">
+          <Card>
+            <Timeline
+              steps={[
+                { key: "s", label: "Signed up", state: "done", value: <SourceBadge source="reddit" />, when: "Nov 28, 3:14 PM" },
+                { key: "t", label: "First-run tour", state: "missed", value: <Pill tone="warn">Skipped</Pill> },
+                { key: "f", label: "First action", state: "done", value: <Approx on>Made a board</Approx>, when: "+12m" },
+                { key: "d7", label: "Back in week 2", state: "pending", value: <span className="text-ui-muted">Too soon</span> },
+              ]}
+            >
+              <p className="mt-3 flex items-center gap-2 text-[12px] text-ui-fg-2">
+                First 7 days <DayStrip days={[true, true, false, true, null, null, null]} />
+              </p>
+            </Timeline>
+          </Card>
+        </Specimen>
+        <Specimen title="Split bar, hour strip, dot labels">
+          <Card>
+            <div className="flex flex-col gap-4">
+              <SplitBar
+                title="How the tour ended"
+                parts={[
+                  { key: "done", label: "Finished", n: 31, color: "rgb(var(--ui-accent))" },
+                  { key: "skip", label: "Skipped", n: 9, color: "rgb(var(--ui-series-4))" },
+                  { key: "none", label: "Not recorded", n: 4, color: SPLIT_NONE },
+                ]}
+              />
+              <HourStrip hours={[0, 1, 2, 9, 10, 26, 27, 50]} ageHours={58} />
+              <div className="flex flex-wrap gap-3 text-[13px]">
+                <DotLabel color="rgb(var(--ui-series-1))">Web</DotLabel>
+                <DotLabel color="rgb(var(--ui-series-5))">Phone</DotLabel>
+                <DotLabel color="rgb(var(--ui-series-2))">Claude</DotLabel>
+              </div>
+            </div>
+          </Card>
+        </Specimen>
+      </Grid>
+
+      <Grid>
+        <Specimen title="KPI tile: long value truncates">
+          <KpiRow cols={2}>
+            <KpiTile label="Most wanted" value="Google Calendar and Gmail" foot="12 hearts" />
+            <KpiTile label="Last send" value="3d ago" foot="31 people · Week 3: what we shipped" />
+          </KpiRow>
+        </Specimen>
+        <Specimen title="Do this: one item spans the band">
+          <ActionList items={[{ id: "one", tone: "warn", text: "Invite 6 applicants waiting over a week", metric: "6", href: "#" }]} />
         </Specimen>
       </Grid>
 

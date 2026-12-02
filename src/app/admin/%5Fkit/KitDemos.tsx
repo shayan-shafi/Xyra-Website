@@ -1,7 +1,25 @@
 "use client";
 
 import { useState } from "react";
-import { Button, Drawer, Fields, Segmented, Tooltip } from "../_ui";
+import { SlidersHorizontal } from "lucide-react";
+import {
+  Button,
+  CellStack,
+  Chip,
+  ConfirmButton,
+  DataTable,
+  Drawer,
+  Field,
+  Fields,
+  Input,
+  Popover,
+  Segmented,
+  Select,
+  StatusLine,
+  Tooltip,
+  type Row,
+  type Status,
+} from "../_ui";
 
 // The interactive bits of the kit page (need client state).
 
@@ -48,5 +66,115 @@ export function DrawerDemo() {
         />
       </Drawer>
     </>
+  );
+}
+
+/** ConfirmButton: the two-step confirm and the type-to-confirm send. Nothing is sent. */
+export function ConfirmDemo() {
+  const [status, setStatus] = useState<Status | null>(null);
+  return (
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-center gap-2">
+        <ConfirmButton question="Delete this draft for good?" confirmLabel="Delete" onConfirm={() => setStatus({ tone: "good", text: "Deleted (demo, nothing happened)" })}>
+          Delete
+        </ConfirmButton>
+        <ConfirmButton
+          variant="ghost"
+          confirmVariant="primary"
+          question="Make it live now?"
+          confirmLabel="Publish"
+          onConfirm={() => setStatus({ tone: "info", text: "Published (demo)" })}
+        >
+          Publish
+        </ConfirmButton>
+      </div>
+      <ConfirmButton
+        block
+        size="md"
+        variant="danger"
+        phrase="SEND UPDATE"
+        question="Email 31 people now? It can't be undone."
+        confirmLabel="Send to 31 people"
+        onConfirm={(typed) => setStatus({ tone: "good", text: `Typed “${typed}” (demo, nothing sent)` })}
+      >
+        Send to 31 people…
+      </ConfirmButton>
+      <StatusLine status={status} />
+    </div>
+  );
+}
+
+/** Popover + Chip: the filter toolbar pattern (Growth, Users). */
+export function FilterDemo() {
+  const [on, setOn] = useState<Record<string, boolean>>({ active: true });
+  const [src, setSrc] = useState("");
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {[
+        ["active", "Active", 19],
+        ["cooling", "Cooling", 6],
+        ["dormant", "Dormant", 4],
+      ].map(([k, label, n]) => (
+        <Chip key={k} on={!!on[k as string]} onClick={() => setOn((o) => ({ ...o, [k as string]: !o[k as string] }))}>
+          {label} <span className="ui-num opacity-70">{n}</span>
+        </Chip>
+      ))}
+      <Popover
+        label="More filters"
+        button={
+          <>
+            <SlidersHorizontal size={14} aria-hidden="true" /> More filters
+          </>
+        }
+      >
+        <div className="grid gap-2.5">
+          <Field label="Source">
+            <Select value={src} onChange={(e) => setSrc(e.target.value)}>
+              <option value="">All sources</option>
+              <option value="x">X</option>
+              <option value="reddit">Reddit</option>
+            </Select>
+          </Field>
+          <Field label="Joined from">
+            <Input type="date" />
+          </Field>
+        </div>
+      </Popover>
+    </div>
+  );
+}
+
+const PICK = [
+  { id: "maya", name: "Maya Chen", email: "maya@example.com", refs: 6 },
+  { id: "jordan", name: "Jordan Patel", email: "jordan@example.com", refs: 3 },
+  { id: "sam", name: "Sam Rivera", email: "sam@example.com", refs: 0 },
+];
+
+/** DataTable with selection (checkbox never clicks the row) and onRowClick. */
+export function SelectionDemo() {
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [opened, setOpened] = useState<string | null>(null);
+  const rows: Row[] = PICK.map((p) => ({
+    id: p.id,
+    selectLabel: `Select ${p.email}`,
+    cells: { who: <CellStack primary={p.name} secondary={p.email} />, refs: p.refs },
+    sort: { who: p.name, refs: p.refs },
+  }));
+  return (
+    <div>
+      <DataTable
+        columns={[
+          { key: "who", header: "Person", sortable: true },
+          { key: "refs", header: "Refs", numeric: true, sortable: true },
+        ]}
+        rows={rows}
+        caption="Selection demo"
+        selection={{ selected, onChange: setSelected }}
+        onRowClick={(r) => setOpened(r.id)}
+      />
+      <p className="px-4 py-2 text-[12px] text-ui-muted sm:px-5">
+        {selected.size} selected{opened ? ` · last opened ${opened}` : ""}
+      </p>
+    </div>
   );
 }

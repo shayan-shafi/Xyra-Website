@@ -124,6 +124,19 @@ export function SourceBadge({
   );
 }
 
+/**
+ * A category name with its colour dot: a release kind, a join kind, an AI app.
+ * The words carry the meaning; the dot matches the chart series.
+ */
+export function DotLabel({ color, children, hollow = false, className }: { color: string; children: ReactNode; hollow?: boolean; className?: string }) {
+  return (
+    <span className={cx("inline-flex items-center gap-1.5 whitespace-nowrap", className)}>
+      <Swatch color={color} hollow={hollow} />
+      {children}
+    </span>
+  );
+}
+
 /** Small swatch for legends. */
 export function Swatch({ color, shape = "dot", hollow = false }: { color: string; shape?: "dot" | "line" | "dash"; hollow?: boolean }) {
   if (shape === "line" || shape === "dash")
