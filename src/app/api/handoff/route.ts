@@ -3,10 +3,12 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isValidEmail } from "@/lib/emailValidation";
 import { clipStr, pickFirstTouch, safeVisitorId } from "@/lib/waitlistShared";
 import { sendXConversion } from "@/lib/xConversions";
-import { newToken, rememberEmailId, sendHandoffEmail } from "@/lib/handoff";
+import { cleanAttribution, newToken, rememberEmailId, sendHandoffEmail } from "@/lib/handoff";
 
 // POST /api/handoff — "send it to my laptop" (see src/lib/handoff.ts).
-// Body: { email, visitor_id?, first_touch?, x? }
+// Body: { email, visitor_id?, first_touch?, attribution?, x? }
+// attribution = the sign-up link params the phone would have used (ft_*,
+// ft_vid, lt_ref); /l/<token> puts them on the laptop's link.
 //
 // New email → row + email #1 + X "Sign up" conversion (consent-gated).
 // Same email again → the same link re-sent as email #1, and the reminder
@@ -81,6 +83,7 @@ export async function POST(request: Request) {
       .update({ emails_sent: 1, first_sent_at: now.toISOString(), last_email_at: now.toISOString() })
       .eq("id", row.id);
     await rememberEmailId(db, row.id, sent);
+    await rememberAttribution(db, row.id, body.attribution);
 
     await sendXConversion({ kind: "signup", request, email, x: body.x });
 
@@ -88,5 +91,18 @@ export async function POST(request: Request) {
   } catch (err) {
     console.error("handoff error:", err);
     return NextResponse.json({ error: "something went wrong" }, { status: 500 });
+  }
+}
+
+/** Its own write, like rememberEmailId: a database without the attribution column
+ *  yet (supabase/migrations/2026-12-02-handoff-attribution.sql) loses nothing else. */
+async function rememberAttribution(db: NonNullable<typeof supabaseAdmin>, rowId: number, raw: unknown): Promise<void> {
+  const attribution = cleanAttribution(raw);
+  if (!attribution) return;
+  try {
+    const { error } = await db.from("handoff_requests").update({ attribution }).eq("id", rowId);
+    if (error) console.error("handoff: attribution not saved (column missing?)", error.message);
+  } catch {
+    /* never in the way */
   }
 }

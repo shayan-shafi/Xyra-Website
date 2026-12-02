@@ -718,8 +718,8 @@ function ImportNote({ imports, total }: { imports: ImportRow[]; total: number })
 
 function CaveatsCard() {
   const items = [
-    "“Direct / unknown” may include people who saw an Instagram ad and later typed the site in manually, tapped an untagged link-in-bio, or came from an in-person demo — it is not a clean channel.",
-    "Source attribution now recognizes more referrers such as TikTok, Reddit, Google, Facebook, X/Twitter, and LinkedIn. Some traffic that previously appeared as Direct/Unknown may now appear under its actual source.",
+    "Sources come from one model (src/lib/classifySource.ts): ad tags first, then the referrer (every search engine, AI assistants, webmail, social apps; any other site shows as referral · its host), then ad click ids, then the in-app browser. “Direct” now means none of those existed (typed URL, bookmark, a link opened from a chat app that hides its referrer).",
+    "“unknown” accounts signed up without coming through xyra.dev (phone app, invite link, typed app.xyra.dev); the note at the top breaks them down.",
     "Imported contacts (survey_import / notion_import) are excluded from conversion and source attribution, and shown only in the note above.",
     "Conversion rates depend on available visitor/session data — an account whose visit wasn’t tracked (ad blocker, private browsing) can’t be tied to a source.",
     "Each visitor’s source uses their true first-ever touch across all history, so it doesn’t change with the selected date range. Campaign/session rows below instead credit the link that actually converted.",
@@ -751,7 +751,7 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
     sectionEngagement,
     scrollDepth,
     featureCards,
-    survey,
+    engagement,
     referrals,
     marketingSourceTotals,
     marketing,
@@ -806,6 +806,9 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
                   <strong>{summary.legacySignups} {summary.legacySignups === 1 ? "account" : "accounts"}</strong>{" "}
                   in this range didn&apos;t (phone app, an invite link, or typed app.xyra.dev), so{" "}
                   {summary.legacySignups === 1 ? "it isn't" : "they aren't"} in conversion rates. Buttons are tagged on accounts since Nov 14, 2026.
+                  {summary.untrackedBreakdown.length > 0 && (
+                    <> Unknown, by what the app stored: {summary.untrackedBreakdown.map(r => `${r.reason} ${r.count}`).join(" · ")}.</>
+                  )}
                 </>
               )}
             </p>
@@ -960,6 +963,42 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
           </Card>
         </div>
 
+        {/* Engagement (NEW 2026-12, data: DashboardData.engagement). Plain markup
+            on purpose; restyle freely. */}
+        <Card className="mb-6">
+          <H2>Engagement</H2>
+          <p className="text-xs text-gray-400 mb-3 leading-snug">
+            Visible-tab time, from {engagement.sessionsWithTiming.toLocaleString()} sessions that sent it (tracked since Dec 2026).
+            Bounce = one page and under 10 s.
+          </p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-4">
+            <StatCard label="Median engaged" value={`${engagement.medianEngagedSec}s`} sub="per session" />
+            <StatCard label="Average engaged" value={`${engagement.avgEngagedSec}s`} sub="per session" />
+            <StatCard label="Bounce rate" value={`${engagement.bounceRate}%`} sub={`${engagement.bounces} sessions`} />
+            <StatCard label="Outbound clicks" value={engagement.outbound.reduce((n, o) => n + o.clicks, 0)} sub="links off xyra.dev" />
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <table className="w-full">
+              <thead><tr><Th>Page</Th><Th right>Views</Th><Th right>Avg engaged</Th></tr></thead>
+              <tbody>
+                {engagement.pages.map(p => (
+                  <tr key={p.path}><Td mono>{p.path}</Td><Td right>{p.views}</Td><Td right>{p.avgEngagedSec}s</Td></tr>
+                ))}
+              </tbody>
+            </table>
+            <table className="w-full">
+              <thead><tr><Th>Outbound to</Th><Th right>Clicks</Th><Th right>People</Th></tr></thead>
+              <tbody>
+                {engagement.outbound.map(o => (
+                  <tr key={o.host}><Td mono>{o.host}</Td><Td right>{o.clicks}</Td><Td right>{o.uniqueClickers}</Td></tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Card>
+
+        {/* REMOVE (redesign): no data since 2026-12. feature_card_click is never fired
+            by the current site, so featureCards is always empty. */}
         {/* Feature Cards (the waitlist survey is gone with the waitlist) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
           <Card>

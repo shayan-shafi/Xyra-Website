@@ -14,7 +14,9 @@ import {
   track,
   trackOncePerSession,
   backfillFirstTouchRefCode,
+  noteSessionReferrer,
 } from "@/lib/analytics";
+import { engagementPageChange, startEngagementTracking } from "@/lib/engagement";
 
 const SCROLL_THRESHOLDS = [25, 50, 75, 90] as const;
 
@@ -40,16 +42,21 @@ export default function AnalyticsProvider() {
     getVisitorId();
     getSessionId();
     getFirstTouch();
+    noteSessionReferrer();
     setOptedOut(isOptedOut());
     if (!hasSeenConsent()) {
       setShowNotice(true);
     }
+    // Engaged time, outbound clicks (src/lib/engagement.ts). Opt-out / DNT are
+    // checked when each event is queued, same as every other event.
+    return startEngagementTracking();
   }, []);
 
   // Pageview on route change. searchParams is in the deps so utm changes also fire.
   useEffect(() => {
     if (!pathname) return;
     track("pageview");
+    engagementPageChange(pathname);
     if (pathname.startsWith("/ref/")) {
       const code = pathname.split("/")[2];
       if (code) {
@@ -139,7 +146,7 @@ export default function AnalyticsProvider() {
 
   return (
     <>
-      {showNotice && !showSettings && (
+      {showNotice && !showSettings && !pathname?.startsWith("/admin") && (
         <div
           role="region"
           aria-label="Privacy notice"

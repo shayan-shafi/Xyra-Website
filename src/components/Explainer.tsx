@@ -88,6 +88,7 @@ function Section({
 
 export default function Explainer() {
   const explainerRef = useSectionView<HTMLDivElement>("explainer");
+  const ventRef = useSectionView<HTMLElement>("vent");
   const phoneRef = useRef<HTMLDivElement>(null);
   const phoneNear = useInView(phoneRef, { once: true, margin: "300px" });
 
@@ -96,7 +97,7 @@ export default function Explainer() {
       {/* ── Section 1: just vent ────────────────────────────────── */}
       <div className="relative">
         <VentStickers />
-        <section className="px-6 sm:px-12 lg:px-20 py-24 md:py-32 max-w-6xl mx-auto">
+        <section ref={ventRef} className="px-6 sm:px-12 lg:px-20 py-24 md:py-32 max-w-6xl mx-auto">
           <Section className="flex flex-col gap-6 md:gap-8">
             <h2 className="font-[family-name:var(--font-playfair)] text-5xl sm:text-6xl lg:text-7xl font-medium text-black tracking-tight leading-[1.05]">
               just vent.

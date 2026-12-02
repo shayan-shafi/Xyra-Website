@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { normalizeSource } from "@/lib/analyticsSource";
 
 // Paginate via .range() — same reason as the analytics dashboard: PostgREST
 // caps every response at the project's max-rows setting (commonly 1000), so a
@@ -34,7 +35,9 @@ type WaitlistRow = {
   referred_by: string | null;
   referral_count: number | null;
   first_utm_source: string | null;
+  first_utm_medium: string | null;
   first_utm_campaign: string | null;
+  first_referrer: string | null;
   first_ref_code: string | null;
   // Present only after supabase/setup.sql section 7 is applied.
   alpha_status?: string | null;
@@ -60,7 +63,9 @@ export type GrowthUser = {
   // referred_by. This is the same reward model, recomputed — shown alongside
   // referralCount so any drift between the two is visible.
   rewardReferrals: number;
-  // First-touch source label (raw utm_source, or "referral"/"direct" fallback).
+  // First-touch source from the shared model (src/lib/classifySource.ts):
+  // utm tag, else referrer (search · google, referral · <host>…), else a ref
+  // code ("referral · code"), else "direct".
   source: string;
   campaign: string | null;
   alphaStatus: string | null;
@@ -96,9 +101,9 @@ export type GrowthData = {
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 function sourceLabel(row: WaitlistRow): string {
-  const s = row.first_utm_source?.trim().toLowerCase();
-  if (s) return s;
-  if (row.first_ref_code) return "referral";
+  const src = normalizeSource(row.first_utm_source, row.first_referrer, { utmMedium: row.first_utm_medium });
+  if (src !== "direct") return src;
+  if (row.first_ref_code || row.referred_by) return "referral · code";
   return "direct";
 }
 
@@ -116,7 +121,7 @@ export async function fetchGrowthData(): Promise<GrowthData | null> {
   const appProbe = await supabaseAdmin.from("waitlist").select("alpha_applied_at").limit(1);
   const applicationFieldsAvailable = !appProbe.error;
 
-  const baseCols = "id,name,email,created_at,ref_code,referred_by,referral_count,first_utm_source,first_utm_campaign,first_ref_code";
+  const baseCols = "id,name,email,created_at,ref_code,referred_by,referral_count,first_utm_source,first_utm_medium,first_utm_campaign,first_referrer,first_ref_code";
   const cols =
     baseCols +
     (alphaFieldsAvailable ? ",alpha_status,alpha_invited_at,admin_notes" : "") +

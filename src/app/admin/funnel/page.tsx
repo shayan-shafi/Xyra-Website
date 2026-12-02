@@ -172,7 +172,7 @@ export default async function FunnelPage({
               </Card>
               <Card
                 title="In the app"
-                sub={`Accounts made in the window, any source: link ${data.bySource.handoff} · site ${data.bySource.site} · invite ${data.bySource.invite} · direct ${data.bySource.direct}.`}
+                sub={`Accounts made in the window, any source: link ${data.bySource.handoff} · site ${data.bySource.site} · invite ${data.bySource.invite} · unknown (app / typed URL) ${data.bySource.unknown}${data.unknownBreakdown.length ? ` (${data.unknownBreakdown.map((r) => `${r.reason} ${r.count}`).join(", ")})` : ""}.`}
               >
                 {data.appConnected ? <Steps steps={data.app} /> : <p className="text-sm text-gray-600">Set APP_SUPABASE_SERVICE_ROLE_KEY to read the app.</p>}
               </Card>

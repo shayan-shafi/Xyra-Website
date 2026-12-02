@@ -16,9 +16,14 @@ const FIRST_TOUCH_KEY = "xyra_first_touch";
 const OPT_OUT_KEY = "xyra_analytics_opt_out";
 const CONSENT_SEEN_KEY = "xyra_consent_seen";
 const ONCE_SESSION_KEY = "xyra_session_once";
+const SESSION_REF_KEY = "xyra_session_ref";
 
 const SESSION_TIMEOUT_MS = 30 * 60 * 1000; // 30 minutes
 const ENDPOINT = "/api/analytics";
+
+// Click-id parameter NAMES we note on a landing (never their values): they
+// tell paid clicks apart (gclid, twclid…) and Meta taps (fbclid).
+const CLICK_ID_PARAMS = ["gclid", "gbraid", "wbraid", "dclid", "msclkid", "twclid", "ttclid", "li_fat_id", "fbclid"];
 
 export type FirstTouch = {
   utm_source: string | null;
@@ -28,6 +33,10 @@ export type FirstTouch = {
   referrer: string | null;
   landing_page: string | null;
   ref_code: string | null;
+  /** ISO time the first touch was captured (missing on first touches stored before 2026-12). */
+  at?: string | null;
+  /** Ad click-id parameter names on the first landing URL, e.g. ["gclid"]. */
+  click_ids?: string[];
 };
 
 export type CurrentTouch = {
@@ -125,6 +134,11 @@ function readUtmsFromLocation(): {
   };
 }
 
+function readClickIdsFromLocation(): string[] {
+  const params = new URLSearchParams(window.location.search);
+  return CLICK_ID_PARAMS.filter((k) => !!params.get(k));
+}
+
 function extractRefCodeFromPath(): string | null {
   const match = window.location.pathname.match(/^\/ref\/([a-z0-9_-]{1,32})\/?$/i);
   return match ? match[1] : null;
@@ -179,6 +193,8 @@ export function getFirstTouch(): FirstTouch {
     referrer,
     landing_page,
     ref_code: extractRefCodeFromPath(),
+    at: new Date().toISOString(),
+    click_ids: readClickIdsFromLocation(),
   };
   safeSet(FIRST_TOUCH_KEY, JSON.stringify(captured));
   return captured;
@@ -200,6 +216,47 @@ export function getCurrentTouch(): CurrentTouch {
     referrer: document.referrer ? document.referrer.slice(0, 512) : null,
     ...readUtmsFromLocation(),
   };
+}
+
+// ─── This session's outside referrer (lt_ref on the sign-up link) ──────────
+// document.referrer only describes the current page load: after an in-site
+// full page load it is xyra.dev itself. So the first OUTSIDE referrer seen in
+// a session is kept, keyed by session id.
+
+function outsideReferrerHost(ref: string): string | null {
+  try {
+    const h = new URL(ref).hostname.toLowerCase();
+    if (!h || h === "xyra.dev" || h.endsWith(".xyra.dev") || h.endsWith(".vercel.app") || h === "localhost" || h === "127.0.0.1") return null;
+    return h;
+  } catch {
+    return null;
+  }
+}
+
+/** Call once per page load: records this session's outside referrer host, if any. */
+export function noteSessionReferrer(): void {
+  if (!isBrowser()) return;
+  const sid = getSessionId();
+  const host = document.referrer ? outsideReferrerHost(document.referrer) : null;
+  try {
+    const prev = JSON.parse(safeGet(SESSION_REF_KEY) ?? "null") as { sid?: string; host?: string | null } | null;
+    if (prev && prev.sid === sid && prev.host) return; // first outside referrer of the session wins
+  } catch {
+    // fall through and overwrite
+  }
+  safeSet(SESSION_REF_KEY, JSON.stringify({ sid, host }));
+}
+
+/** This session's outside referrer host, or null. */
+export function getSessionReferrer(): string | null {
+  if (!isBrowser()) return null;
+  try {
+    const v = JSON.parse(safeGet(SESSION_REF_KEY) ?? "null") as { sid?: string; host?: string | null } | null;
+    // Read the stored session id without refreshing it.
+    return v && v.sid === safeGet(SESSION_ID_KEY) && v.host ? v.host : null;
+  } catch {
+    return null;
+  }
 }
 
 export function isOptedOut(): boolean {
@@ -235,30 +292,36 @@ export function markConsentSeen(): void {
   safeSet(CONSENT_SEEN_KEY, "1");
 }
 
-export function track(eventName: string, metadata?: TrackMetadata): void {
-  if (!isBrowser()) return;
-  if (isOptedOut()) return;
+/** The admin pages run the same layout; the team's own clicks there are not traffic. */
+function isInternalPath(): boolean {
+  return window.location.pathname.startsWith("/admin");
+}
 
+function buildPayload(eventName: string, metadata?: TrackMetadata, pathOverride?: string) {
   // Touch the session timestamp so activity keeps the session alive.
   const visitor_id = getVisitorId();
   const session_id = getSessionId();
   const current = getCurrentTouch();
-
-  const payload = {
+  let meta: TrackMetadata | null = metadata ?? null;
+  if (eventName === "pageview") {
+    const clicks = readClickIdsFromLocation();
+    if (clicks.length) meta = { ...(meta ?? {}), clid: clicks.join(",") };
+  }
+  return {
     visitor_id,
     session_id,
     event_name: eventName,
-    path: current.path,
+    path: pathOverride ?? current.path,
     referrer: current.referrer,
     utm_source: current.utm_source,
     utm_medium: current.utm_medium,
     utm_campaign: current.utm_campaign,
     utm_content: current.utm_content,
-    metadata: metadata ?? null,
+    metadata: meta,
   };
+}
 
-  const body = JSON.stringify(payload);
-
+function send(body: string): void {
   // sendBeacon first — survives unload, doesn't block.
   try {
     if (typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
@@ -281,6 +344,35 @@ export function track(eventName: string, metadata?: TrackMetadata): void {
   } catch {
     // swallow — analytics must never break the page
   }
+}
+
+export function track(eventName: string, metadata?: TrackMetadata): void {
+  if (!isBrowser()) return;
+  if (isOptedOut() || isInternalPath()) return;
+  send(JSON.stringify(buildPayload(eventName, metadata)));
+}
+
+// ─── Batched events (engaged time) ─────────────────────────────────────────
+// Queued in memory and sent together as { batch: [...] } in one beacon when
+// the tab is hidden or the page unloads (flushQueue). Keeps one request per
+// tab switch instead of one per page.
+
+const MAX_BATCH = 20;
+let queue: ReturnType<typeof buildPayload>[] = [];
+
+export function queueEvent(eventName: string, metadata: TrackMetadata, path?: string): void {
+  if (!isBrowser()) return;
+  if (isOptedOut() || isInternalPath()) return;
+  queue.push(buildPayload(eventName, metadata, path));
+  if (queue.length >= MAX_BATCH) flushQueue();
+}
+
+export function flushQueue(): void {
+  if (!isBrowser() || queue.length === 0) return;
+  const batch = queue.slice(0, MAX_BATCH);
+  queue = queue.slice(MAX_BATCH);
+  send(JSON.stringify({ batch }));
+  if (queue.length) flushQueue();
 }
 
 // Fire an event at most once per current session, keyed by a dedup string.
