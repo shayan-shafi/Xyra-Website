@@ -205,3 +205,12 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .xyra-needle { animation: none; }
 }
+
+/* Type, chosen 2026-12-02: headlines stay Playfair; every supporting line
+   (Garamond sub text, mono labels, buttons, nav) is Schibsted Grotesk. The
+   web app (app.xyra.dev) matches: its `font-mono` is Schibsted too. */
+body.antialiased {
+  --font-eb-garamond: var(--font-schibsted);
+  --font-jetbrains: var(--font-schibsted);
+  font-family: var(--font-schibsted), system-ui, sans-serif;
+}
