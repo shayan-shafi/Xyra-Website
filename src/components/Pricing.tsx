@@ -5,10 +5,10 @@
 // enforces today (a memory = a fact, a board row, or 280 characters of a note;
 // at 100 everything stays readable, editable and deletable, nothing new can be
 // added). Built in the how-it-works kit: one sans, big numbers with grey
-// units, dithered art. Each side draws the xyra brain forming its nodes: free
-// forms ten (100 memories) and stops; unlimited forms the
-// same ten in step, then keeps forming blue nodes, pulling back to fit. The small print matches the
-// terms page. (The old right-hand CoffeeScene stays on disk.)
+// units, dithered art. Each side draws the xyra brain, turning: free is full
+// at 100 (ten nodes); unlimited is the grown brain (the ten plus rings of blue
+// nodes) with its count climbing past 100. The small print matches the terms
+// page. (The old right-hand CoffeeScene stays on disk.)
 //
 // Refer a friend (+200 memories each) is NOT built yet: it shows only on the
 // local dev server until REFER_LIVE is flipped. Until then production keeps
@@ -19,25 +19,23 @@ import { useInView } from "framer-motion";
 import StartButton from "@/components/StartButton";
 import { useSectionView } from "@/lib/useSectionView";
 import Dither, { type Field } from "./how/Dither";
-import { ACCENT, Big, CARD, Legend, fmt, seg, still, useClock } from "./how/HowItWorks";
+import { ACCENT, Big, CARD, Legend, fmt, still } from "./how/HowItWorks";
 
 const SANS = "font-[family-name:var(--font-schibsted)]";
 const INK = "#141414";
 const CELL = 2;
 const FREE = 100;
-const FILL = [300, 3800]; // ms: the first 100 land, a node every 0.35 sec
-const PACE = 30; // memories a second after that, on unlimited: three blue nodes a second
+const PACE = 30; // memories a second the unlimited count climbs by
 
 const REFER_LIVE = false; // flip once refer-a-friend ships in the app
 const SHOW_REFER = REFER_LIVE || process.env.NODE_ENV === "development";
 
 // ── the brain, filling ──────────────────────────────────────────────────────
 // The xyra brain as the app draws it, in the section's dither: a shaded core
-// with its nodes (shelves) around it. Memories form the nodes one at a time,
-// ten memories a node, each one swelling in as it fills. Free forms ten and
-// caps out at 100; unlimited forms the same ten in step, then keeps forming
-// nodes in blue on outer orbits, each hanging off the nearest node inside it,
-// and the view pulls back to fit. Units: 1 = half the drawing.
+// with its nodes (shelves) around it, ten memories a node. brain(m) lays out
+// a brain holding m memories: the first ten nodes in black, then blue ones on
+// outer orbits, each hanging off the nearest node inside it. Free shows it at
+// 100; unlimited shows it grown. Units: 1 = half the drawing.
 const PER_NODE = 10;
 const FIRST = FREE / PER_NODE; // the ten nodes free holds
 const ORBIT = 0.55;
@@ -159,12 +157,10 @@ function useTicker(on: boolean): number {
 const ART = "relative mx-auto aspect-square w-full max-w-[260px]";
 const TAG = "text-center text-[13px] tabular-nums text-[#6b6a68]";
 
-// free: ten nodes form, 100 memories, and it stops
-function FreeSide({ on, live, reduced }: { on: boolean; live: boolean; reduced: boolean }) {
-  const t = useClock(on, FILL[1]);
+// free: the brain full at 100 (ten nodes), turning
+function FreeSide({ live, reduced }: { live: boolean; reduced: boolean }) {
   const spin = useTicker(live && !reduced) / 1000; // turns only while on screen
-  const m = FREE * seg(t, FILL[0], FILL[1]);
-  const field = useMemo(() => brainField({ m, spin, zoom: CLOSE, part: "ink" }), [m, spin]);
+  const field = useMemo(() => brainField({ m: FREE, spin, zoom: CLOSE, part: "ink" }), [spin]);
   return (
     <div className="flex h-full flex-col gap-4 p-6 sm:p-8">
       <Legend color="#9a9893">free</Legend>
@@ -172,9 +168,9 @@ function FreeSide({ on, live, reduced }: { on: boolean; live: boolean; reduced: 
       <p className="max-w-xs text-[15px] leading-relaxed text-[#6b6a68] md:min-h-[3.3em]">every board, every connector, every ai. no card.</p>
       <div className="my-2 flex flex-col gap-3">
         <div className={ART}>
-          <Dither field={field} frame={`${m}|${spin}`} cell={CELL} color={INK} label="a brain forming ten nodes, 100 memories, then full" />
+          <Dither field={field} frame={spin} cell={CELL} color={INK} label="a brain full at 100 memories: ten nodes" />
         </div>
-        <p className={TAG}>{m >= FREE ? "100 of 100 \u00b7 full" : `${fmt(m)} of 100`}</p>
+        <p className={TAG}>100 of 100 &middot; full</p>
       </div>
       <div className={`${CARD} mt-auto`}>
         at 100, everything stays yours to read, edit and delete. adding more takes unlimited{SHOW_REFER ? ", or a friend" : ""}.
@@ -183,19 +179,17 @@ function FreeSide({ on, live, reduced }: { on: boolean; live: boolean; reduced: 
   );
 }
 
-// unlimited: the same ten form in step, then blue nodes keep forming
+// unlimited: the grown brain (ten black nodes, four rings of blue ones),
+// turning; only the count moves, climbing past 100 for as long as it's watched
+const GROWN = brain(DRAW_MAX, 0);
+const GROWN_ZOOM = Math.min(CLOSE, 0.94 / GROWN.reach);
+
 function UnlimitedSide({ on, reduced }: { on: boolean; reduced: boolean }) {
   const t = useTicker(on && !reduced);
-  const m = reduced ? FREE + 8 * PER_NODE : FREE * seg(t, FILL[0], FILL[1]) + Math.max(0, t - FILL[1]) / 1000 * PACE;
+  const m = FREE + t / 1000 * PACE;
   const spin = t / 1000;
-  // pull back smoothly as the brain outgrows the frame
-  const zoomRef = useRef(CLOSE);
-  const drawn = Math.min(m, DRAW_MAX); // the count keeps climbing; the drawing stops at four outer rings
-  const goal = Math.min(CLOSE, 0.94 / brain(drawn, spin).reach);
-  zoomRef.current = reduced ? goal : zoomRef.current + (goal - zoomRef.current) * 0.06;
-  const zoom = zoomRef.current;
-  const ink = useMemo(() => brainField({ m: drawn, spin, zoom, part: "ink" }), [drawn, spin, zoom]);
-  const blue = useMemo(() => brainField({ m: drawn, spin, zoom, part: "blue" }), [drawn, spin, zoom]);
+  const ink = useMemo(() => brainField({ m: DRAW_MAX, spin, zoom: GROWN_ZOOM, part: "ink" }), [spin]);
+  const blue = useMemo(() => brainField({ m: DRAW_MAX, spin, zoom: GROWN_ZOOM, part: "blue" }), [spin]);
   return (
     <div className="flex h-full flex-col gap-4 p-6 sm:p-8">
       <Legend color={ACCENT}>unlimited</Legend>
@@ -203,12 +197,12 @@ function UnlimitedSide({ on, reduced }: { on: boolean; reduced: boolean }) {
       <p className="max-w-xs text-[15px] leading-relaxed text-[#6b6a68] md:min-h-[3.3em]">no cap. your tools keep syncing and your brain keeps growing.</p>
       <div className="my-2 flex flex-col gap-3">
         <div className={ART}>
-          <div className="absolute inset-0"><Dither field={ink} frame={`${m}|${spin}|${zoom}`} cell={CELL} color={INK} /></div>
+          <div className="absolute inset-0"><Dither field={ink} frame={spin} cell={CELL} color={INK} /></div>
           <div className="absolute inset-0">
-            <Dither field={blue} frame={`${m}|${spin}|${zoom}`} cell={CELL} color={ACCENT} label="the same ten nodes, then new blue nodes past 100 memories" />
+            <Dither field={blue} frame={spin} cell={CELL} color={ACCENT} label="a grown brain: the same ten nodes with rings of blue ones past 100 memories" />
           </div>
         </div>
-        <p className={TAG}>{m > FREE ? <><span style={{ color: ACCENT }}>{fmt(m).split(",").map((d, i) => <span key={i}>{i > 0 && <span style={{ fontVariantNumeric: "proportional-nums" }}>,</span>}{d}</span>)}</span> and counting</> : `${fmt(m)} of 100`}</p>
+        <p className={TAG}>{<><span style={{ color: ACCENT }}>{fmt(m).split(",").map((d, i) => <span key={i}>{i > 0 && <span style={{ fontVariantNumeric: "proportional-nums" }}>,</span>}{d}</span>)}</span> and counting</>}</p>
       </div>
       <div className={`${CARD} mt-auto`}>
         billed monthly through stripe. cancel any time in settings: unlimited runs to the end of the month you paid for, then your brain stays free and all of it stays yours.
@@ -237,7 +231,7 @@ export default function Pricing() {
 
         <div ref={panelRef} className="mt-12 overflow-hidden rounded-[28px] border border-black/[0.08] bg-white md:mt-16" style={{ boxShadow: "0 1px 2px rgba(0,0,0,0.04), 0 24px 48px -24px rgba(0,0,0,0.12)" }}>
           <div className="grid md:grid-cols-2">
-            <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><FreeSide on={seen} live={seen && inView} reduced={reduced} /></div>
+            <div className="border-b border-black/[0.07] md:border-b-0 md:border-r"><FreeSide live={seen && inView} reduced={reduced} /></div>
             <UnlimitedSide on={seen && inView} reduced={reduced} />
           </div>
           {SHOW_REFER && (
