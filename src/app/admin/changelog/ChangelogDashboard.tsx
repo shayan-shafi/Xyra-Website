@@ -25,10 +25,12 @@ import {
   Textarea,
   TrendChart,
   count,
+  dayKey,
   doThis,
   fmtDayKey,
   fmtInt,
   fmtPct,
+  fmtTime,
   type Action,
   type Status,
   type TrendMarker,
@@ -46,9 +48,6 @@ import type { ChangelogData, Compare, PendingPhone } from "./data";
 // uses the danger button, since the reset throws the edits away.
 
 const DAY = 86_400_000;
-const TZ = "America/Chicago";
-const dayKey = (t: string | number) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
-const clock = (t: string) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
 const weekday = (d: string) =>
   new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
@@ -164,7 +163,7 @@ function ReleaseCard({ e }: { e: ShipEvent }) {
     <li className="rounded-[10px] border border-ui-line bg-ui-surface px-4 py-3 sm:px-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <KindBadge kind={e.kind} />
-        <span className="ui-num text-[12px] text-ui-muted">{clock(e.shipped_at)}</span>
+        <span className="ui-num text-[12px] text-ui-muted">{fmtTime(e.shipped_at)}</span>
         {e.sha && <code className="font-mono text-[12px] text-ui-muted">{e.sha.slice(0, 7)}</code>}
         {e.branch && <span className="max-w-[12rem] truncate text-[12px] text-ui-muted">{e.branch}</span>}
         {ref && <span className="max-w-[16rem] truncate text-[12px] text-ui-muted">{ref}</span>}
@@ -513,7 +512,7 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
             />
           </KpiRow>
         }
-        actions={actions.length > 0 ? <ActionList items={actions} /> : undefined}
+        actions={<ActionList items={actions} empty="Nothing needs you: phone build is current and activity held after releases" />}
       />
 
       <Stack>

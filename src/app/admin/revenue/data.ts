@@ -17,7 +17,6 @@ import { isStripeConfigured, stripeDashboardBase, stripeListAll } from "@/lib/st
 // MRR, so a plan or coupon change shows up as if it had always applied.
 
 const DAY = 86_400_000;
-const TZ = "America/Chicago";
 
 export const RANGES = [
   { key: "30", label: "30 days", days: 30 },
@@ -83,8 +82,8 @@ export type RevenueData = {
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
-const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
-export const dayKey = (ms: number) => dayFmt.format(new Date(ms)); // YYYY-MM-DD
+import { dayKey } from "../_ui/format"; // YYYY-MM-DD, Chicago
+export { dayKey };
 const sec = (v: unknown) => (typeof v === "number" ? v * 1000 : null);
 
 function monthlyFactor(interval: string | undefined, count: number | undefined): number {

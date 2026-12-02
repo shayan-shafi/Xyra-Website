@@ -3,6 +3,7 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
 import type { ShipEvent, ShipKind } from "@/lib/changelog";
 import { isTeamOrTest } from "@/lib/teamAccounts";
+import { dayKey } from "../_ui/format";
 
 // Data layer for the admin Changelog tab.
 //
@@ -18,11 +19,8 @@ import { isTeamOrTest } from "@/lib/teamAccounts";
 const DAY = 86_400_000;
 export const WINDOW_DAYS = 60;
 export const COMPARE_DAYS = 7;
-const TZ = "America/Chicago";
 
 
-const dayKey = (t: number | string) =>
-  new Date(t).toLocaleDateString("en-CA", { timeZone: TZ }); // YYYY-MM-DD
 
 export type DayPoint = { day: string; active: number; signups: number; messages: number };
 

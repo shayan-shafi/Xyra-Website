@@ -111,6 +111,22 @@ export function fmtDateTime(v: string | number | Date | null | undefined): strin
   return d.toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: TZ });
 }
 
+/** "3:14 PM" (Chicago) */
+export function fmtTime(v: string | number | Date | null | undefined): string {
+  if (v == null) return DASH;
+  const d = asDate(v);
+  if (Number.isNaN(d.getTime())) return DASH;
+  return d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
+}
+
+// en-CA formats as YYYY-MM-DD, which sorts as text = chronologically.
+const DAY_KEY = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** The Chicago calendar day an instant falls on, as a YYYY-MM-DD key (for bucketing by day). */
+export function dayKey(v: string | number | Date): string {
+  return DAY_KEY.format(asDate(v));
+}
+
 /** A YYYY-MM-DD key (already Chicago) → "Dec 2", no timezone shift. */
 export function fmtDayKey(key: string): string {
   const d = new Date(`${key.slice(0, 10)}T12:00:00Z`);

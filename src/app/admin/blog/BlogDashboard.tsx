@@ -542,7 +542,7 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
             />
           </KpiRow>
         }
-        actions={actions.length > 0 ? <ActionList items={actions} /> : undefined}
+        actions={<ActionList items={actions} empty="Nothing needs you: a recent post, no stale drafts" />}
       />
 
       <div className="flex flex-col gap-3">

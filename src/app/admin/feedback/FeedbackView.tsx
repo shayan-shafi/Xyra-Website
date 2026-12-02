@@ -239,7 +239,7 @@ export default function FeedbackView({ data, now }: { data: FeedbackData; now: n
             />
           </KpiRow>
         }
-        actions={actions.length > 0 ? <ActionList items={actions} /> : undefined}
+        actions={<ActionList items={actions} empty="Nothing needs you: no tester waiting, no old open bugs" />}
       />
 
       <Stack>
