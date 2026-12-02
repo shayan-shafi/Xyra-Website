@@ -1,6 +1,7 @@
 import { supabase } from "@/lib/supabase";
 import { NextResponse } from "next/server";
 import { isPhoneUserAgent } from "@/lib/handoff";
+import { inAppFromUserAgent } from "@/lib/classifySource";
 
 // Always return 204 on success/expected failure so sendBeacon doesn't retry
 // and the browser never sees a noisy response. Only real server errors return 5xx.
@@ -9,8 +10,10 @@ const ALLOWED_EVENTS = new Set([
   "pageview",
   "cta_click",
   "section_view",
-  "feature_card_click",
   "scroll_depth",
+  // engaged time + outbound links (src/lib/engagement.ts, 2026-12)
+  "page_engaged",
+  "outbound_click",
   "waitlist_view",
   "waitlist_email_submit",
   "waitlist_email_success",
@@ -50,7 +53,9 @@ const MAX_UTM = 128;
 const MAX_EVENT = 64;
 const MAX_METADATA_KEYS = 16;
 const MAX_METADATA_VALUE = 256;
-const MAX_BODY_BYTES = 4 * 1024;
+const MAX_BODY_BYTES = 16 * 1024; // a batch of up to MAX_BATCH small events
+const MAX_BATCH = 20;
+const MAX_ENGAGED_MS = 30 * 60 * 1000;
 
 function clipString(value: unknown, max: number): string | null {
   if (typeof value !== "string") return null;
@@ -80,6 +85,44 @@ function sanitizeMetadata(raw: unknown): Record<string, string | number | boolea
   return Object.keys(out).length > 0 ? out : null;
 }
 
+function toRow(item: unknown, device: string, inapp: string | null) {
+  if (!item || typeof item !== "object") return null;
+  const b = item as Record<string, unknown>;
+
+  const visitor_id = typeof b.visitor_id === "string" ? b.visitor_id : "";
+  const session_id = typeof b.session_id === "string" ? b.session_id : "";
+  const event_name = clipString(b.event_name, MAX_EVENT);
+
+  if (!UUID_RE.test(visitor_id) || !UUID_RE.test(session_id)) return null;
+  if (!event_name || !ALLOWED_EVENTS.has(event_name)) return null;
+
+  const metadata: Record<string, string | number | boolean | null> = {
+    ...(sanitizeMetadata(b.metadata) ?? {}),
+    // phone | desktop from the request's user agent (sendBeacon carries it), so
+    // the funnel can split the phone path from the laptop path (2026-11-15).
+    device,
+  };
+  if (inapp) metadata.inapp = inapp;
+  if (event_name === "page_engaged") {
+    const ms = typeof metadata.ms === "number" && Number.isFinite(metadata.ms) ? Math.round(metadata.ms) : -1;
+    if (ms <= 0 || ms > MAX_ENGAGED_MS) return null;
+    metadata.ms = ms;
+  }
+
+  return {
+    visitor_id,
+    session_id,
+    event_name,
+    path: clipString(b.path, MAX_PATH),
+    referrer: clipString(b.referrer, MAX_REFERRER),
+    utm_source: clipString(b.utm_source, MAX_UTM),
+    utm_medium: clipString(b.utm_medium, MAX_UTM),
+    utm_campaign: clipString(b.utm_campaign, MAX_UTM),
+    utm_content: clipString(b.utm_content, MAX_UTM),
+    metadata,
+  };
+}
+
 export async function POST(request: Request) {
   try {
     if (!supabase) {
@@ -103,41 +146,18 @@ export async function POST(request: Request) {
       return new NextResponse(null, { status: 204 });
     }
 
-    const b = body as Record<string, unknown>;
+    // One event, or { batch: [event, …] } from the engaged-time queue.
+    const raw = body as Record<string, unknown>;
+    const items = Array.isArray(raw.batch) ? (raw.batch as unknown[]).slice(0, MAX_BATCH) : [raw];
+    const ua = request.headers.get("user-agent");
+    const device = isPhoneUserAgent(ua) ? "phone" : "desktop";
+    // In-app browser (Instagram, TikTok, X…): the fallback source signal when
+    // those apps send no referrer. Only the app's name is kept, never the UA.
+    const inapp = inAppFromUserAgent(ua);
+    const rows = items.map((item) => toRow(item, device, inapp)).filter((r): r is NonNullable<typeof r> => r !== null);
+    if (rows.length === 0) return new NextResponse(null, { status: 204 });
 
-    const visitor_id = typeof b.visitor_id === "string" ? b.visitor_id : "";
-    const session_id = typeof b.session_id === "string" ? b.session_id : "";
-    const event_name = clipString(b.event_name, MAX_EVENT);
-
-    if (!UUID_RE.test(visitor_id)) {
-      return new NextResponse(null, { status: 204 });
-    }
-    if (!UUID_RE.test(session_id)) {
-      return new NextResponse(null, { status: 204 });
-    }
-    if (!event_name || !ALLOWED_EVENTS.has(event_name)) {
-      return new NextResponse(null, { status: 204 });
-    }
-
-    const row = {
-      visitor_id,
-      session_id,
-      event_name,
-      path: clipString(b.path, MAX_PATH),
-      referrer: clipString(b.referrer, MAX_REFERRER),
-      utm_source: clipString(b.utm_source, MAX_UTM),
-      utm_medium: clipString(b.utm_medium, MAX_UTM),
-      utm_campaign: clipString(b.utm_campaign, MAX_UTM),
-      utm_content: clipString(b.utm_content, MAX_UTM),
-      // phone | desktop from the request's user agent (sendBeacon carries it), so
-      // the funnel can split the phone path from the laptop path (2026-11-15).
-      metadata: {
-        ...(sanitizeMetadata(b.metadata) ?? {}),
-        device: isPhoneUserAgent(request.headers.get("user-agent")) ? "phone" : "desktop",
-      },
-    };
-
-    const { error } = await supabase.from("analytics_events").insert(row);
+    const { error } = await supabase.from("analytics_events").insert(rows);
 
     if (error) {
       // Log but don't surface to the client — keeps sendBeacon clean.

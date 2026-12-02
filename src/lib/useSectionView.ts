@@ -4,7 +4,9 @@ import { useEffect, useRef } from "react";
 import { trackOncePerSession } from "@/lib/analytics";
 
 // Fires `section_view` exactly once per session the first time the ref'd
-// element crosses 25% visibility. Returns a ref to attach to the section root.
+// element is really on screen: 25% of it visible, OR (for sections taller
+// than the viewport, which can never be 25% visible at once) it fills at
+// least half the viewport. Returns a ref to attach to the section root.
 export function useSectionView<T extends Element = HTMLElement>(sectionName: string) {
   const ref = useRef<T | null>(null);
 
@@ -17,7 +19,8 @@ export function useSectionView<T extends Element = HTMLElement>(sectionName: str
     const obs = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          if (entry.isIntersecting) {
+          const fillsViewport = entry.intersectionRect.height >= window.innerHeight * 0.5;
+          if (entry.isIntersecting && (entry.intersectionRatio >= 0.25 || fillsViewport)) {
             trackOncePerSession(`section:${sectionName}`, "section_view", {
               section_name: sectionName,
             });
@@ -26,7 +29,7 @@ export function useSectionView<T extends Element = HTMLElement>(sectionName: str
           }
         }
       },
-      { threshold: 0.25 },
+      { threshold: [0, 0.05, 0.1, 0.25, 0.5] },
     );
 
     obs.observe(el);
