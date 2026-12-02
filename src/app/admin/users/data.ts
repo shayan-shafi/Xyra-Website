@@ -1,9 +1,11 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { fetchAll } from "@/lib/fetchAll";
-import { isInternal } from "../retention/data";
+import { isTeamOrTest } from "../retention/accounts";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution } from "@/lib/classifySource";
+import { buildActivation, earliest, type Activation } from "./activation";
+import { fetchActivationView } from "./activationFetch";
 
 // Acquisition source, one model for every admin tab (src/lib/classifySource.ts):
 //   account made through xyra.dev → its first touch from signup_attribution
@@ -112,6 +114,8 @@ export type AlphaUser = {
   alphaInvitedAt: string | null;
   source: string | null;
   adminNotes: string | null;
+  /** First run, first action, first AI, came back: user_activation_v1 or derived from rows. Null for waitlist-only rows. */
+  act: Activation | null;
 };
 
 export type UsersData = {
@@ -126,6 +130,8 @@ export type UsersData = {
   };
   byStatus: Record<UserStatus, number>;
   overview: Overview;
+  /** user_activation_v1 was readable (tracking live). False = every activation field is derived from rows. */
+  activationLive: boolean;
   generatedAt: string;
 };
 
@@ -181,11 +187,9 @@ function planOf(status: string | null | undefined): Plan {
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-// Test sign-ups (QA runs, smoke tests, demo seeds) inflate every count. Same
-// "team" bucket as internal accounts; anything this misses goes in
-// RETENTION_INTERNAL_EMAILS.
-const TEST_EMAIL = /test|@example\.com$|@xyra\.dev$|@xyraapp\.test$|^shayan\+/i;
-const isTeamOrTest = (email: string) => isInternal(email) || TEST_EMAIL.test(email);
+// Test sign-ups (QA runs, smoke tests, demo seeds) inflate every count: they
+// share the team bucket (isTeamOrTest in ../retention/accounts.ts, the same
+// rule Retention uses); anything it misses goes in RETENTION_INTERNAL_EMAILS.
 
 const DAY = 86_400_000;
 
@@ -213,6 +217,8 @@ class Rollup {
     }
   }
 }
+
+const openClientPlatform = (c: string | null | undefined) => (c === "mobile" ? "phone" : c === "web" ? "web" : null);
 
 function maxIso(...vals: (string | null | undefined)[]): string | null {
   let best: string | null = null;
@@ -254,6 +260,10 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     pushRows,
     subRows,
     waitlistRows,
+    reminderRows,
+    triggerRows,
+    tokenCreatedRows,
+    activationView,
   ] = await Promise.all([
     // Alpha scale: one page of up to 1000 auth users.
     app.auth.admin
@@ -326,6 +336,14 @@ export async function fetchUsersData(): Promise<UsersData | null> {
             .range(from, to);
         }, "waitlist")
       : Promise.resolve([]),
+    // First-action fallbacks (until user_activation_v1 is live).
+    stamps("reminders"),
+    stamps("triggers"),
+    // When each outside AI was connected. Separate from the read above so a
+    // missing column can't take last_used_at down with it.
+    fetchAll<{ user_id: string; name: string | null; created_at: string | null }>((from, to) =>
+      app.from("agent_tokens").select("user_id, name, created_at").range(from, to), "agent_tokens/created"),
+    fetchActivationView(app),
   ]);
 
   const dash = new Rollup(cutoffTrend);
@@ -382,6 +400,41 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   }
 
   const meterByUser = new Map(meterRows.map((m) => [m.user_id, m]));
+
+  // Per-user timestamps for the activation record (activation.ts): every
+  // moment of activity, and the earliest of each kind of first action.
+  const toMs = (iso: string) => new Date(iso).getTime();
+  const group = (rows: { user_id: string; created_at: string }[]) => {
+    const m = new Map<string, number[]>();
+    for (const r of rows) {
+      const list = m.get(r.user_id);
+      if (list) list.push(toMs(r.created_at));
+      else m.set(r.user_id, [toMs(r.created_at)]);
+    }
+    return m;
+  };
+  const kept = <T extends { source: string | null }>(rows: T[]) => rows.filter((r) => !isBackgroundSource(r.source));
+  const tsDash = group(dashRows), tsItems = group(itemRows), tsChats = group(chatRows), tsDumps = group(dumpRows);
+  const tsFacts = group(kept(factRows)), tsNotes = group(kept(noteRows)), tsRem = group([...reminderRows, ...triggerRows]);
+  const tsOpens = group(openRows), tsAgent = group(agentEventRows);
+  const tsAgentRead = group(agentTokenRows.flatMap((t) => (t.last_used_at ? [{ user_id: t.user_id, created_at: t.last_used_at }] : [])));
+  const firstOpenClient = new Map<string, { at: number; client: string | null }>();
+  for (const r of openRows) {
+    const t = toMs(r.created_at);
+    const prev = firstOpenClient.get(r.user_id);
+    if (!prev || t < prev.at) firstOpenClient.set(r.user_id, { at: t, client: r.props?.client ?? null });
+  }
+  // Outside-AI connections: when the token was made; for users with no dated
+  // token, their first MCP write stands in for it.
+  const aiConnects = new Map<string, { name: string | null; at: number }[]>();
+  const addConnect = (u: string, name: string | null, at: number) => {
+    const l = aiConnects.get(u);
+    if (l) l.push({ name, at });
+    else aiConnects.set(u, [{ name, at }]);
+  };
+  for (const t of tokenCreatedRows) if (t.created_at) addConnect(t.user_id, t.name, toMs(t.created_at));
+  const datedTokenUsers = new Set(aiConnects.keys());
+  for (const r of agentEventRows) if (!datedTokenUsers.has(r.user_id)) addConnect(r.user_id, r.agent_name, toMs(r.created_at));
 
   const profileByAuth = new Map<string, { name: string | null; created_at: string | null }>();
   for (const p of profileRows) if (p.auth_id) profileByAuth.set(p.auth_id, { name: p.name, created_at: p.created_at });
@@ -484,6 +537,34 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       alphaInvitedAt: wl?.alpha_invited_at ?? null,
       source: accountSource(u.user_metadata, provider, wl),
       adminNotes: wl?.admin_notes ?? null,
+      act: buildActivation(
+        activationView?.get(id),
+        {
+          signupAt: u.created_at,
+          firsts: {
+            board: earliest(tsDash.get(id), tsItems.get(id)),
+            memory: earliest(tsFacts.get(id), tsDumps.get(id)),
+            note: earliest(tsNotes.get(id)),
+            chat: earliest(tsChats.get(id)),
+            reminder: earliest(tsRem.get(id)),
+            connect: earliest((aiConnects.get(id) ?? []).map((c) => c.at)),
+          },
+          activity: [
+            ...(tsDash.get(id) ?? []), ...(tsItems.get(id) ?? []), ...(tsChats.get(id) ?? []), ...(tsDumps.get(id) ?? []),
+            ...(tsFacts.get(id) ?? []), ...(tsNotes.get(id) ?? []), ...(tsRem.get(id) ?? []), ...(tsOpens.get(id) ?? []),
+            ...(tsAgent.get(id) ?? []), ...(tsAgentRead.get(id) ?? []),
+          ],
+          aiConnects: aiConnects.get(id),
+          boards: tsDash.get(id),
+          memories: tsFacts.get(id),
+          activated,
+          meta: u.user_metadata ?? null,
+          provider,
+          handoff: accountAttribution(u.user_metadata, provider).handoff,
+          platformHint: openClientPlatform(firstOpenClient.get(id)?.client),
+        },
+        now,
+      ),
     });
   }
 
@@ -535,6 +616,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       alphaInvitedAt: w.alpha_invited_at ?? null,
       source: waitlistSource(w) ?? "direct",
       adminNotes: w.admin_notes ?? null,
+      act: null,
     });
   }
 
@@ -620,6 +702,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     },
     byStatus,
     overview,
+    activationLive: activationView !== null,
     generatedAt: new Date(now).toISOString(),
   };
 }

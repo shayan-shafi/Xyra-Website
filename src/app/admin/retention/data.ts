@@ -1,30 +1,31 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
+import { buildActivation, earliest } from "../users/activation";
+import { fetchActivationView } from "../users/activationFetch";
+import { isTeamOrTest } from "./accounts";
 import type { RetentionData, RetentionUser } from "./metrics";
 
 // Data layer for the admin Retention tab.
 //
 // Reads the XYRA APP project (service role) and reduces every account to one
-// compact RetentionUser: when in their life they were active, and when they
-// first hit each value-ladder milestone. All aggregation happens client-side
-// in metrics.ts so filters re-cut every number.
+// compact RetentionUser: when in their life they were active, when they first
+// hit each value-ladder milestone, and their activation record (first run,
+// first action, first AI, came back) from user_activation_v1 or, until that
+// view ships, from row timestamps. Aggregation happens in metrics.ts (pure).
 //
-// "Activity" = a row the USER created: a dashboard, an item, a chat message, a
-// brain dump, a reminder. The app emits no app-open event, so a visit where the
-// user only reads is invisible here — retention is a floor, not a ceiling.
+// "Activity" is the Users tab's definition, so both tabs agree on "active":
+// a row the user created (board, item, chat message, brain dump, reminder,
+// memory or note; background connector syncs excluded), opening the app
+// (product_events app_opened, sent since 2026-10-27), or an outside AI using
+// the brain over MCP (agent_events writes, agent_tokens last read).
+
+// Kept for older imports (users/data.ts used to read it from here).
+export { isInternal } from "./accounts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const SESSION_GAP = 30 * 60_000; // 30 min of silence ends a session
 const NUDGE_REPLY_WINDOW = 3 * HOUR;
-
-// Team / test accounts are flagged (not dropped) so the dashboard can toggle
-// them. Extra addresses: RETENTION_INTERNAL_EMAILS="a@x.com,b@y.com".
-const INTERNAL_DOMAINS = ["xyraconsult.com"];
-const INTERNAL_EMAILS = new Set(
-  (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
-);
-export const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`));
 
 type Stamp = { user_id: string; created_at: string };
 
@@ -41,6 +42,7 @@ function byUser(rows: Stamp[]): Map<string, number[]> {
 }
 
 const uniqSorted = (vals: number[]) => Array.from(new Set(vals)).sort((a, b) => a - b);
+const isBackgroundSource = (src: string | null) => !!src && src.startsWith("connector");
 
 export async function fetchRetentionData(): Promise<RetentionData | null> {
   if (!supabaseAppAdmin) return null;
@@ -55,7 +57,7 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     }, `retention/${table}`);
 
   const listAuthUsers = async () => {
-    const all: { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown> }[] = [];
+    const all: { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> }[] = [];
     for (let page = 1; ; page++) {
       const { data, error } = await app.auth.admin.listUsers({ page, perPage: 1000 });
       if (error) {
@@ -68,29 +70,46 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     return all;
   };
 
-  const [authUsers, profileRows, dashRows, itemRows, chatRows, dumpRows, reminderRows, triggerRows, nudgeRows, factRows, summaryRows, pushRows] =
-    await Promise.all([
-      listAuthUsers(),
-      fetchAll<{ auth_id: string | null; name: string | null }>(
-        (from, to) => app.from("users").select("auth_id, name").range(from, to),
-        "retention/users",
-      ),
-      stamps("dashboards"),
-      stamps("dashboard_items"),
-      stamps("chat_messages", (q) => q.eq("role", "user").eq("synthetic", false)),
-      stamps("ingestion_events"),
-      stamps("reminders"),
-      stamps("triggers"),
-      // Xyra-initiated texts. quick-reply answers ride kind='proactive' for
-      // delivery but are replies, not nudges — same exclusion the initiative fn uses.
-      stamps("chat_messages", (q) => q.eq("role", "assistant").eq("kind", "proactive").not("client_id", "like", "qr-%")),
-      stamps("user_facts", (q) => q.eq("status", "active")),
-      fetchAll<{ user_id: string; message_count: number }>(
-        (from, to) => app.from("chat_summaries").select("user_id, message_count").range(from, to),
-        "retention/chat_summaries",
-      ),
-      fetchAll<{ user_id: string }>((from, to) => app.from("push_tokens").select("user_id").range(from, to), "retention/push_tokens"),
-    ]);
+  const [
+    authUsers, profileRows, dashRows, itemRows, chatRows, dumpRows, reminderRows, triggerRows, nudgeRows, factRows, summaryRows, pushRows,
+    openRows, agentEventRows, tokenRows, brainFactRows, noteRows, activationView,
+  ] = await Promise.all([
+    listAuthUsers(),
+    fetchAll<{ auth_id: string | null; name: string | null }>(
+      (from, to) => app.from("users").select("auth_id, name").range(from, to),
+      "retention/users",
+    ),
+    stamps("dashboards"),
+    stamps("dashboard_items"),
+    stamps("chat_messages", (q) => q.eq("role", "user").eq("synthetic", false)),
+    stamps("ingestion_events"),
+    stamps("reminders"),
+    stamps("triggers"),
+    // Xyra-initiated texts. quick-reply answers ride kind='proactive' for
+    // delivery but are replies, not nudges — same exclusion the initiative fn uses.
+    stamps("chat_messages", (q) => q.eq("role", "assistant").eq("kind", "proactive").not("client_id", "like", "qr-%")),
+    stamps("user_facts", (q) => q.eq("status", "active")),
+    fetchAll<{ user_id: string; message_count: number }>(
+      (from, to) => app.from("chat_summaries").select("user_id, message_count").range(from, to),
+      "retention/chat_summaries",
+    ),
+    fetchAll<{ user_id: string }>((from, to) => app.from("push_tokens").select("user_id").range(from, to), "retention/push_tokens"),
+    // Opening the web or phone app (at most one per device kind per 15 min).
+    fetchAll<Stamp & { props: { client?: string } | null }>((from, to) =>
+      app.from("product_events").select("user_id, created_at, props").eq("event_name", "app_opened")
+        .order("created_at", { ascending: true }).range(from, to), "retention/product_events"),
+    // Outside AIs over the brain MCP: every write, and each connection's last call.
+    fetchAll<Stamp & { agent_name: string | null }>((from, to) =>
+      app.from("agent_events").select("user_id, created_at, agent_name").order("created_at", { ascending: true }).range(from, to), "retention/agent_events"),
+    fetchAll<{ user_id: string; name: string | null; created_at: string | null; last_used_at: string | null }>((from, to) =>
+      app.from("agent_tokens").select("user_id, name, created_at, last_used_at").range(from, to), "retention/agent_tokens"),
+    // Memories and notes as the Users tab reads them (any status; connector syncs dropped below).
+    fetchAll<Stamp & { source: string | null }>((from, to) =>
+      app.from("user_facts").select("user_id, created_at, source").order("created_at", { ascending: true }).range(from, to), "retention/user_facts_all"),
+    fetchAll<Stamp & { source: string | null }>((from, to) =>
+      app.from("brain_notes").select("user_id, created_at, source").order("created_at", { ascending: true }).range(from, to), "retention/brain_notes"),
+    fetchActivationView(app),
+  ]);
 
   const dash = byUser(dashRows);
   const items = byUser(itemRows);
@@ -99,9 +118,28 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
   const reminders = byUser([...reminderRows, ...triggerRows]);
   const nudges = byUser(nudgeRows);
   const facts = byUser(factRows);
+  const opens = byUser(openRows);
+  const agentWrites = byUser(agentEventRows);
+  const agentReads = byUser(tokenRows.flatMap((t) => (t.last_used_at ? [{ user_id: t.user_id, created_at: t.last_used_at }] : [])));
+  const brainFacts = byUser(brainFactRows.filter((r) => !isBackgroundSource(r.source)));
+  const notes = byUser(noteRows.filter((r) => !isBackgroundSource(r.source)));
   const nameByAuth = new Map(profileRows.filter((p) => p.auth_id).map((p) => [p.auth_id!, p.name]));
   const memoryByUser = new Map(summaryRows.map((r) => [r.user_id, r.message_count]));
   const pushUsers = new Set(pushRows.map((r) => r.user_id));
+
+  const firstOpenClient = new Map<string, string | null>();
+  for (const r of openRows) if (!firstOpenClient.has(r.user_id)) firstOpenClient.set(r.user_id, r.props?.client ?? null); // ascending
+  const aiConnects = new Map<string, { name: string | null; at: number }[]>();
+  for (const t of tokenRows) {
+    if (!t.created_at) continue;
+    const l = aiConnects.get(t.user_id) ?? [];
+    l.push({ name: t.name, at: new Date(t.created_at).getTime() });
+    aiConnects.set(t.user_id, l);
+  }
+  for (const r of agentEventRows) {
+    if (aiConnects.has(r.user_id)) continue; // first write stands in only when no dated token
+    aiConnects.set(r.user_id, [{ name: r.agent_name, at: new Date(r.created_at).getTime() }]);
+  }
 
   const users: RetentionUser[] = [];
 
@@ -119,8 +157,15 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     const uRem = reminders.get(id) ?? [];
     const uNudges = nudges.get(id) ?? [];
     const uFacts = facts.get(id) ?? [];
+    const uBrain = brainFacts.get(id) ?? [];
+    const uNotes = notes.get(id) ?? [];
 
-    const activity = [...uDash, ...uItems, ...uChats, ...uDumps, ...uRem].sort((a, b) => a - b);
+    // Things the user made (sessions + milestones run on these, as before) …
+    const created = [...uDash, ...uItems, ...uChats, ...uDumps, ...uRem].sort((a, b) => a - b);
+    // … and everything that shows they were there (retention runs on this).
+    const activity = [
+      ...created, ...uBrain, ...uNotes, ...(opens.get(id) ?? []), ...(agentWrites.get(id) ?? []), ...(agentReads.get(id) ?? []),
+    ].sort((a, b) => a - b);
     const voice = [...uChats, ...uDumps].sort((a, b) => a - b); // things the user SAID to Xyra
 
     // Second session = first activity after a 30-min+ silence.
@@ -142,12 +187,14 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     }
 
     const at = (t: number | null | undefined) => (t == null ? null : hourOf(t));
+    const provider = (au.app_metadata?.provider as string | undefined) ?? null;
+    const client = firstOpenClient.get(id);
 
     users.push({
       id,
       email,
       name: nameByAuth.get(id) ?? (au.user_metadata?.name as string | undefined) ?? null,
-      internal: isInternal(email),
+      internal: isTeamOrTest(email),
       signedUpAt: au.created_at,
       ageHours: (now - t0) / HOUR,
       hours72: uniqSorted(activity.map(hourOf).filter((h) => h < 72)),
@@ -175,9 +222,33 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
       },
       factDays: uFacts.map((t) => Math.max(0, Math.floor((t - t0) / DAY))),
       pushEnabled: pushUsers.has(id),
+      act: buildActivation(
+        activationView?.get(id),
+        {
+          signupAt: au.created_at,
+          firsts: {
+            board: earliest(uDash, uItems),
+            memory: earliest(uBrain, uDumps),
+            note: earliest(uNotes),
+            chat: earliest(uChats),
+            reminder: earliest(uRem),
+            connect: earliest((aiConnects.get(id) ?? []).map((c) => c.at)),
+          },
+          activity,
+          aiConnects: aiConnects.get(id),
+          boards: uDash,
+          memories: uBrain,
+          // Same "activated" as the Users tab: put something in the brain, in the app or through an AI.
+          activated: uDash.length + uItems.length + uChats.length + uDumps.length + uBrain.length + uNotes.length + (agentWrites.get(id)?.length ?? 0) > 0,
+          meta: au.user_metadata ?? null,
+          provider,
+          platformHint: client === "mobile" ? "phone" : client === "web" ? "web" : null,
+        },
+        now,
+      ),
     });
   }
 
   users.sort((a, b) => b.signedUpAt.localeCompare(a.signedUpAt));
-  return { users, generatedAt: new Date(now).toISOString() };
+  return { users, activationLive: activationView !== null, generatedAt: new Date(now).toISOString() };
 }
