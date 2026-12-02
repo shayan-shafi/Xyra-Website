@@ -4,12 +4,13 @@ import LogoutButton from "./LogoutButton";
 // Branded admin header + section nav. Server-rendered, reused by
 // /admin/analytics, /admin/growth, and /admin/growth/email. The admin auth
 // cookie is path-scoped to /admin, so all three sit behind the same gate.
-type AdminSection = "analytics" | "funnel" | "growth" | "users" | "retention" | "revenue" | "email" | "feedback" | "blog" | "changelog";
+type AdminSection = "analytics" | "funnel" | "growth" | "referrals" | "users" | "retention" | "revenue" | "email" | "feedback" | "blog" | "changelog";
 
 const LINKS: { key: AdminSection; label: string; href: string }[] = [
   { key: "analytics", label: "Analytics", href: "/admin/analytics" },
   { key: "funnel", label: "Funnel", href: "/admin/funnel" },
   { key: "growth", label: "Growth", href: "/admin/growth" },
+  { key: "referrals", label: "Referrals", href: "/admin/referrals" },
   { key: "users", label: "Users", href: "/admin/users" },
   { key: "retention", label: "Retention", href: "/admin/retention" },
   { key: "revenue", label: "Revenue", href: "/admin/revenue" },

@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { normalizeSource } from "@/lib/analyticsSource";
 
 // Supabase/PostgREST caps every single response at the project's max-rows
@@ -85,7 +86,14 @@ export type ResolvedWindow = {
 };
 
 export type Summary = {
+  // Since 2026-11-30 a "signup" here is an ACCOUNT made on app.xyra.dev (the
+  // waitlist is gone): successfulSignups = accounts that came through a
+  // xyra.dev button, realSignups = every account, legacySignups = accounts
+  // with no xyra.dev tags (phone app, invite link, typed the address).
   uniqueVisitors: number;
+  ctaToAccountRate: number;
+  handoffEmails: number;
+  inviteAccounts: number;
   totalSessions: number;
   ctaClickers: number;
   waitlistViewers: number;
@@ -588,6 +596,60 @@ function referrerDomain(referrer: string | null): string | null {
 
 // ── Main fetch ───────────────────────────────────────────────────────────────
 
+// ── Accounts as signups ──────────────────────────────────────────────────────
+// The CTA on xyra.dev goes to app.xyra.dev/create-account?src=site_<button>
+// (+ the visit's utm tags; a phone visitor's "send it to my laptop" email link
+// adds h=<token>). The app keeps those on the account: user_metadata.signup_src
+// and .signup_attribution (since 2026-11-14). Accounts carry no site visitor id,
+// so each one is shaped like the old waitlist row: an account that came through
+// a xyra.dev button gets a synthetic "acct:" visitor id (= tracked, counted in
+// conversion), any other account gets null (= not from the site). Its utm tags
+// are the ones the visit had when the button was pressed. Team accounts are left out.
+const ACCOUNT_VISITOR = "acct:";
+const INTERNAL_DOMAINS = ["xyraconsult.com"];
+const INTERNAL_EMAILS = new Set(
+  (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
+);
+type AccountRow = WaitlistRow & { invite: boolean };
+
+async function accountRows(rangeStart: string | null, rangeEnd: string | null): Promise<AccountRow[]> {
+  const app = supabaseAppAdmin;
+  if (!app) return [];
+  const rows: AccountRow[] = [];
+  for (let page = 1; ; page++) {
+    const { data, error } = await app.auth.admin.listUsers({ page, perPage: 1000 });
+    if (error) {
+      console.error("admin/analytics/listUsers:", error.message);
+      break;
+    }
+    for (const u of data.users) {
+      const email = (u.email ?? "").toLowerCase();
+      if (INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`))) continue;
+      if ((rangeStart && u.created_at < rangeStart) || (rangeEnd && u.created_at >= rangeEnd)) continue;
+      const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
+      const attr = (meta.signup_attribution && typeof meta.signup_attribution === "object" ? meta.signup_attribution : {}) as Record<string, string | undefined>;
+      const src = String(attr.src ?? meta.signup_src ?? "");
+      const fromSite = src.startsWith("site_") || !!attr.utm_source || !!attr.h;
+      const invite = typeof meta.invite_code === "string" ? (meta.invite_code as string) : null;
+      rows.push({
+        visitor_id: fromSite ? `${ACCOUNT_VISITOR}${u.id}` : null,
+        first_utm_source: attr.utm_source ?? null,
+        first_utm_medium: attr.utm_medium ?? null,
+        first_utm_campaign: attr.utm_campaign ?? null,
+        first_utm_content: attr.utm_content ?? null,
+        first_referrer: null,
+        first_landing_page: src || null,
+        first_ref_code: invite,
+        survey_must_have: null,
+        created_at: u.created_at,
+        invite: !!invite,
+      });
+    }
+    if (data.users.length < 1000) break;
+  }
+  return rows.sort((a, b) => a.created_at.localeCompare(b.created_at));
+}
+
 export async function fetchDashboardData(window: ResolvedWindow): Promise<DashboardData | null> {
   if (!supabaseAdmin) return null;
 
@@ -613,21 +675,9 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     return q;
   }, "analytics_events");
 
-  // Waitlist is filtered to the window (inclusive start, exclusive end) in SQL.
-  // We keep imports + pre-tracking legacy rows in the result and split them in
-  // JS so we can show every count separately.
-  const waitlistPromise = fetchAllRows<WaitlistRow>((from, to) => {
-    let q = supabaseAdmin!
-      .from("waitlist")
-      .select("visitor_id,first_utm_source,first_utm_medium,first_utm_campaign,first_utm_content,first_referrer,first_landing_page,first_ref_code,survey_must_have,created_at")
-      .order("created_at", { ascending: true })
-      .range(from, to);
-    if (rangeStart) q = q.gte("created_at", rangeStart);
-    if (rangeEnd) q = q.lt("created_at", rangeEnd);
-    return q;
-  }, "waitlist");
-
-  const [events, waitlist] = await Promise.all([eventsPromise, waitlistPromise]);
+  // Signups = ACCOUNTS made on app.xyra.dev in the window (2026-11-30; this
+  // used to read the old waitlist table). See accountRows().
+  const [events, waitlist] = await Promise.all([eventsPromise, accountRows(rangeStart, rangeEnd)]);
 
   // Events that actually fall inside the selected window (inclusive start,
   // exclusive end). Used for everything EXCEPT source attribution, which needs
@@ -676,10 +726,16 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   const surveySkippers = sBy("waitlist_survey_skip");
   const conversionRate = pct(successfulSignups, uniqueVisitors);
   const surveyCompletionRate = pct(surveySubmitters, successfulSignups);
+  const ctaToAccountRate = pct(successfulSignups, ctaClickers);
+  const handoffEmails = vBy("handoff_success");
+  const inviteAccounts = realWaitlist.filter(w => w.invite).length;
 
   // ── Summary ──────────────────────────────────────────────────
   const summary: Summary = {
     uniqueVisitors,
+    ctaToAccountRate,
+    handoffEmails,
+    inviteAccounts,
     totalSessions,
     ctaClickers,
     waitlistViewers,
@@ -696,8 +752,10 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   };
 
   // ── Funnel (uses tracked signups) ─────────────────────────────
-  const funnelCounts = [uniqueVisitors, ctaClickers, waitlistViewers, emailSubmitters, successfulSignups, surveySubmitters];
-  const funnelLabels = ["Visitors", "CTA Clickers", "Waitlist Views", "Email Submits", "Signups (tracked)", "Survey Submits"];
+  // Visit → press a CTA → make an account through it. The phone path (email
+  // to self, open on the laptop) is broken out step by step on /admin/funnel.
+  const funnelCounts = [uniqueVisitors, ctaClickers, successfulSignups];
+  const funnelLabels = ["Visitors", "CTA Clickers", "Accounts (from xyra.dev)"];
   const funnel: FunnelStep[] = funnelCounts.map((count, i) => ({
     step: funnelLabels[i],
     count,
@@ -972,7 +1030,8 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   for (const w of trackedWaitlist) {
     if (!w.visitor_id) continue;
     const convEvent = successEventByVisitor[w.visitor_id] ?? submitEventByVisitor[w.visitor_id];
-    const isApprox = !convEvent;
+    // An account's tags were read when its button was pressed: exact, not a fallback.
+    const isApprox = !convEvent && !w.visitor_id.startsWith(ACCOUNT_VISITOR);
     const t: CampaignTouch = convEvent
       ? {
           utm_source: convEvent.utm_source,
@@ -1257,29 +1316,11 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   }
 
   if (ctaClickers >= 10) {
-    const waitlistViewRate = pct(waitlistViewers, ctaClickers);
-    if (waitlistViewRate < 50) {
-      insights.push({ type: "warning", message: `${waitlistViewRate}% of CTA clickers reach the waitlist. Visitors may be getting lost before the form.` });
-      actions.push({ tag: "Fix", message: "Check that the CTA button scrolls directly to the waitlist section." });
-    }
-  }
-
-  if (waitlistViewers >= 10) {
-    const emailSubmitRate = pct(emailSubmitters, waitlistViewers);
-    if (emailSubmitRate < 30) {
-      insights.push({ type: "warning", message: `Only ${emailSubmitRate}% of waitlist viewers submit their email — the form may have friction.` });
-      actions.push({ tag: "Fix", message: "Simplify the form or reduce required fields before email submission." });
-    } else if (emailSubmitRate > 60) {
-      insights.push({ type: "success", message: `Strong form conversion at ${emailSubmitRate}% — visitors who reach the form are highly motivated.` });
-    }
-  }
-
-  if (successfulSignups >= 10) {
-    if (survey.skipRate > 50) {
-      insights.push({ type: "warning", message: `${survey.skipRate}% of signups skip the survey. It may be too long or appear at the wrong moment.` });
-      actions.push({ tag: "Watch", message: "Consider reducing the survey to one question or showing it after a short delay." });
-    } else if (survey.completionRate > 70) {
-      insights.push({ type: "success", message: `${survey.completionRate}% survey completion — signups are highly engaged post-signup.` });
+    if (ctaToAccountRate < 30) {
+      insights.push({ type: "warning", message: `Only ${ctaToAccountRate}% of people who press a CTA make an account. They may be dropping on the create-account page or the phone email step.` });
+      actions.push({ tag: "Fix", message: "Open the Funnel tab to see which step after the button loses them (phone email vs laptop sign-up)." });
+    } else if (ctaToAccountRate > 60) {
+      insights.push({ type: "success", message: `${ctaToAccountRate}% of CTA pressers make an account. The step after the button is working.` });
     }
   }
 
@@ -1315,7 +1356,7 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   }
 
   if (uniqueVisitors >= 30 && conversionRate > 15) {
-    insights.push({ type: "success", message: `${conversionRate}% visitor-to-signup conversion is well above the typical waitlist page benchmark.` });
+    insights.push({ type: "success", message: `${conversionRate}% of visitors make an account. That is strong for a landing page.` });
     actions.push({ tag: "Promising", message: "Consider increasing traffic spend — conversion is strong enough to justify it." });
   }
 

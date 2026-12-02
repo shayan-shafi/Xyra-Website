@@ -163,7 +163,7 @@ function TrafficTable({ sources }: { sources: TrafficSource[] }) {
         <tr>
           <Th>Source</Th>
           <Th right>Visitors</Th>
-          <Th right>Signups</Th>
+          <Th right>Accounts</Th>
           <Th right>Conv.</Th>
         </tr>
       </thead>
@@ -291,7 +291,7 @@ function RefConvBadge({ row }: { row: ReferralRow }) {
     return (
       <span
         className="text-amber-600 font-medium"
-        title="Attributed signups exceed tracked visitors, or there were no tracked visitors at all — see helper text above."
+        title="Attributed accounts exceed tracked visitors, or there were no tracked visitors at all — see helper text above."
       >
         {row.conversionLabel}
       </span>
@@ -310,12 +310,12 @@ function ReferralTable({ rows }: { rows: ReferralRow[] }) {
             <Th>Ref Code</Th>
             <Th right>Visitors</Th>
             <Th right>Sessions</Th>
-            <Th right>Referral-attributed Signups</Th>
+            <Th right>Referral-attributed Accounts</Th>
             <Th right>Matched</Th>
             <Th>First Visit</Th>
             <Th>Last Visit</Th>
-            <Th>First Signup</Th>
-            <Th>Last Signup</Th>
+            <Th>First Account</Th>
+            <Th>Last Account</Th>
             <Th right>Conv.</Th>
           </tr>
         </thead>
@@ -352,7 +352,7 @@ function SourceTotalsTable({ rows }: { rows: MarketingSourceTotal[] }) {
             <Th>Source</Th>
             <Th right>Visitors</Th>
             <Th right>Sessions</Th>
-            <Th right>Signups</Th>
+            <Th right>Accounts</Th>
             <Th right>Conv.</Th>
           </tr>
         </thead>
@@ -394,7 +394,7 @@ function UnmatchedSignupsTable({ rows }: { rows: UnmatchedSignupRow[] }) {
   return (
     <div className="mt-4 bg-amber-50 border border-amber-100 rounded-lg p-4">
       <div className="text-xs font-semibold text-amber-700 uppercase tracking-wide mb-1">
-        Unmatched / Approximate Signups
+        Unmatched / Approximate Accounts
       </div>
       <p className="text-xs text-amber-700/80 mb-3 leading-snug">
         These {rows.reduce((s, r) => s + r.signups, 0)} signup(s) are already counted in the
@@ -411,7 +411,7 @@ function UnmatchedSignupsTable({ rows }: { rows: UnmatchedSignupRow[] }) {
               <Th>Medium</Th>
               <Th>Campaign</Th>
               <Th>Content</Th>
-              <Th right>Signups</Th>
+              <Th right>Accounts</Th>
             </tr>
           </thead>
           <tbody>
@@ -444,11 +444,11 @@ function MarketingDebugTable({ rows }: { rows: MarketingRowDebug[] }) {
             <Th>Content</Th>
             <Th>Ref Code</Th>
             <Th right>Visitors</Th>
-            <Th right>Signups</Th>
+            <Th right>Accounts</Th>
             <Th>First seen</Th>
             <Th>Last seen</Th>
-            <Th>First signup</Th>
-            <Th>Last signup</Th>
+            <Th>First account</Th>
+            <Th>Last account</Th>
             <Th>Raw utm_source</Th>
             <Th>Sample landing path</Th>
             <Th>Sample referrer</Th>
@@ -503,7 +503,7 @@ function MarketingTable({ rows }: { rows: MarketingRow[] }) {
             <Th>Ref Code</Th>
             <Th right>Visitors</Th>
             <Th right>Sessions</Th>
-            <Th right>Signups</Th>
+            <Th right>Accounts</Th>
             <Th right>Conv.</Th>
           </tr>
         </thead>
@@ -563,7 +563,7 @@ function CampaignTable({ rows }: { rows: CampaignRow[] }) {
             <Th>Referrer</Th>
             <Th right>Visitors</Th>
             <Th right>Sessions</Th>
-            <Th right>Signups</Th>
+            <Th right>Accounts</Th>
             <Th right>Conv.</Th>
           </tr>
         </thead>
@@ -622,8 +622,8 @@ function CampaignPerfTable({ rows }: { rows: CampaignPerfRow[] }) {
             <Th>Campaign</Th>
             <Th>Source</Th>
             <Th right>Visitors</Th>
-            <Th right>Signups</Th>
-            <Th right>% of signups</Th>
+            <Th right>Accounts</Th>
+            <Th right>% of accounts</Th>
             <Th right>Conv.</Th>
           </tr>
         </thead>
@@ -665,7 +665,7 @@ function ContentTable({ rows }: { rows: ContentRow[] }) {
             <Th>Source</Th>
             <Th>Campaign</Th>
             <Th right>Visitors</Th>
-            <Th right>Signups</Th>
+            <Th right>Accounts</Th>
             <Th right>Conv.</Th>
           </tr>
         </thead>
@@ -721,7 +721,7 @@ function CaveatsCard() {
     "“Direct / unknown” may include people who saw an Instagram ad and later typed the site in manually, tapped an untagged link-in-bio, or came from an in-person demo — it is not a clean channel.",
     "Source attribution now recognizes more referrers such as TikTok, Reddit, Google, Facebook, X/Twitter, and LinkedIn. Some traffic that previously appeared as Direct/Unknown may now appear under its actual source.",
     "Imported contacts (survey_import / notion_import) are excluded from conversion and source attribution, and shown only in the note above.",
-    "Conversion rates depend on available visitor/session data — a signup whose visit wasn’t tracked (ad blocker, private browsing) can’t be tied to a source.",
+    "Conversion rates depend on available visitor/session data — an account whose visit wasn’t tracked (ad blocker, private browsing) can’t be tied to a source.",
     "Each visitor’s source uses their true first-ever touch across all history, so it doesn’t change with the selected date range. Campaign/session rows below instead credit the link that actually converted.",
     "Custom ranges use America/Chicago dates with an inclusive start and exclusive end.",
   ];
@@ -799,12 +799,13 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
           <div className="flex items-start gap-3 bg-amber-50 border border-amber-200 rounded-xl px-4 py-3 mb-6 text-sm text-amber-800">
             <span className="shrink-0 mt-0.5">⚠</span>
             <p className="leading-snug">
-              Conversion rates only include visitors and signups tracked after analytics was
-              added{trackingDateLabel ? ` (${trackingDateLabel})` : ""}.{" "}
+              Accounts count toward conversion when they came through a xyra.dev button
+              {trackingDateLabel ? ` (and visits tracked since ${trackingDateLabel})` : ""}.{" "}
               {summary.legacySignups > 0 && (
                 <>
-                  <strong>{summary.legacySignups} older waitlist {summary.legacySignups === 1 ? "signup" : "signups"}</strong>{" "}
-                  {summary.legacySignups === 1 ? "is" : "are"} shown separately below and excluded from conversion rates.
+                  <strong>{summary.legacySignups} {summary.legacySignups === 1 ? "account" : "accounts"}</strong>{" "}
+                  in this range didn&apos;t (phone app, an invite link, or typed app.xyra.dev), so{" "}
+                  {summary.legacySignups === 1 ? "it isn't" : "they aren't"} in conversion rates. Buttons are tagged on accounts since Nov 14, 2026.
                 </>
               )}
             </p>
@@ -818,34 +819,38 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-3">
           <StatCard label="Visitors" value={summary.uniqueVisitors.toLocaleString()} sub="unique people" />
           <StatCard
-            label="Real signups"
-            value={summary.realSignups.toLocaleString()}
-            sub={summary.importSignups > 0 ? `imports excluded (+${summary.importSignups})` : "imports excluded"}
-          />
-          <StatCard
-            label="Tracked signups"
+            label="Accounts from xyra.dev"
             value={summary.successfulSignups.toLocaleString()}
-            sub={summary.legacySignups > 0 ? `+${summary.legacySignups} pre-tracking` : "used for conv. rates"}
+            sub="made through a site button"
           />
-          <StatCard label="Conversion" value={`${summary.conversionRate}%`} sub="tracked visitors→signup" />
-          <StatCard label="Survey rate" value={`${summary.surveyCompletionRate}%`} sub="tracked signups→survey" />
+          <StatCard label="Conversion" value={`${summary.conversionRate}%`} sub="visitors → account" />
+          <StatCard label="CTA → account" value={`${summary.ctaToAccountRate}%`} sub="pressed a button → made an account" />
+          <StatCard
+            label="All accounts"
+            value={summary.realSignups.toLocaleString()}
+            sub={summary.legacySignups > 0 ? `${summary.legacySignups} not from the site` : "team accounts left out"}
+          />
         </div>
 
         {/* Summary row 2: funnel counts */}
         <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3 mb-8">
-          <StatCard label="CTA clickers" value={summary.ctaClickers.toLocaleString()} />
-          <StatCard label="Waitlist views" value={summary.waitlistViewers.toLocaleString()} />
-          <StatCard label="Email submits" value={summary.emailSubmitters.toLocaleString()} />
-          <StatCard label="Survey submits" value={summary.surveySubmitters.toLocaleString()} />
-          <StatCard label="Survey skips" value={summary.surveySkippers.toLocaleString()} />
+          <StatCard label="CTA clickers" value={summary.ctaClickers.toLocaleString()} sub="unique people" />
+          <StatCard label="Phone → laptop emails" value={summary.handoffEmails.toLocaleString()} sub="sent it to themselves" />
+          <StatCard label="Invite-link accounts" value={summary.inviteAccounts.toLocaleString()} sub="see the Referrals tab" />
+          <StatCard label="Sessions" value={summary.totalSessions.toLocaleString()} />
+          <a href="/admin/funnel" className="bg-white rounded-2xl border border-gray-200 p-5 hover:border-gray-400 transition-colors">
+            <div className="font-[family-name:var(--font-jetbrains)] text-[10px] font-medium text-gray-400 uppercase tracking-[0.12em]">Full path</div>
+            <div className="mt-1 text-xl font-bold text-gray-900">Funnel tab →</div>
+            <div className="mt-0.5 text-xs text-gray-400">every step, phone and laptop</div>
+          </a>
         </div>
 
         {/* Signups over time */}
         <Card className="mb-6">
-          <H2>Real Signups Per Day</H2>
+          <H2>Accounts Per Day</H2>
           <p className="text-xs text-gray-400 mb-5 leading-snug">
-            Real signups per day (imports excluded), grouped by America/Chicago date, across the
-            selected range.
+            Every account made on app.xyra.dev per day (team accounts left out), grouped by
+            America/Chicago date, across the selected range.
           </p>
           <SignupsPerDayChart data={signupsOverTime} />
 
@@ -858,9 +863,9 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
         {/* Attribution charts */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
           <Card>
-            <H2>Signups by Source</H2>
+            <H2>Accounts by Source</H2>
             <p className="text-xs text-gray-400 mb-4 leading-snug">
-              Which source drove the most signups in this range. Colors are consistent across every
+              Which source drove the most accounts through xyra.dev in this range. Colors are consistent across every
               chart and table.
             </p>
             <SourceSignupsChart data={sourceChart} />
@@ -868,7 +873,7 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
           <Card>
             <H2>Conversion by Source</H2>
             <p className="text-xs text-gray-400 mb-4 leading-snug">
-              Signup rate per source (sources with at least 3 tracked visitors, to avoid
+              Account rate per source (sources with at least 3 tracked visitors, to avoid
               low-volume noise). Answers &quot;which source converts best&quot;.
             </p>
             <SourceConversionChart data={sourceChart} />
@@ -881,7 +886,7 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
             <H2>Campaign Performance</H2>
             <p className="text-xs text-gray-400 mb-4 leading-snug">
               By <span className="font-mono">utm_campaign</span> — rolled up across creatives.
-              Signups credited to the session that converted; imports excluded.
+              Accounts credited to the ad tags the visit had when the button was pressed.
             </p>
             <CampaignPerfTable rows={campaignPerformance} />
           </Card>
@@ -932,7 +937,7 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
             <H2>Traffic Sources</H2>
             <p className="text-xs text-gray-400 mb-3 leading-snug">
               Broad first-touch acquisition only — one row per visitor&apos;s true first-ever
-              channel. For which specific post, ad, or link drove signups, see Marketing
+              channel. For which specific post, ad, or link drove accounts, see Marketing
               Performance below.
             </p>
             <TrafficTable sources={trafficSources} />
@@ -955,44 +960,11 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
           </Card>
         </div>
 
-        {/* Feature Cards + Survey */}
+        {/* Feature Cards (the waitlist survey is gone with the waitlist) */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-6">
           <Card>
             <H2>Feature Card Engagement</H2>
             <CardBars rows={featureCards} />
-          </Card>
-          <Card>
-            <H2>Survey Completion</H2>
-            <div className="space-y-4">
-              <div className="grid grid-cols-3 gap-3 text-center">
-                <div className="bg-gray-50 rounded-lg p-3">
-                  <div className="text-2xl font-bold text-gray-900">{survey.signups}</div>
-                  <div className="text-xs text-gray-500 mt-0.5">Signups</div>
-                </div>
-                <div className="bg-green-50 rounded-lg p-3">
-                  <div className="text-2xl font-bold text-green-700">{survey.submits}</div>
-                  <div className="text-xs text-green-600 mt-0.5">Submitted</div>
-                </div>
-                <div className="bg-amber-50 rounded-lg p-3">
-                  <div className="text-2xl font-bold text-amber-700">{survey.skips}</div>
-                  <div className="text-xs text-amber-600 mt-0.5">Skipped</div>
-                </div>
-              </div>
-              <div>
-                <div className="flex justify-between text-sm mb-1.5">
-                  <span className="text-gray-600">Completion</span>
-                  <span className="font-semibold text-gray-900">{survey.completionRate}%</span>
-                </div>
-                <Bar pct={survey.completionRate} color="bg-green-500" />
-              </div>
-              <div>
-                <div className="flex justify-between text-sm mb-1.5">
-                  <span className="text-gray-600">Skip rate</span>
-                  <span className="font-semibold text-gray-900">{survey.skipRate}%</span>
-                </div>
-                <Bar pct={survey.skipRate} color="bg-amber-400" />
-              </div>
-            </div>
           </Card>
         </div>
 
@@ -1011,7 +983,7 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
               this table as a leaderboard of record.
             </p>
             <p className="text-xs text-gray-400 mb-3 leading-snug">
-              If a signup is attributed to a ref code but the matching visit/session is missing,
+              If an account is attributed to a ref code but the matching visit/session is missing,
               conversion may be approximate or unavailable.
             </p>
             <ReferralTable rows={referrals} />
@@ -1025,7 +997,7 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
             Session/campaign-level attribution — the same visitor can appear under multiple rows
             or sources if they arrived through more than one link or session in this window, so
             totals here won&apos;t always match Traffic Sources above (which counts each visitor
-            once, under their true first-ever channel, across all history). Signups are credited
+            once, under their true first-ever channel, across all history). Accounts are credited
             to the link/session that actually converted, not the visitor&apos;s original
             first-touch.
           </p>
@@ -1036,7 +1008,7 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
           <SourceTotalsTable rows={marketingSourceTotals} />
           <p className="text-xs text-gray-400 mt-2 mb-2 leading-snug italic">
             &quot;Direct / unknown&quot; is a fallback bucket, not a clean digital channel — it can
-            include offline founder-driven signups (in-person demos, presentations, texted links),
+            include offline founder-driven accounts (in-person demos, presentations, texted links),
             untagged shared links, or visitors who typed the URL directly. Don&apos;t read it as a
             single attributable source.
           </p>
@@ -1047,7 +1019,7 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
           <p className="text-xs text-gray-400 mb-2 leading-snug">
             One row per marketing identity (source + medium + campaign + content + ref code),
             grouped by source above. A <span className="text-amber-500">*</span> means some
-            signups in that row had no matching conversion event and fell back to first-touch
+            accounts in that row had no matching conversion event and fell back to first-touch
             instead.
           </p>
           <p className="text-xs text-gray-400 mb-2 leading-snug italic">
@@ -1075,7 +1047,7 @@ function Dashboard({ data, window }: { data: DashboardData; window: ResolvedWind
           </summary>
           <p className="text-xs text-gray-400 mb-4 leading-snug">
             Trace a confusing row above back to its raw origin: when this exact source/medium/
-            campaign/content combination was first and last seen, when signups attributed to it
+            campaign/content combination was first and last seen, when accounts attributed to it
             happened, which raw <span className="font-mono">utm_source</span> values normalized
             into it (e.g. both &quot;ig&quot; and &quot;instagram&quot;), and a sample landing
             path/referrer. Internal/admin-only — not for sharing externally.

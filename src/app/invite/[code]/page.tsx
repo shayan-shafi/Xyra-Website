@@ -1,4 +1,7 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { isPhoneUserAgent } from "@/lib/handoff";
+import InviteCta from "./InviteCta";
 import { APP_ORIGIN, cleanInviteCode, lookupInvite, type InviteInfo } from "@/lib/appInvite";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 
@@ -8,35 +11,52 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 // shared trial code (trial_codes). Join on the web with the code carried along.
 // A friend's code = 150 free memories instead of 100 (2026-11-25, the app's
 // redeem_invite); a trial code still waits in the upgrade card as free days.
-// Personal codes are good for 10.
+// Personal codes are good for 10. An org's promo code (AGENTICUIUC,
+// ACMSIGCHI, ...) reads the same way with the org's name: +bonus memories,
+// redeemed by the same redeem_invite at sign-up (2026-11-30).
 
 export const dynamic = "force-dynamic";
 
-export const metadata: Metadata = {
-  title: "you're invited to xyra",
-  description: "a friend invited you to xyra. your free brain holds 150 memories instead of 100.",
-  robots: { index: false, follow: false },
-  openGraph: {
-    title: "you're invited to xyra",
-    description: "a friend invited you to xyra. your free brain holds 150 memories instead of 100.",
-    type: "website",
-  },
-};
+// A club's link (2026-11-30) previews as a welcome to its members, in Discord
+// or iMessage; every other link keeps the friend's-invite preview. A partner's
+// code (QUWA, handed out at QUWA Labs' table, 2026-12-02) thanks the partner.
+export async function generateMetadata({ params }: { params: { code: string } }): Promise<Metadata> {
+  const code = cleanInviteCode(params.code);
+  const info = code ? await lookupInvite(code) : null;
+  const club = info?.club ? info : null;
+  const partner = info?.sponsor ? info : null;
+  const title = partner ? `${100 + (partner.bonus ?? 50)} free memories on xyra, thanks to ${partner.firstName}` : club ? `welcome to xyra, ${club.firstName}` : "you're invited to xyra";
+  const description = partner
+    ? `your free brain holds ${100 + (partner.bonus ?? 50)} memories instead of 100. no card.`
+    : club
+    ? `${club.firstName} members get ${100 + (club.bonus ?? 50)} free memories instead of 100.`
+    : "a friend invited you to xyra. your free brain holds 150 memories instead of 100.";
+  return { title, description, robots: { index: false, follow: false }, openGraph: { title, description, type: "website" } };
+}
 
 const serif = "font-[family-name:var(--font-playfair)]";
 const body = "font-[family-name:var(--font-eb-garamond)]";
 const mono = "font-[family-name:var(--font-jetbrains)]";
 
-export default async function InvitePage({ params }: { params: { code: string } }) {
+export default async function InvitePage({ params, searchParams }: { params: { code: string }; searchParams: { s?: string } }) {
   const code = cleanInviteCode(params.code);
   const personal: InviteInfo | null = code ? await lookupInvite(code) : null;
   const info: InviteInfo | null = personal ?? (code ? await trialCode(code) : null);
   const who = info?.firstName || "a friend";
+  const named = info?.org ? who : cap(who);
+  const bonus = personal?.bonus ?? 50;
   const days = info?.days ?? 7;
-  const freeLine = personal
-    ? "Your free brain holds 150 memories instead of 100. No card."
+  const freeLine = personal?.sponsor
+    ? `${who} partners with xyra, so your free brain starts at ${100 + bonus} memories instead of 100. No card.`
+    : personal?.club
+    ? `As a member of ${who}, your free brain holds ${100 + bonus} memories instead of 100. No card.`
+    : personal
+    ? `Your free brain holds ${100 + bonus} memories instead of 100. No card.`
     : days === 7 ? "Free up to 100 memories, plus a week of unlimited on us. No card." : `Free up to 100 memories, plus ${days} days of unlimited on us. No card.`;
   const startHref = `${APP_ORIGIN}/create-account`;
+  // ?s=qr = scanned from a printed flyer (the QUWA Labs one, 2026-12-02); counted apart from typed or shared links.
+  const qr = searchParams?.s === "qr";
+  const phoneUa = isPhoneUserAgent(headers().get("user-agent"));
 
   return (
     <div className="min-h-screen bg-white flex flex-col items-center justify-center px-6">
@@ -60,7 +80,7 @@ export default async function InvitePage({ params }: { params: { code: string } 
         ) : !info.open ? (
           <>
             <h1 className={`${serif} text-3xl sm:text-4xl font-medium text-black tracking-tight`}>
-              {who === "a friend" ? "This invite" : `${cap(who)}’s invites`} {who === "a friend" ? "is" : "are"} all used up.
+              {who === "a friend" || info.org ? "This invite" : `${named}’s invites`} {who === "a friend" || info.org ? "is" : "are"} all used up.
             </h1>
             <p className={`${body} text-lg text-black/50 mt-4 leading-relaxed`}>
               You can still start your brain.
@@ -72,27 +92,34 @@ export default async function InvitePage({ params }: { params: { code: string } 
         ) : (
           <>
             <h1 className={`${serif} text-3xl sm:text-4xl font-medium text-black tracking-tight`}>
-              {who === "a friend" ? "You're invited" : `${cap(who)} invited you`}
-              <br />
-              <span className="italic">to xyra.</span>
+              {info.sponsor ? (
+                <>{100 + bonus} free memories,<br /><span className="italic">thanks to {who}.</span></>
+              ) : info.club ? (
+                <>Welcome to xyra,<br /><span className="italic">{who}.</span></>
+              ) : (
+                <>{who === "a friend" ? "You're invited" : `${named} invited you`}<br /><span className="italic">to xyra.</span></>
+              )}
             </h1>
             <p className={`${body} text-lg text-black/50 mt-4 leading-relaxed`}>
-              {freeLine} Start now.
+              {freeLine}{info.club || info.sponsor ? "" : " Start now."}
             </p>
             <div className={`mt-10 inline-block border border-black/15 px-6 py-3 ${mono} text-lg tracking-[0.3em] text-black`}>
               {code}
             </div>
-            <div>
-              <a
-                href={`${APP_ORIGIN}/create-account?invite=${encodeURIComponent(code)}`}
-                className={`inline-block mt-8 w-full px-7 py-4 bg-black text-white ${mono} text-sm tracking-widest uppercase hover:bg-black/85 transition-all duration-300`}
-              >
-                Accept invite
-              </a>
-            </div>
+            <InviteCta
+              code={code}
+              href={`${APP_ORIGIN}/create-account?invite=${encodeURIComponent(code)}&src=${qr ? "site_invite_qr" : "site_invite"}`}
+              label={info.club || info.sponsor ? "Join xyra" : "Accept invite"}
+              qr={qr}
+              // Phones get the email-me-the-link form on org codes (clubs, partners like QUWA Labs);
+              // a friend's invite keeps its one button.
+              phoneAtFirst={info.org ? phoneUa : false}
+              phoneForm={!!info.org}
+              cap={100 + bonus}
+            />
             <p className={`${body} text-sm text-black/40 mt-6 leading-relaxed`}>
               {personal
-                ? "Your 50 extra memories are added when you make your account."
+                ? `Your ${bonus} extra memories are added when you make your account.${info.org ? ` Already on xyra? Type ${code} under “have a code?” in the upgrade card.` : ""}`
                 : <>Your code waits in the upgrade card, so your week of unlimited starts when you want it. If it isn&apos;t there, type {code} under &ldquo;have a code?&rdquo;.</>}
             </p>
           </>

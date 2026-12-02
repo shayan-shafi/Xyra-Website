@@ -33,7 +33,7 @@ export default async function HandoffLink({
 
   const { data } = await supabaseAdmin
     .from("handoff_requests")
-    .select("id, token, visitor_id, first_utm_source, first_utm_medium, first_utm_campaign, first_utm_content, opened_at, laptop_opened_at, claimed_at")
+    .select("id, token, visitor_id, first_utm_source, first_utm_medium, first_utm_campaign, first_utm_content, opened_at, laptop_opened_at, claimed_at, invite_code")
     .eq("token", token)
     .maybeSingle();
   const row = data as (HandoffRow & { id: number }) | null;
@@ -59,7 +59,7 @@ export default async function HandoffLink({
       utm_medium: row.first_utm_medium,
       utm_campaign: row.first_utm_campaign,
       utm_content: row.first_utm_content,
-      metadata: { device: phone ? "phone" : "laptop", email: n ? Number(n) : null, claimed: !!row.claimed_at },
+      metadata: { device: phone ? "phone" : "laptop", email: n ? Number(n) : null, claimed: !!row.claimed_at, code: row.invite_code ?? null },
     });
   }
 
