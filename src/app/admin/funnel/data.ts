@@ -2,6 +2,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
 import type { ResolvedWindow } from "../analytics/data";
+import { normalizeSource } from "@/lib/analyticsSource";
+import { accountAttribution, type AccountAttribution } from "@/lib/classifySource";
 
 // Data layer for /admin/funnel (Brain/01-xyra/funnel-optimization-plan.md, stage 2).
 //
@@ -26,13 +28,16 @@ const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTERNAL_DOM
 const NOT_AN_AI = new Set(["iphone widget"]);
 
 export type Path = "phone" | "laptop" | "unknown";
-export type Source = "handoff" | "site" | "invite" | "direct";
+// How the account was made. "unknown" = not through xyra.dev at all (phone
+// app, typed app.xyra.dev): the same bucket Analytics calls "unknown", never
+// "direct" (which in both tabs means a site visit with no source signal).
+export type Source = "handoff" | "site" | "invite" | "unknown";
 
 /** One funnel row. `ofFirst` rows sit beside the path (shown as a share of the first step, not of the row above). */
 export type Step = { label: string; n: number; note?: string; ofFirst?: boolean };
 
 export type CreativeRow = {
-  key: string; // utm_content, or "(no ad tags)"
+  key: string; // utm_content, or "(no ad tags) · <source>" (same key for visitors, emails and accounts)
   source: string | null;
   campaign: string | null;
   visitors: number;
@@ -66,6 +71,8 @@ export type FunnelData = {
   app: Step[];
   totals: { accounts: number; activated: number; paying: number };
   bySource: Record<Source, number>;
+  // "unknown" accounts by what the app stored (phone app, web sign-in…).
+  unknownBreakdown: { reason: string; count: number }[];
   unattributed: { siteAccounts: number; withoutAdTags: number };
   creatives: CreativeRow[];
   recent: RecentAccount[];
@@ -83,6 +90,8 @@ type EventRow = {
 };
 
 type HandoffRow = {
+  visitor_id: string | null;
+  first_referrer: string | null;
   created_at: string;
   opened_at: string | null;
   laptop_opened_at: string | null;
@@ -92,7 +101,7 @@ type HandoffRow = {
   first_utm_content: string | null;
 };
 
-type AuthUser = { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown> };
+type AuthUser = { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> };
 type Attribution = { src?: string; h?: string; utm_source?: string; utm_campaign?: string; utm_content?: string };
 
 const inWindow = (iso: string, w: ResolvedWindow) =>
@@ -100,15 +109,19 @@ const inWindow = (iso: string, w: ResolvedWindow) =>
 
 const NO_TAGS = "(no ad tags)";
 
-// An untagged visit still says where it came from: X's link wrapper, another site, or nothing.
-function untaggedKey(referrer: string | null): string {
-  if (!referrer) return `${NO_TAGS} · direct`;
-  let host = "";
-  try { host = new URL(referrer).hostname.replace(/^www\./, ""); } catch { return `${NO_TAGS} · direct`; }
-  if (!host || host.endsWith("xyra.dev") || host === "localhost") return `${NO_TAGS} · direct`;
-  // X's in-app browser often sends no referrer at all, so some "direct" is X too.
-  if (host === "com.twitter.android" || host === "t.co" || host === "x.com" || host === "twitter.com" || host.endsWith(".x.com") || host.endsWith(".twitter.com")) return `${NO_TAGS} · X`;
-  return `${NO_TAGS} · ${host}`;
+// An untagged visit still says where it came from: the shared source model
+// (src/lib/classifySource.ts: search engine, AI, social app, referral host,
+// in-app browser…), so the key is "(no ad tags) · search · google" etc.
+// Visitors, emails and accounts without a utm_content all use this same key.
+function untaggedKey(source: string): string {
+  return `${NO_TAGS} · ${source}`;
+}
+
+function eventSource(e: EventRow): string {
+  return normalizeSource(e.utm_source, e.referrer, {
+    clickIds: typeof e.metadata?.clid === "string" ? e.metadata.clid : null,
+    inApp: typeof e.metadata?.inapp === "string" ? e.metadata.inapp : null,
+  });
 }
 
 function siteEvents(w: ResolvedWindow) {
@@ -129,7 +142,7 @@ function handoffRows(w: ResolvedWindow) {
   return fetchAll<HandoffRow>((from, to) => {
     let q = db
       .from("handoff_requests")
-      .select("created_at, opened_at, laptop_opened_at, claimed_at, first_utm_source, first_utm_campaign, first_utm_content");
+      .select("visitor_id, first_referrer, created_at, opened_at, laptop_opened_at, claimed_at, first_utm_source, first_utm_campaign, first_utm_content");
     if (w.startIso) q = q.gte("created_at", w.startIso);
     if (w.endIso) q = q.lt("created_at", w.endIso);
     return q.order("id", { ascending: true }).range(from, to);
@@ -161,13 +174,15 @@ const firstBy = <T extends { user_id: string; created_at: string }>(rows: T[], k
   return m;
 };
 
-function sourceOf(meta: Record<string, unknown>): { source: Source; attr: Attribution } {
+function sourceOf(u: AuthUser): { source: Source; attr: Attribution; a: AccountAttribution } {
+  const meta = u.user_metadata ?? {};
+  const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
+  const a = accountAttribution(meta, provider);
   const attr = (meta.signup_attribution && typeof meta.signup_attribution === "object" ? meta.signup_attribution : {}) as Attribution;
-  const src = String(meta.signup_src ?? attr.src ?? "");
-  if (attr.h) return { source: "handoff", attr };
-  if (src.startsWith("site_") || attr.utm_source) return { source: "site", attr };
-  if (meta.invite_code) return { source: "invite", attr };
-  return { source: "direct", attr };
+  if (a.handoff) return { source: "handoff", attr, a };
+  if (a.fromSite) return { source: "site", attr, a };
+  if (meta.invite_code) return { source: "invite", attr, a };
+  return { source: "unknown", attr, a };
 }
 
 export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolean): Promise<FunnelData | null> {
@@ -196,7 +211,7 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
     if (e.utm_content && !visitorCreative.has(e.visitor_id)) {
       visitorCreative.set(e.visitor_id, { content: e.utm_content, source: e.utm_source, campaign: e.utm_campaign });
     }
-    if (!visitorUntagged.has(e.visitor_id)) visitorUntagged.set(e.visitor_id, untaggedKey(e.referrer));
+    if (!visitorUntagged.has(e.visitor_id)) visitorUntagged.set(e.visitor_id, eventSource(e));
     if (e.event_name === "pageview") pageviewVisitors.add(e.visitor_id);
     else if (e.event_name === "cta_click") {
       const dest = e.metadata?.destination;
@@ -217,7 +232,7 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
 
   // ── app ────────────────────────────────────────────────────────────────
   const appConnected = !!supabaseAppAdmin;
-  let accounts: (AuthUser & { source: Source; attr: Attribution; internal: boolean })[] = [];
+  let accounts: (AuthUser & { source: Source; attr: Attribution; a: AccountAttribution; internal: boolean })[] = [];
   let tokenAt = new Map<string, string>();
   let integrationAt = new Map<string, string>();
   const eventAt: Record<string, Map<string, string>> = {};
@@ -254,7 +269,7 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
       .filter((u) => inWindow(u.created_at, w))
       .map((u) => {
         const email = (u.email ?? "").toLowerCase();
-        return { ...u, ...sourceOf(u.user_metadata ?? {}), internal: isInternal(email) };
+        return { ...u, ...sourceOf(u), internal: isInternal(email) };
       })
       .filter((u) => includeInternal || !u.internal)
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -300,8 +315,18 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
   const activated = count((r) => r.ai);
   const paying = count((r) => r.paid);
 
-  const bySource: Record<Source, number> = { handoff: 0, site: 0, invite: 0, direct: 0 };
-  for (const u of accounts) bySource[u.source]++;
+  const bySource: Record<Source, number> = { handoff: 0, site: 0, invite: 0, unknown: 0 };
+  const unknownByReason: Record<string, number> = {};
+  for (const u of accounts) {
+    bySource[u.source]++;
+    if (u.source === "unknown") {
+      const r = u.a.unknownReason ?? "no attribution";
+      unknownByReason[r] = (unknownByReason[r] ?? 0) + 1;
+    }
+  }
+  const unknownBreakdown = Object.entries(unknownByReason)
+    .map(([reason, count]) => ({ reason, count }))
+    .sort((x, y) => y.count - x.count);
 
   const siteAccounts = accounts.filter((u) => u.source === "site" || u.source === "handoff");
   const unattributed = { siteAccounts: siteAccounts.length, withoutAdTags: siteAccounts.filter((u) => !u.attr.utm_source).length };
@@ -339,15 +364,38 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
   };
   const rowFor = (v: string) => {
     const c = visitorCreative.get(v);
-    return c ? row(c.content, c.source, c.campaign) : row(visitorUntagged.get(v) ?? `${NO_TAGS} · direct`);
+    if (c) return row(c.content, c.source, c.campaign);
+    const src = visitorUntagged.get(v) ?? "direct";
+    return row(untaggedKey(src), src);
+  };
+  // Emails and accounts: their own utm_content if they have one; else the row
+  // their visitor is counted under (exact, via the visitor id); else the
+  // untagged key of their own first-touch source. Never a bare "(no ad tags)".
+  const rowForTagged = (
+    content: string | null | undefined,
+    source: string | null | undefined,
+    campaign: string | null | undefined,
+    visitorId: string | null,
+    fallbackSource: () => string,
+  ) => {
+    if ((content ?? "").replace(/\s+/g, "")) return row(content, source, campaign);
+    if (visitorId && (visitorCreative.has(visitorId) || visitorUntagged.has(visitorId))) return rowFor(visitorId);
+    const src = fallbackSource();
+    return row(untaggedKey(src), src, campaign);
   };
   pageviewVisitors.forEach((v) => { rowFor(v).visitors++; });
   // The X landing (/x) has its email form inline, with no start button before it,
   // so anyone who sent an email counts as having pressed start.
   new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped), ...Array.from(emailSent)]).forEach((v) => { rowFor(v).ctaClicks++; });
-  for (const h of handoffs) row(h.first_utm_content, h.first_utm_source, h.first_utm_campaign).emails++;
+  for (const h of handoffs) {
+    rowForTagged(h.first_utm_content, h.first_utm_source, h.first_utm_campaign, h.visitor_id, () =>
+      normalizeSource(h.first_utm_source, h.first_referrer),
+    ).emails++;
+  }
   for (const u of siteAccounts) {
-    const r = row(u.attr.utm_content, u.attr.utm_source, u.attr.utm_campaign);
+    const r = rowForTagged(u.attr.utm_content, u.attr.utm_source, u.attr.utm_campaign, u.a.visitorId, () =>
+      normalizeSource(u.a.first.utm_source, u.a.first.ref, { utmMedium: u.a.first.utm_medium }),
+    );
     const reached = reachedOf(u);
     r.accounts++;
     if (reached.ai) r.activated++;
@@ -374,6 +422,7 @@ export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolea
     app,
     totals: { accounts: accounts.length, activated, paying },
     bySource,
+    unknownBreakdown,
     unattributed,
     creatives,
     recent,
