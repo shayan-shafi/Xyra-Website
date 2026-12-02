@@ -59,7 +59,7 @@ const TOOL_ICONS: Record<string, string> = {
   canvas: "/assets/connectors/canvas.png",
 };
 
-const still = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+export const still = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Counts 1..n through the given moments (ms after mount); everything at once when motion is reduced. */
 function useBeats(times: number[]): number {
@@ -275,7 +275,7 @@ const READ = [
 ] as const;
 const STACK = 8;
 const PICK = 3; // the shelf the ai opens
-const ACCENT = "#2b4cf0";
+export const ACCENT = "#2b4cf0";
 const CELL = 2;
 
 /** The stack's measurements in cells, shared by the drawing and the hover. */
@@ -318,7 +318,7 @@ const sheetField = (o: { n: number; offs?: number[]; only?: number; lift?: numbe
   };
 
 /** Milliseconds since `on`, ticking until `end`; jumps to `end` when motion is reduced. */
-function useClock(on: boolean, end: number): number {
+export function useClock(on: boolean, end: number): number {
   const [t, setT] = useState(0);
   useEffect(() => {
     if (!on) return;
@@ -337,7 +337,7 @@ function useClock(on: boolean, end: number): number {
 }
 
 /** 0 → 1 between two moments on a clock, eased out. */
-const seg = (t: number, from: number, to: number) => {
+export const seg = (t: number, from: number, to: number) => {
   const k = Math.min(1, Math.max(0, (t - from) / (to - from)));
   return 1 - Math.pow(1 - k, 3);
 };
@@ -388,7 +388,7 @@ function useRiffle(count: number) {
   return { offs, bind: { onPointerMove, onPointerLeave } };
 }
 
-function Big({ n, unit, small }: { n: string | number; unit: string; small?: boolean }) {
+export function Big({ n, unit, small }: { n: string | number; unit: string; small?: boolean }) {
   // tabular digits keep a ticking count from jittering; commas and the decimal point stay proportional
   const parts = String(n).split(/([,.])/);
   return (
@@ -405,7 +405,7 @@ function Big({ n, unit, small }: { n: string | number; unit: string; small?: boo
   );
 }
 
-function Legend({ color, live, children }: { color?: string; live?: boolean; children: React.ReactNode }) {
+export function Legend({ color, live, children }: { color?: string; live?: boolean; children: React.ReactNode }) {
   return (
     <div className="flex items-center gap-2.5 text-[15px] text-[#141414]">
       {live ? (
@@ -420,8 +420,8 @@ function Legend({ color, live, children }: { color?: string; live?: boolean; chi
 }
 
 const ART = "relative h-[170px] w-full max-w-[270px] self-center sm:h-[190px]";
-const CARD = "rounded-[18px] border border-black/[0.07] bg-[#f6f5f2] px-3.5 py-2.5 text-[14px] leading-snug text-[#6b6a68]";
-const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
+export const CARD = "rounded-[18px] border border-black/[0.07] bg-[#f6f5f2] px-3.5 py-2.5 text-[14px] leading-snug text-[#6b6a68]";
+export const fmt = (n: number) => Math.round(n).toLocaleString("en-US");
 
 // the whole brain lands sheet by sheet, the count climbing with it
 function WholeSide({ on }: { on: boolean }) {
