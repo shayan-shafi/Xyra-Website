@@ -1,228 +1,75 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import type { ShipEvent, ShipKind, SummaryItem } from "@/lib/changelog";
-import type { ChangelogData, Compare, DayPoint } from "./data";
+import {
+  ActionList,
+  Button,
+  Delta,
+  EmptyState,
+  KpiRow,
+  KpiTile,
+  Notice,
+  Overview,
+  PageHeader,
+  Pill,
+  Section,
+  Segmented,
+  Stack,
+  TrendChart,
+  count,
+  cx,
+  doThis,
+  fmtDayKey,
+  fmtInt,
+  fmtPct,
+  type Action,
+} from "../_ui";
+import { ReleaseChart, type ReleaseMarker } from "./ReleaseChart";
+import type { ChangelogData, Compare, PendingPhone } from "./data";
 
-// Changelog tab UI. Light admin theme (the admin has no dark mode).
-// Release kinds use categorical slots 1–5 of the validated default palette;
-// three of them sit under 3:1 on white, so a kind is ALWAYS shown with its
-// text label, never as a bare colored mark.
+// Changelog: what shipped, and did it move anything? SPEC §9.10.
+// Client component (kind filter, inline editor, summary writer). `now` comes
+// from the server so relative times render the same on both sides.
+//
+// Writes, all unchanged server routes:
+//   POST /admin/changelog/save       hand-edit headline/items/note, or resetSummary
+//   POST /admin/changelog/summarize  { id } rewrite one, { missing } write ≤ 10
+// Rewriting a summary that exists asks first; a HAND-EDITED one says so and
+// uses the danger button, since the reset throws the edits away.
 
-const KINDS: { key: ShipKind; label: string; color: string }[] = [
-  { key: "web", label: "Web app", color: "#2a78d6" },
-  { key: "website", label: "Website", color: "#eb6834" },
-  { key: "functions", label: "Functions", color: "#1baf7a" },
-  { key: "database", label: "Database", color: "#eda100" },
-  { key: "phone", label: "Phone", color: "#e87ba4" },
+const DAY = 86_400_000;
+const TZ = "America/Chicago";
+const dayKey = (t: string | number) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
+const clock = (t: string) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
+const weekday = (d: string) =>
+  new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+
+// Fixed categorical slots (validated palette), always shown with the label.
+const KINDS: { key: ShipKind; label: string; short: string; slot: number }[] = [
+  { key: "web", label: "Web app", short: "Web", slot: 1 },
+  { key: "website", label: "Website", short: "Website", slot: 2 },
+  { key: "functions", label: "Functions", short: "Functions", slot: 3 },
+  { key: "database", label: "Database", short: "DB", slot: 4 },
+  { key: "phone", label: "Phone", short: "Phone", slot: 5 },
 ];
 const KIND = Object.fromEntries(KINDS.map((k) => [k.key, k])) as Record<ShipKind, (typeof KINDS)[number]>;
-
-const TZ = "America/Chicago";
-const dayKey = (t: string) => new Date(t).toLocaleDateString("en-CA", { timeZone: TZ });
-const shortDay = (d: string) =>
-  new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const longDay = (d: string) =>
-  new Date(`${d}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
-const clock = (t: string) => new Date(t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit", timeZone: TZ });
-const ago = (t: string) => {
-  const d = Math.floor((Date.now() - Date.parse(t)) / 86_400_000);
-  return d <= 0 ? "today" : d === 1 ? "yesterday" : `${d} days ago`;
-};
-
+const kindColor = (k: ShipKind) => `rgb(var(--ui-series-${KIND[k]?.slot ?? 1}))`;
+const TYPES = ["new", "fixed", "under_the_hood"] as const;
 const SECTION_LABEL: Record<SummaryItem["type"], string> = { new: "New", fixed: "Fixed", under_the_hood: "Under the hood" };
+const INITIAL_DAYS = 10;
+
+type Filter = "all" | ShipKind;
 
 function KindBadge({ kind }: { kind: ShipKind }) {
-  const k = KIND[kind];
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-gray-700 font-[family-name:var(--font-jetbrains)]">
-      <span className="h-2.5 w-2.5 rounded-full" style={{ background: k.color }} aria-hidden="true" />
-      {k.label}
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-[13px] font-medium text-ui-fg">
+      <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: kindColor(kind) }} aria-hidden="true" />
+      {KIND[kind]?.label ?? kind}
     </span>
   );
 }
-
-function Tile({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <div className="bg-white rounded-2xl border border-gray-200 p-4">
-      <p className="text-xs text-gray-500">{label}</p>
-      <p className="text-2xl font-semibold text-gray-900 mt-1 tabular-nums">{value}</p>
-      {sub && <p className="text-xs text-gray-500 mt-1">{sub}</p>}
-    </div>
-  );
-}
-
-// ── Chart: active people (line) over signups (bars), release ticks ──────────
-
-const W = 900;
-const GUT = 34;
-const PLOT = W - GUT - 8;
-
-function niceTop(max: number) {
-  const m = Math.max(1, Math.ceil(max));
-  const step = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500].find((s) => m / s <= 4) ?? 1000;
-  let top = Math.ceil(m / step) * step;
-  if (m / top > 0.85) top += step;
-  const ticks: number[] = [];
-  for (let v = 0; v <= top; v += step) ticks.push(v);
-  return { top, ticks };
-}
-
-function ReleaseChart({ series, byDay, kinds }: { series: DayPoint[]; byDay: Map<string, ShipEvent[]>; kinds: Set<ShipKind> }) {
-  const [hover, setHover] = useState<number | null>(null);
-  const ref = useRef<SVGSVGElement>(null);
-  const n = series.length;
-  const x = (i: number) => GUT + (n <= 1 ? PLOT / 2 : (i * PLOT) / (n - 1));
-  const slot = PLOT / Math.max(1, n - 1);
-
-  const A_TOP = 22, A_H = 150; // active panel
-  const S_TOP = A_TOP + A_H + 46, S_H = 70; // signups panel
-  const H = S_TOP + S_H + 26;
-
-  const a = niceTop(Math.max(...series.map((p) => p.active)));
-  const s = niceTop(Math.max(...series.map((p) => p.signups)));
-  const ya = (v: number) => A_TOP + A_H - (v / a.top) * A_H;
-  const ys = (v: number) => S_TOP + S_H - (v / s.top) * S_H;
-  const line = series.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${ya(p.active).toFixed(1)}`).join("");
-
-  const onMove = (e: React.PointerEvent) => {
-    const r = ref.current?.getBoundingClientRect();
-    if (!r) return;
-    const px = ((e.clientX - r.left) / r.width) * W;
-    setHover(Math.max(0, Math.min(n - 1, Math.round(((px - GUT) / PLOT) * (n - 1)))));
-  };
-
-  const hp = hover !== null ? series[hover] : null;
-  const hReleases = hp ? (byDay.get(hp.day) ?? []).filter((e) => kinds.has(e.kind)) : [];
-  const labelEvery = Math.ceil(n / 8);
-
-  return (
-    <div className="relative">
-      <svg
-        ref={ref}
-        viewBox={`0 0 ${W} ${H}`}
-        className="w-full h-auto touch-none select-none"
-        role="img"
-        aria-label="Active people and signups per day, with release markers"
-        onPointerMove={onMove}
-        onPointerLeave={() => setHover(null)}
-      >
-        <text x={GUT} y={12} className="fill-gray-500" fontSize="11">Active people per day</text>
-        {a.ticks.map((t) => (
-          <g key={`a${t}`}>
-            <line x1={GUT} x2={W - 8} y1={ya(t)} y2={ya(t)} stroke="#e5e7eb" strokeWidth={1} />
-            <text x={GUT - 6} y={ya(t) + 3.5} textAnchor="end" fontSize="10" className="fill-gray-400">{t}</text>
-          </g>
-        ))}
-
-        {/* release ticks: one per kind per day, side by side within the day's slot */}
-        {series.map((p, i) => {
-          const evs = (byDay.get(p.day) ?? []).filter((e) => kinds.has(e.kind));
-          const ks = KINDS.filter((k) => evs.some((e) => e.kind === k.key));
-          return ks.map((k, j) => {
-            const off = (j - (ks.length - 1) / 2) * Math.min(4, slot / Math.max(1, ks.length));
-            return (
-              <line key={`${p.day}${k.key}`} x1={x(i) + off} x2={x(i) + off} y1={A_TOP} y2={S_TOP + S_H}
-                stroke={k.color} strokeWidth={2} strokeOpacity={0.55} />
-            );
-          });
-        })}
-
-        <path d={line} fill="none" stroke="#111827" strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
-
-        <text x={GUT} y={S_TOP - 10} className="fill-gray-500" fontSize="11">Signups per day</text>
-        {s.ticks.map((t) => (
-          <g key={`s${t}`}>
-            <line x1={GUT} x2={W - 8} y1={ys(t)} y2={ys(t)} stroke="#e5e7eb" strokeWidth={1} />
-            <text x={GUT - 6} y={ys(t) + 3.5} textAnchor="end" fontSize="10" className="fill-gray-400">{t}</text>
-          </g>
-        ))}
-        {series.map((p, i) => {
-          if (!p.signups) return null;
-          const bw = Math.max(2, Math.min(10, slot - 2));
-          const top = ys(p.signups);
-          const h = S_TOP + S_H - top;
-          const r = Math.min(4, bw / 2, h);
-          return (
-            <path key={`b${p.day}`}
-              d={`M${x(i) - bw / 2},${S_TOP + S_H} V${top + r} Q${x(i) - bw / 2},${top} ${x(i) - bw / 2 + r},${top} H${x(i) + bw / 2 - r} Q${x(i) + bw / 2},${top} ${x(i) + bw / 2},${top + r} V${S_TOP + S_H} Z`}
-              fill="#6b7280" />
-          );
-        })}
-
-        {series.map((p, i) => {
-          const last = i === n - 1;
-          // every Nth day + the last, never a label crowding the last one
-          if (!last && (i % labelEvery !== 0 || n - 1 - i < labelEvery * 0.6)) return null;
-          return (
-            <text key={`x${p.day}`} x={x(i)} y={H - 8} textAnchor={last ? "end" : i === 0 ? "start" : "middle"} fontSize="10" className="fill-gray-400">{shortDay(p.day)}</text>
-          );
-        })}
-
-        {hp && hover !== null && (
-          <g pointerEvents="none">
-            <line x1={x(hover)} x2={x(hover)} y1={A_TOP} y2={S_TOP + S_H} stroke="#9ca3af" strokeWidth={1} strokeDasharray="3 3" />
-            <circle cx={x(hover)} cy={ya(hp.active)} r={4.5} fill="#111827" stroke="#fff" strokeWidth={2} />
-          </g>
-        )}
-      </svg>
-
-      {hp && hover !== null && (
-        <div
-          className="absolute top-6 z-10 w-64 rounded-xl border border-gray-200 bg-white p-3 text-xs shadow-lg pointer-events-none"
-          style={hover > n / 2 ? { right: `${100 - (x(hover) / W) * 100 + 2}%` } : { left: `${(x(hover) / W) * 100 + 2}%` }}
-        >
-          <p className="font-medium text-gray-900">{longDay(hp.day)}</p>
-          <p className="text-gray-600 mt-1 tabular-nums">{hp.active} active · {hp.signups} signups · {hp.messages} messages</p>
-          {hReleases.length > 0 && (
-            <ul className="mt-2 space-y-1.5 border-t border-gray-100 pt-2">
-              {hReleases.slice(0, 5).map((e) => (
-                <li key={e.id}>
-                  <KindBadge kind={e.kind} />
-                  <span className="block text-gray-600 mt-0.5">{e.summary?.headline ?? e.commits[0]?.subject ?? "release"}</span>
-                </li>
-              ))}
-              {hReleases.length > 5 && <li className="text-gray-400">+{hReleases.length - 5} more</li>}
-            </ul>
-          )}
-        </div>
-      )}
-    </div>
-  );
-}
-
-// ── Before / after for a release day ─────────────────────────────────────────
-
-function Delta({ label, before, after }: { label: string; before: number; after: number }) {
-  const d = after - before;
-  const pct = before > 0 ? Math.round((d / before) * 100) : null;
-  const arrow = Math.abs(d) < 0.05 ? "→" : d > 0 ? "↑" : "↓";
-  return (
-    <span className="tabular-nums">
-      <span className="text-gray-500">{label}</span>{" "}
-      <span className="text-gray-900">{before.toFixed(1)} {arrow} {after.toFixed(1)}</span>
-      {pct !== null && Math.abs(d) >= 0.05 && <span className="text-gray-500"> ({pct > 0 ? "+" : ""}{pct}%)</span>}
-    </span>
-  );
-}
-
-function CompareRow({ c }: { c: Compare }) {
-  if (c.days === 0)
-    return <div className="text-xs text-gray-500">before/after shows once the first full day after this release is done</div>;
-  return (
-    <div className="flex flex-wrap gap-x-5 gap-y-1 text-xs">
-      <span className="text-gray-500">
-        avg/day, 7 days before → {c.days < 7 ? `${c.days} of 7 days after so far` : "7 days after"}:
-      </span>
-      <Delta label="active" before={c.activeBefore} after={c.activeAfter} />
-      <Delta label="signups" before={c.signupsBefore} after={c.signupsAfter} />
-      <Delta label="messages" before={c.messagesBefore} after={c.messagesAfter} />
-    </div>
-  );
-}
-
-// ── One release ──────────────────────────────────────────────────────────────
 
 async function post(path: string, body: unknown) {
   const r = await fetch(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
@@ -231,126 +78,209 @@ async function post(path: string, body: unknown) {
   return j;
 }
 
+const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : 0);
+const headlineOf = (e: ShipEvent) => e.summary?.headline ?? e.commits[0]?.subject ?? "No commits recorded";
+
+// ── before / after for a release day ────────────────────────────────────────
+
+function CompareChips({ c }: { c: Compare }) {
+  if (c.days === 0) return <span className="text-[12px] text-ui-muted">before/after after the first full day</span>;
+  const chip = (label: string, before: number, after: number, base: number) => (
+    <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+      <span className="text-ui-muted">{label}</span>
+      <span className="ui-num text-ui-fg">
+        {before.toFixed(1)} → {after.toFixed(1)}
+      </span>
+      {before > 0 && Math.abs(after - before) >= 0.05 && <Delta value={(after - before) / before} format="pct" base={base} />}
+    </span>
+  );
+  return (
+    <span className="flex flex-wrap items-baseline gap-x-4 gap-y-0.5 text-[12px]">
+      {chip("active", c.activeBefore, c.activeAfter, Math.round(c.activeBefore))}
+      {chip("signups", c.signupsBefore, c.signupsAfter, Math.round(c.signupsBefore * 7))}
+      {chip("messages", c.messagesBefore, c.messagesAfter, Math.round(c.messagesBefore))}
+      <span className="text-ui-muted">{c.days < 7 ? `avg/day · ${c.days} of 7 days after so far` : "avg/day · 7d before → after"}</span>
+    </span>
+  );
+}
+
+// ── one release ─────────────────────────────────────────────────────────────
+
+const fieldCls =
+  "w-full rounded-md border border-ui-line-strong bg-ui-surface px-2.5 py-1.5 text-[14px] text-ui-fg placeholder:text-ui-muted focus:border-ui-accent focus:outline-none";
+
 function ReleaseCard({ e }: { e: ShipEvent }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [busy, setBusy] = useState<null | "save" | "summary">(null);
   const [err, setErr] = useState<string | null>(null);
   const [headline, setHeadline] = useState(e.summary?.headline ?? "");
-  const [draft, setDraft] = useState(() =>
-    (["new", "fixed", "under_the_hood"] as const).map((t) =>
-      (e.summary?.items ?? []).filter((i) => i.type === t).map((i) => i.text).join("\n"),
-    ),
-  );
+  const [draft, setDraft] = useState(() => TYPES.map((t) => (e.summary?.items ?? []).filter((i) => i.type === t).map((i) => i.text).join("\n")));
   const [note, setNote] = useState(e.note ?? "");
 
-  const run = async (fn: () => Promise<unknown>) => {
-    setBusy(true); setErr(null);
-    try { await fn(); router.refresh(); } catch (x) { setErr(String((x as Error).message ?? x)); } finally { setBusy(false); }
+  const run = async (kind: "save" | "summary", fn: () => Promise<unknown>) => {
+    setBusy(kind);
+    setErr(null);
+    try {
+      await fn();
+      router.refresh();
+    } catch (x) {
+      setErr(String((x as Error).message ?? x));
+    } finally {
+      setBusy(null);
+    }
   };
 
-  const save = () => run(async () => {
-    const types = ["new", "fixed", "under_the_hood"] as const;
-    const items = types.flatMap((t, i) => draft[i].split("\n").map((s) => s.trim()).filter(Boolean).map((text) => ({ type: t, text })));
-    await post("/admin/changelog/save", { id: e.id, headline, items, note });
-    setEditing(false);
-  });
+  const startEdit = () => {
+    // Start from what's saved now (the card may have been refreshed since).
+    setHeadline(e.summary?.headline ?? "");
+    setDraft(TYPES.map((t) => (e.summary?.items ?? []).filter((i) => i.type === t).map((i) => i.text).join("\n")));
+    setNote(e.note ?? "");
+    setConfirming(false);
+    setEditing(true);
+  };
 
-  const ref = e.kind === "phone"
-    ? (e.ref ? `build ${e.ref}` : e.status === "queued" ? "build queued" : null)
-    : e.kind === "functions" || e.kind === "database" ? e.ref : null;
+  const save = () =>
+    run("save", async () => {
+      const items = TYPES.flatMap((t, i) => draft[i].split("\n").map((s) => s.trim()).filter(Boolean).map((text) => ({ type: t, text })));
+      await post("/admin/changelog/save", { id: e.id, headline, items, note });
+      setEditing(false);
+    });
+
+  const writeSummary = () =>
+    run("summary", async () => {
+      setConfirming(false);
+      if (e.summary_edited) {
+        await post("/admin/changelog/save", { id: e.id, resetSummary: true });
+      }
+      await post("/admin/changelog/summarize", { id: e.id });
+    });
+
+  const ref =
+    e.kind === "phone" ? (e.ref ? `build ${e.ref}` : e.status === "queued" ? "build queued" : null) : e.kind === "functions" || e.kind === "database" ? e.ref : null;
 
   return (
-    <li className="bg-white rounded-2xl border border-gray-200 p-4">
+    <li className="rounded-[10px] border border-ui-line bg-ui-surface px-4 py-3 sm:px-5">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <KindBadge kind={e.kind} />
-        <span className="text-xs text-gray-500 tabular-nums">{clock(e.shipped_at)}</span>
-        {e.sha && <code className="text-xs text-gray-500">{e.sha.slice(0, 7)}</code>}
-        {e.branch && <span className="text-xs text-gray-400">{e.branch}</span>}
-        {ref && <span className="text-xs text-gray-500 truncate max-w-[16rem]">{ref}</span>}
-        {e.status !== "live" && (
-          <span className="text-xs px-2 py-0.5 rounded-full border border-gray-300 text-gray-700">{e.status === "queued" ? "queued, not on TestFlight yet" : "failed"}</span>
-        )}
-        {e.summary_edited && <span className="text-xs text-gray-400">edited</span>}
+        <span className="ui-num text-[12px] text-ui-muted">{clock(e.shipped_at)}</span>
+        {e.sha && <code className="font-mono text-[12px] text-ui-muted">{e.sha.slice(0, 7)}</code>}
+        {e.branch && <span className="max-w-[12rem] truncate text-[12px] text-ui-muted">{e.branch}</span>}
+        {ref && <span className="max-w-[16rem] truncate text-[12px] text-ui-muted">{ref}</span>}
+        {e.status === "queued" && <Pill tone="warn">queued · not on TestFlight yet</Pill>}
+        {e.status === "failed" && <Pill tone="bad">failed</Pill>}
+        {e.summary_edited && <Pill>edited</Pill>}
       </div>
 
       {!editing ? (
         <>
-          <p className="mt-2 text-gray-900 font-medium">
-            {e.summary?.headline ?? e.commits[0]?.subject ?? "No commits recorded"}
-          </p>
+          <p className="mt-1.5 text-[14px] font-medium leading-5 text-ui-fg">{headlineOf(e)}</p>
           {e.summary && e.summary.items.length > 0 && (
-            <div className="mt-2 space-y-2">
-              {(["new", "fixed", "under_the_hood"] as const).map((t) => {
+            <div className="mt-1.5 grid gap-x-6 gap-y-1.5 sm:grid-cols-[max-content_1fr]">
+              {TYPES.map((t) => {
                 const items = e.summary!.items.filter((i) => i.type === t);
                 if (!items.length) return null;
                 return (
-                  <div key={t}>
-                    <p className="text-[11px] uppercase tracking-wide text-gray-400">{SECTION_LABEL[t]}</p>
-                    <ul className="mt-0.5 space-y-0.5 text-sm text-gray-700 list-disc pl-5">
-                      {items.map((i, k) => <li key={k}>{i.text}</li>)}
+                  <div key={t} className="contents">
+                    <span className="pt-px text-[12px] font-medium text-ui-muted">{SECTION_LABEL[t]}</span>
+                    <ul className="list-disc space-y-0.5 pl-4 text-[13px] leading-5 text-ui-fg-2 marker:text-ui-muted">
+                      {items.map((i, k) => (
+                        <li key={k}>{i.text}</li>
+                      ))}
                     </ul>
                   </div>
                 );
               })}
             </div>
           )}
-          {e.note && <p className="mt-2 text-sm text-gray-600 italic">{e.note}</p>}
+          {e.note && <p className="mt-1.5 text-[13px] italic text-ui-fg-2">{e.note}</p>}
         </>
       ) : (
-        <div className="mt-3 space-y-2">
-          <input value={headline} onChange={(x) => setHeadline(x.target.value)} placeholder="Headline"
-            className="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm" />
-          {(["New", "Fixed", "Under the hood"] as const).map((label, i) => (
-            <label key={label} className="block">
-              <span className="text-[11px] uppercase tracking-wide text-gray-400">{label} (one per line)</span>
-              <textarea value={draft[i]} rows={Math.max(2, draft[i].split("\n").length)}
+        <div className="mt-2.5 flex flex-col gap-2.5">
+          <label className="block">
+            <span className="mb-1 block text-[12px] font-medium text-ui-fg-2">Headline</span>
+            <input value={headline} onChange={(x) => setHeadline(x.target.value)} className={fieldCls} autoFocus />
+          </label>
+          {TYPES.map((t, i) => (
+            <label key={t} className="block">
+              <span className="mb-1 block text-[12px] font-medium text-ui-fg-2">
+                {SECTION_LABEL[t]} <span className="font-normal text-ui-muted">· one per line</span>
+              </span>
+              <textarea
+                value={draft[i]}
+                rows={Math.max(2, draft[i].split("\n").length)}
                 onChange={(x) => setDraft((d) => d.map((v, j) => (j === i ? x.target.value : v)))}
-                className="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm" />
+                className={cx(fieldCls, "resize-y text-[13px]")}
+              />
             </label>
           ))}
           <label className="block">
-            <span className="text-[11px] uppercase tracking-wide text-gray-400">Note</span>
-            <textarea value={note} rows={2} onChange={(x) => setNote(x.target.value)}
-              className="w-full rounded-lg border border-gray-300 px-3 py-1.5 text-sm" />
+            <span className="mb-1 block text-[12px] font-medium text-ui-fg-2">Note</span>
+            <textarea value={note} rows={2} onChange={(x) => setNote(x.target.value)} className={cx(fieldCls, "resize-y text-[13px]")} />
           </label>
         </div>
       )}
 
-      <div className="mt-3 flex flex-wrap items-center gap-2 text-xs">
-        {e.commits.length > 0 && (
-          <button onClick={() => setOpen((v) => !v)} className="px-2.5 py-1 rounded-full border border-gray-200 text-gray-600 hover:border-gray-400">
-            {open ? "Hide" : "Show"} {e.commits.length} commit{e.commits.length === 1 ? "" : "s"}
-          </button>
-        )}
-        {!editing ? (
-          <button onClick={() => setEditing(true)} className="px-2.5 py-1 rounded-full border border-gray-200 text-gray-600 hover:border-gray-400">Edit</button>
+      <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+        {editing ? (
+          <>
+            <Button size="sm" variant="primary" disabled={!!busy} onClick={save}>
+              {busy === "save" ? "Saving…" : "Save"}
+            </Button>
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => setEditing(false)}>
+              Cancel
+            </Button>
+          </>
+        ) : confirming ? (
+          <span
+            role="group"
+            aria-label="Confirm rewrite"
+            className="flex flex-wrap items-center gap-1.5 rounded-md bg-ui-sunken px-2 py-1"
+            onKeyDown={(k) => k.key === "Escape" && setConfirming(false)}
+          >
+            <span className="text-[13px] text-ui-fg">
+              {e.summary_edited ? "Throw away your hand edits for a new AI summary?" : "Replace this summary with a new AI one?"}
+            </span>
+            <Button size="sm" variant={e.summary_edited ? "danger" : "secondary"} onClick={writeSummary} autoFocus>
+              {e.summary_edited ? "Replace my edits" : "Rewrite"}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
+              {e.summary_edited ? "Keep mine" : "Cancel"}
+            </Button>
+          </span>
         ) : (
           <>
-            <button disabled={busy} onClick={save} className="px-2.5 py-1 rounded-full bg-black text-white disabled:opacity-50">Save</button>
-            <button disabled={busy} onClick={() => setEditing(false)} className="px-2.5 py-1 rounded-full border border-gray-200 text-gray-600">Cancel</button>
+            {e.commits.length > 0 && (
+              <Button size="sm" variant="ghost" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+                {open ? "Hide" : "Show"} {count(e.commits.length, "commit")}
+              </Button>
+            )}
+            <Button size="sm" variant="ghost" disabled={!!busy} onClick={startEdit}>
+              Edit
+            </Button>
+            {e.commits.length > 0 && (
+              <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => (e.summary ? setConfirming(true) : writeSummary())}>
+                {busy === "summary" ? "Writing…" : e.summary ? "Rewrite…" : "Write summary"}
+              </Button>
+            )}
           </>
         )}
-        {!editing && e.commits.length > 0 && (
-          <button disabled={busy}
-            onClick={() => run(() => e.summary_edited
-              ? post("/admin/changelog/save", { id: e.id, resetSummary: true }).then(() => post("/admin/changelog/summarize", { id: e.id }))
-              : post("/admin/changelog/summarize", { id: e.id }))}
-            className="px-2.5 py-1 rounded-full border border-gray-200 text-gray-600 hover:border-gray-400 disabled:opacity-50">
-            {busy ? "Writing…" : e.summary ? "Rewrite summary" : "Write summary"}
-          </button>
+        {err && (
+          <span role="alert" className="text-[12px] text-ui-bad">
+            {err}
+          </span>
         )}
-        {err && <span className="text-red-700">{err}</span>}
       </div>
 
-      {open && (
-        <ul className="mt-3 border-t border-gray-100 pt-3 space-y-1 text-xs">
+      {open && !editing && (
+        <ul className="mt-2 flex flex-col gap-1 border-t border-ui-line pt-2 text-[12px]">
           {e.commits.map((c) => (
-            <li key={c.sha} className="flex gap-2">
-              <code className="text-gray-400 shrink-0">{c.sha.slice(0, 7)}</code>
-              <span className="text-gray-700">{c.subject}</span>
-              {c.areas.length > 0 && <span className="text-gray-400 shrink-0">{c.areas.join(" · ")}</span>}
+            <li key={c.sha} className="flex min-w-0 gap-2">
+              <code className="shrink-0 font-mono text-ui-muted">{c.sha.slice(0, 7)}</code>
+              <span className="min-w-0 flex-1 break-words text-ui-fg-2">{c.subject}</span>
+              {c.areas.length > 0 && <span className="hidden shrink-0 text-ui-muted sm:inline">{c.areas.join(" · ")}</span>}
             </li>
           ))}
         </ul>
@@ -359,133 +289,313 @@ function ReleaseCard({ e }: { e: ShipEvent }) {
   );
 }
 
-// ── Page ─────────────────────────────────────────────────────────────────────
+function WaitingList({ items, now }: { items: PendingPhone[]; now: number }) {
+  const row = (p: PendingPhone) => (
+    <li key={p.sha} className="flex min-w-0 items-baseline gap-2 py-1.5 text-[13px]">
+      <code className="shrink-0 font-mono text-[12px] text-ui-muted">{p.sha.slice(0, 7)}</code>
+      <span className="min-w-0 flex-1 truncate text-ui-fg" title={p.subject}>
+        {p.subject}
+      </span>
+      <span className="hidden shrink-0 text-[12px] text-ui-muted sm:inline">
+        via {KIND[p.via]?.short.toLowerCase() ?? p.via} · {Math.floor((now - Date.parse(p.shippedAt)) / DAY)}d
+      </span>
+    </li>
+  );
+  return (
+    <>
+      <ul className="divide-y divide-ui-line">{items.slice(0, 6).map(row)}</ul>
+      {items.length > 6 && (
+        <details className="group">
+          <summary className="cursor-pointer py-1 text-[13px] font-medium text-ui-accent-text hover:underline group-open:hidden">Show all {items.length}</summary>
+          <ul className="divide-y divide-ui-line">{items.slice(6).map(row)}</ul>
+        </details>
+      )}
+    </>
+  );
+}
 
-export default function ChangelogDashboard({ data }: { data: ChangelogData }) {
+// ── page ────────────────────────────────────────────────────────────────────
+
+export default function ChangelogDashboard({ data, now }: { data: ChangelogData; now: number }) {
   const router = useRouter();
-  const [kinds, setKinds] = useState<Set<ShipKind>>(new Set(KINDS.map((k) => k.key)));
+  const [filter, setFilter] = useState<Filter>("all");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
+  const [msg, setMsg] = useState<{ tone: "info" | "bad"; text: string } | null>(null);
+  const [showAll, setShowAll] = useState(false);
 
-  const visible = useMemo(() => data.events.filter((e) => kinds.has(e.kind)), [data.events, kinds]);
-  const byDay = useMemo(() => {
-    const m = new Map<string, ShipEvent[]>();
-    for (const e of data.events) {
+  const live = data.events.filter((e) => e.status !== "failed");
+  const visible = useMemo(() => (filter === "all" ? data.events : data.events.filter((e) => e.kind === filter)), [data.events, filter]);
+  const days = useMemo(() => {
+    const out: string[] = [];
+    for (const e of visible) {
       const d = dayKey(e.shipped_at);
-      const l = m.get(d);
-      if (l) l.push(e); else m.set(d, [e]);
+      if (out[out.length - 1] !== d) out.push(d);
     }
-    return m;
-  }, [data.events]);
-  const visibleDays = useMemo(() => {
-    const days: string[] = [];
-    for (const e of visible) { const d = dayKey(e.shipped_at); if (days[days.length - 1] !== d) days.push(d); }
-    return days;
+    return out;
   }, [visible]);
 
-  const week = Date.now() - 7 * 86_400_000;
-  const lastWeek = data.events.filter((e) => Date.parse(e.shipped_at) >= week && e.status !== "failed");
-  const weekByKind = KINDS.map((k) => [k.label, lastWeek.filter((e) => e.kind === k.key).length] as const).filter(([, n]) => n);
-  const missingSummaries = data.events.filter((e) => !e.summary && e.commits.length > 0).length;
+  // markers for the chart: per day, one per kind (respecting the filter)
+  const markers = useMemo(() => {
+    const m: Record<string, ReleaseMarker[]> = {};
+    for (const k of KINDS) {
+      if (filter !== "all" && filter !== k.key) continue;
+      for (const e of data.events) {
+        if (e.kind !== k.key || e.status === "failed") continue;
+        const d = dayKey(e.shipped_at);
+        const list = (m[d] ??= []);
+        let mk = list.find((x) => x.key === k.key);
+        if (!mk) list.push((mk = { key: k.key, color: kindColor(k.key), label: k.label, items: [] }));
+        mk.items.push(headlineOf(e));
+      }
+    }
+    return m;
+  }, [data.events, filter]);
 
-  const toggle = (k: ShipKind) =>
-    setKinds((cur) => {
-      const next = new Set(cur);
-      if (next.has(k) && next.size === 1) return new Set(KINDS.map((x) => x.key)); // last one off → all on
-      if (next.has(k)) next.delete(k); else next.add(k);
-      return next;
-    });
+  // ── KPI inputs ───────────────────────────────────────────────────────────
+  const inLast = (e: ShipEvent, from: number, to: number) => {
+    const age = now - Date.parse(e.shipped_at);
+    return age >= from * DAY && age < to * DAY;
+  };
+  const week = live.filter((e) => inLast(e, 0, 7));
+  const prevWeek = live.filter((e) => inLast(e, 7, 14));
+  const weekByKind = KINDS.map((k) => [k.short.toLowerCase(), week.filter((e) => e.kind === k.key).length] as const).filter(([, n]) => n);
+
+  const series = data.series;
+  const finished = series ? series.slice(0, -1) : [];
+  const activeNow = avg(finished.slice(-7).map((p) => p.active));
+  const activePrev = avg(finished.slice(-14, -7).map((p) => p.active));
+
+  const lastPhoneDays = data.lastPhone ? Math.floor((now - Date.parse(data.lastPhone.shipped_at)) / DAY) : null;
+  const pending = data.pendingPhone;
+  const oldestPending = pending.length ? Math.floor((now - Math.min(...pending.map((p) => Date.parse(p.shippedAt)))) / DAY) : 0;
+  const missing = data.events.filter((e) => !e.summary && e.commits.length > 0).length;
+
+  // Most recent release (last 30d) followed by a ≥ 20% drop in active/day,
+  // with enough people before (≥ 10/day) and ≥ 3 finished days after.
+  const drop = (() => {
+    for (const e of live) {
+      if (now - Date.parse(e.shipped_at) > 30 * DAY) break;
+      const d = dayKey(e.shipped_at);
+      const c = data.compareByDay[d];
+      if (!c || c.days < 3 || c.activeBefore < 10) continue;
+      const ch = (c.activeAfter - c.activeBefore) / c.activeBefore;
+      if (ch <= -0.2) return { e, d, c, ch };
+    }
+    return null;
+  })();
+
+  const actions: Action[] = doThis(
+    (pending.length >= 5 || (pending.length > 0 && (lastPhoneDays ?? 99) > 14)) && {
+      id: "phone",
+      tone: "warn",
+      text: `Ship a phone build: ${count(pending.length, "change")} waiting`,
+      metric: lastPhoneDays != null ? `last ${lastPhoneDays}d ago` : "none yet",
+      href: "#waiting",
+    },
+    !!drop && {
+      id: "drop",
+      tone: "bad",
+      text: `Check the ${fmtDayKey(drop.d)} ${KIND[drop.e.kind].short.toLowerCase()} release: active fell ${fmtPct(-drop.ch, 0)}`,
+      metric: `${Math.round(drop.c.activeBefore)} → ${Math.round(drop.c.activeAfter)}/day`,
+      href: `#day-${drop.d}`,
+    },
+    missing > 0 && {
+      id: "missing",
+      tone: "info",
+      text: `Write ${count(missing, "missing release note")}`,
+      metric: `${missing} missing`,
+      href: "#write-missing",
+    },
+  );
+
+  // make sure a Do-this day link lands on a rendered day
+  const dropIdx = drop ? days.indexOf(drop.d) : -1;
+  const shownDays = showAll ? days : days.slice(0, Math.max(INITIAL_DAYS, dropIdx + 1));
 
   const writeMissing = async () => {
-    setBusy(true); setMsg(null);
+    setBusy(true);
+    setMsg(null);
     try {
       const j = await post("/admin/changelog/summarize", { missing: true });
-      setMsg(`Wrote ${j.written} summar${j.written === 1 ? "y" : "ies"}.`);
+      setMsg({ tone: "info", text: `Wrote ${j.written} summar${j.written === 1 ? "y" : "ies"}` });
       router.refresh();
-    } catch (x) { setMsg(String((x as Error).message)); } finally { setBusy(false); }
+    } catch (x) {
+      setMsg({ tone: "bad", text: String((x as Error).message) });
+    } finally {
+      setBusy(false);
+    }
   };
 
-  return (
-    <div className="space-y-6">
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Tile label="Releases, last 7 days" value={String(lastWeek.length)} sub={weekByKind.map(([l, n]) => `${n} ${l.toLowerCase()}`).join(" · ") || "nothing shipped"} />
-        <Tile label="Last phone build" value={data.lastPhone ? ago(data.lastPhone.shipped_at) : "none logged"}
-          sub={data.lastPhone ? `${data.lastPhone.ref ? `build ${data.lastPhone.ref} · ` : ""}${data.lastPhone.status === "queued" ? "queued" : "live"}` : undefined} />
-        <Tile label="Phone changes waiting for a build" value={String(data.pendingPhone.length)} sub="live on web or server, not in a phone build" />
-        <Tile label="Releases logged" value={String(data.events.length)} sub={data.events.length ? `since ${shortDay(dayKey(data.events[data.events.length - 1].shipped_at))}` : undefined} />
-      </div>
+  const filterOptions: { value: Filter; label: string; count?: number }[] = [
+    { value: "all", label: "All" },
+    ...KINDS.map((k) => ({ value: k.key as Filter, label: k.short, count: data.events.filter((e) => e.kind === k.key).length })),
+  ];
 
-      {/* filters: one row, above the charts */}
-      <div className="flex flex-wrap items-center gap-2">
-        {KINDS.map((k) => (
-          <button key={k.key} onClick={() => toggle(k.key)} aria-pressed={kinds.has(k.key)}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs border transition-colors ${
-              kinds.has(k.key) ? "bg-white border-gray-400 text-gray-900" : "bg-gray-100 border-gray-200 text-gray-400"}`}>
-            <span className="h-2.5 w-2.5 rounded-full" style={{ background: kinds.has(k.key) ? k.color : "#d1d5db" }} aria-hidden="true" />
-            {k.label}
-          </button>
+  let feed: ReactNode;
+  if (days.length === 0) {
+    feed = (
+      <EmptyState
+        title={data.events.length ? `No ${KIND[filter as ShipKind]?.label.toLowerCase() ?? ""} releases in the last year` : "No releases logged yet"}
+        hint={data.events.length ? undefined : "They appear after the next ship script or xyra.dev deploy runs log-ship.mjs."}
+      />
+    );
+  } else {
+    feed = (
+      <div className="flex flex-col gap-5">
+        {shownDays.map((d) => (
+          <section key={d} id={`day-${d}`} aria-label={weekday(d)} className="scroll-mt-16">
+            <header className="mb-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <h3 className="text-[14px] font-semibold text-ui-fg">{weekday(d)}</h3>
+              {data.compareByDay[d] && <CompareChips c={data.compareByDay[d]} />}
+            </header>
+            <ul className="flex flex-col gap-2">
+              {visible
+                .filter((e) => dayKey(e.shipped_at) === d)
+                .map((e) => (
+                  <ReleaseCard key={e.id} e={e} />
+                ))}
+            </ul>
+          </section>
         ))}
-        {missingSummaries > 0 && (
-          <button onClick={writeMissing} disabled={busy}
-            className="ml-auto px-3 py-1.5 rounded-full text-xs bg-black text-white disabled:opacity-50">
-            {busy ? "Writing…" : `Write ${Math.min(10, missingSummaries)} missing summar${missingSummaries === 1 ? "y" : "ies"}`}
-          </button>
+        {days.length > shownDays.length && (
+          <div>
+            <Button size="sm" onClick={() => setShowAll(true)}>
+              Show {count(days.length - shownDays.length, "more day")}
+            </Button>
+          </div>
         )}
-        {msg && <span className="text-xs text-gray-600">{msg}</span>}
       </div>
+    );
+  }
 
-      <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-6">
-        {data.series ? (
-          <>
-            <ReleaseChart series={data.series} byDay={byDay} kinds={kinds} />
-            <p className="mt-3 text-xs text-gray-500">
-              Colored lines are release days (hover for what shipped). Active = opened the app or sent a message; team accounts left out.
-              With this few people a number moves for many reasons, so read a jump next to a release as a hint, not proof.
-            </p>
-          </>
+  return (
+    <>
+      <PageHeader
+        title="Changelog"
+        meta={`${count(data.events.length, "release")} in the last year`}
+        actions={
+          <div className="max-w-[calc(100vw-32px)] overflow-x-auto [scrollbar-width:none]">
+            <Segmented label="Release kind" options={filterOptions} value={filter} onChange={setFilter} />
+          </div>
+        }
+      />
+
+      <Overview
+        kpis={
+          <KpiRow>
+            <KpiTile
+              label="Releases (7d)"
+              value={week.length}
+              info="Live or queued releases of any kind in the last 7 days. Failed ones don't count."
+              delta={{ value: week.length - prevWeek.length, good: "neutral", base: Math.max(week.length, prevWeek.length), vs: "vs prev 7d" }}
+              foot={weekByKind.map(([l, n]) => `${n} ${l}`).join(" · ") || "nothing shipped"}
+            />
+            <KpiTile
+              label="Active / day"
+              value={series ? fmtInt(activeNow) : "—"}
+              info="People who opened the app or sent a message, averaged over the last 7 finished days. Team accounts left out."
+              delta={series && activePrev > 0 ? { value: (activeNow - activePrev) / activePrev, format: "pct", base: Math.round(activePrev), vs: "vs prev 7d" } : undefined}
+              spark={series ? { values: series.map((p) => p.active), partialLast: true, label: "Active people per day, 60 days" } : undefined}
+              foot={series ? undefined : "app database not connected"}
+            />
+            <KpiTile
+              label="Last phone build"
+              value={lastPhoneDays == null ? "—" : lastPhoneDays === 0 ? "today" : `${lastPhoneDays}d`}
+              info="Days since the last phone release that didn't fail (queued builds count)."
+              foot={
+                data.lastPhone
+                  ? `${data.lastPhone.ref ? `build ${data.lastPhone.ref} · ` : ""}${data.lastPhone.status === "queued" ? "queued" : "live"}`
+                  : "none logged"
+              }
+              attention={lastPhoneDays == null || lastPhoneDays > 14}
+            />
+            <KpiTile
+              label="Phone backlog"
+              value={pending.length}
+              info="Commits touching the phone app or shared code that are live on web or server but in no phone build yet."
+              foot={pending.length ? `oldest ${oldestPending}d` : "phone is up to date"}
+              attention={pending.length >= 5}
+              href={pending.length ? "#waiting" : undefined}
+            />
+          </KpiRow>
+        }
+        actions={actions.length > 0 ? <ActionList items={actions} /> : undefined}
+      />
+
+      <Stack>
+        {series ? (
+          <div className="grid gap-3 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+            <Section
+              title="Active people per day"
+              info="Opened the app or sent a message; team left out. Ticks are release days, coloured by kind. With this few people, read a jump as a hint, not proof."
+              aside={
+                <span className="hidden flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] sm:flex">
+                  {KINDS.filter((k) => filter === "all" || filter === k.key).map((k) => (
+                    <span key={k.key} className="inline-flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-full" style={{ background: kindColor(k.key) }} aria-hidden="true" />
+                      {k.short}
+                    </span>
+                  ))}
+                </span>
+              }
+            >
+              <ReleaseChart data={series} markers={markers} label="Active people per day, last 60 days, with release markers" />
+            </Section>
+            <Section title="Signups per day" info="New accounts per day, team left out. Today is faded (so far)." aside={`${fmtInt(series.reduce((n, p) => n + p.signups, 0))} in 60d`}>
+              <TrendChart
+                data={series.map((p) => ({ x: p.day, signups: p.signups }))}
+                series={[{ key: "signups", label: "Signups", kind: "bar", color: 1 }]}
+                height={240}
+                partialLast
+                label="Signups per day, last 60 days"
+              />
+            </Section>
+          </div>
         ) : (
-          <p className="text-sm text-gray-600">
-            The daily numbers come from the app database. Set <code className="px-1 py-0.5 bg-gray-100 rounded">APP_SUPABASE_SERVICE_ROLE_KEY</code> (same key as the Users tab) to see them.
-          </p>
+          <Notice tone="info" more="Set APP_SUPABASE_SERVICE_ROLE_KEY (same key as the Users tab) to lay releases against daily activity.">
+            Daily activity needs the app database
+          </Notice>
         )}
-      </div>
 
-      {data.pendingPhone.length > 0 && (
-        <div className="bg-white rounded-2xl border border-gray-200 p-4 sm:p-6">
-          <h2 className="font-[family-name:var(--font-playfair)] text-lg text-gray-900">Waiting for a phone build</h2>
-          <p className="text-xs text-gray-500 mt-0.5">Commits that touch the phone app or shared code, already live another way, in no phone build yet.</p>
-          <ul className="mt-3 space-y-1.5 text-sm">
-            {data.pendingPhone.slice(0, 30).map((p) => (
-              <li key={p.sha} className="flex flex-wrap gap-x-2">
-                <code className="text-xs text-gray-400 pt-0.5">{p.sha.slice(0, 7)}</code>
-                <span className="text-gray-800">{p.subject}</span>
-                <span className="text-xs text-gray-400 pt-0.5">live via {KIND[p.via].label.toLowerCase()} {ago(p.shippedAt)}</span>
-              </li>
-            ))}
-          </ul>
-          {data.pendingPhone.length > 30 && <p className="text-xs text-gray-400 mt-2">+{data.pendingPhone.length - 30} more</p>}
-        </div>
-      )}
+        {pending.length > 0 && (
+          <Section
+            id="waiting"
+            title="Waiting for a phone build"
+            info="Commits that touch mobile/ or packages/shared/, live via web or functions, and in no phone build yet."
+            aside={count(pending.length, "commit")}
+          >
+            <WaitingList items={pending} now={now} />
+          </Section>
+        )}
 
-      {visibleDays.length === 0 ? (
-        <div className="bg-white rounded-2xl border border-gray-200 p-6 text-sm text-gray-600">
-          No releases logged yet. They appear here after the next ship script or xyra.dev deploy runs <code className="px-1 py-0.5 bg-gray-100 rounded">log-ship.mjs</code>.
-        </div>
-      ) : (
-        <div className="space-y-6">
-          {visibleDays.map((d) => (
-            <section key={d}>
-              <div className="flex flex-wrap items-baseline justify-between gap-2 mb-2">
-                <h2 className="font-[family-name:var(--font-playfair)] text-lg text-gray-900">{longDay(d)}</h2>
-              </div>
-              {data.compareByDay[d] && <div className="mb-2"><CompareRow c={data.compareByDay[d]} /></div>}
-              <ul className="space-y-3">
-                {visible.filter((e) => dayKey(e.shipped_at) === d).map((e) => <ReleaseCard key={e.id} e={e} />)}
-              </ul>
-            </section>
-          ))}
-        </div>
-      )}
-    </div>
+        <Section
+          id="releases"
+          title="Releases"
+          info="Grouped by day (Chicago). Chips compare the 7 days before with the days after, per day on average."
+          aside={
+            missing > 0 ? (
+              <span className="flex items-center gap-2">
+                {msg && (
+                  <span role="status" className={cx("text-[12px]", msg.tone === "bad" ? "text-ui-bad" : "text-ui-muted")}>
+                    {msg.text}
+                  </span>
+                )}
+                <Button id="write-missing" size="sm" disabled={busy} onClick={writeMissing} className="scroll-mt-24">
+                  {busy ? "Writing…" : `Write ${Math.min(10, missing)} missing`}
+                </Button>
+              </span>
+            ) : msg ? (
+              <span role="status" className={cx("text-[12px]", msg.tone === "bad" ? "text-ui-bad" : "text-ui-muted")}>
+                {msg.text}
+              </span>
+            ) : (
+              count(visible.length, "release")
+            )
+          }
+        >
+          {feed}
+        </Section>
+      </Stack>
+    </>
   );
 }

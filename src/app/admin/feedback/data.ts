@@ -4,10 +4,21 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 // project (service role) — in-app feedback tickets + the connector/reminder
 // wishlists we collect while those features are pre-launch. Read-only.
 
+export type TicketStatus = "open" | "triaged" | "in_progress" | "resolved" | "wontfix" | "duplicate";
+
+/** Statuses that mean "done with": not counted as open, never "waiting on us". */
+export const CLOSED_STATUSES: ReadonlySet<string> = new Set(["resolved", "wontfix", "duplicate"]);
+
+export interface ThreadMessage {
+  sender: "user" | "team";
+  body: string;
+  at: string;
+}
+
 export interface FeedbackTicket {
   id: string;
   type: "bug" | "idea" | "other";
-  status: "open" | "triaged" | "resolved" | "wontfix";
+  status: TicketStatus;
   message: string;
   dashboardTitle: string | null;
   dashboardType: string | null;
@@ -16,6 +27,16 @@ export interface FeedbackTicket {
   createdAt: string;
   replyCount: number;
   lastSender: "user" | "team" | null;
+  /** Thread after the original message, oldest first. */
+  messages: ThreadMessage[];
+  /** Last time anyone wrote on the ticket (the ticket itself counts). */
+  lastActivityAt: string;
+  /**
+   * When the tester started waiting on us: the first tester message after the
+   * team's last reply, or the ticket itself when the team never replied.
+   * null = the team spoke last (or the ticket is closed).
+   */
+  waitingSince: string | null;
 }
 
 export interface DemandRow {
@@ -49,6 +70,8 @@ export interface FeedbackData {
   connectorRequests: CustomRequestRow[];
   reminderDemand: DemandRow[];
   reminderIdeas: IdeaRow[];
+  /** Queries that failed (shown as a one-line notice; the rest still renders). */
+  errors: string[];
 }
 
 // Map of reminder capability key → friendly label (mirrors the app's Reminders
@@ -75,16 +98,41 @@ async function buildEmailMap(): Promise<Map<string, string>> {
   return map;
 }
 
+type MessageRow = { feedback_id: string; sender: "user" | "team"; body: string | null; created_at: string };
+
+/**
+ * Every thread message, oldest first. Paged: PostgREST caps a response at the
+ * project's max-rows (usually 1000), and an ascending capped read would drop
+ * the NEWEST replies, which is exactly what "waiting on us" depends on.
+ */
+async function fetchMessages(
+  db: NonNullable<typeof supabaseAppAdmin>,
+): Promise<{ data: MessageRow[]; error: { message: string } | null }> {
+  const PAGE = 1000;
+  const all: MessageRow[] = [];
+  for (let from = 0; from < 20_000; from += PAGE) {
+    const { data, error } = await db
+      .from("feedback_messages")
+      .select("feedback_id, sender, body, created_at")
+      .order("created_at", { ascending: true })
+      .range(from, from + PAGE - 1);
+    if (error) return { data: all, error };
+    all.push(...((data ?? []) as MessageRow[]));
+    if ((data ?? []).length < PAGE) break;
+  }
+  return { data: all, error: null };
+}
+
 export async function fetchFeedbackData(): Promise<FeedbackData | null> {
   if (!supabaseAppAdmin) return null;
   const db = supabaseAppAdmin;
 
   const [
     emailMap,
-    { data: feedbackRows },
-    { data: messageRows },
-    { data: connectorRows },
-    { data: reminderRows },
+    { data: feedbackRows, error: feedbackErr },
+    { data: messageRows, error: messageErr },
+    { data: connectorRows, error: connectorErr },
+    { data: reminderRows, error: reminderErr },
   ] = await Promise.all([
     buildEmailMap(),
     db
@@ -92,11 +140,7 @@ export async function fetchFeedbackData(): Promise<FeedbackData | null> {
       .select("id, user_id, type, status, message, dashboard_title, dashboard_type, app_version, created_at")
       .order("created_at", { ascending: false })
       .limit(2000),
-    db
-      .from("feedback_messages")
-      .select("feedback_id, sender, created_at")
-      .order("created_at", { ascending: true })
-      .limit(5000),
+    fetchMessages(db),
     db
       .from("connector_wishlist")
       .select("user_id, connector, is_custom, reason, created_at")
@@ -112,27 +156,44 @@ export async function fetchFeedbackData(): Promise<FeedbackData | null> {
   const emailOf = (userId: string): string | null =>
     emailMap.get(userId) ?? (userId ? `${userId.slice(0, 8)}…` : null);
 
-  // Thread stats per ticket.
-  const replyCount = new Map<string, number>();
-  const lastSender = new Map<string, "user" | "team">();
+  // Threads per ticket (rows arrive oldest first).
+  const threads = new Map<string, ThreadMessage[]>();
   for (const m of messageRows ?? []) {
-    replyCount.set(m.feedback_id, (replyCount.get(m.feedback_id) ?? 0) + 1);
-    lastSender.set(m.feedback_id, m.sender);
+    const list = threads.get(m.feedback_id) ?? [];
+    list.push({ sender: m.sender, body: m.body ?? "", at: m.created_at });
+    threads.set(m.feedback_id, list);
   }
 
-  const tickets: FeedbackTicket[] = (feedbackRows ?? []).map((f) => ({
-    id: f.id,
-    type: f.type,
-    status: f.status,
-    message: f.message,
-    dashboardTitle: f.dashboard_title,
-    dashboardType: f.dashboard_type,
-    appVersion: f.app_version,
-    email: emailOf(f.user_id),
-    createdAt: f.created_at,
-    replyCount: replyCount.get(f.id) ?? 0,
-    lastSender: lastSender.get(f.id) ?? null,
-  }));
+  const tickets: FeedbackTicket[] = (feedbackRows ?? []).map((f) => {
+    const messages = threads.get(f.id) ?? [];
+    const last = messages[messages.length - 1];
+    // Waiting = the tester has the last word. Walk back to the team's last
+    // reply; the tester's first message after it is when the wait began.
+    let waitingSince: string | null = null;
+    if (!CLOSED_STATUSES.has(f.status) && (!last || last.sender === "user")) {
+      waitingSince = f.created_at;
+      for (let i = messages.length - 1; i >= 0; i--) {
+        if (messages[i].sender === "team") break;
+        waitingSince = messages[i].at;
+      }
+    }
+    return {
+      id: f.id,
+      type: f.type,
+      status: f.status,
+      message: f.message,
+      dashboardTitle: f.dashboard_title,
+      dashboardType: f.dashboard_type,
+      appVersion: f.app_version,
+      email: emailOf(f.user_id),
+      createdAt: f.created_at,
+      replyCount: messages.length,
+      lastSender: last?.sender ?? null,
+      messages,
+      lastActivityAt: last?.at ?? f.created_at,
+      waitingSince,
+    };
+  });
 
   // Connector demand (hearts on listed connectors) + custom requests.
   const connectorWants = new Map<string, number>();
@@ -173,7 +234,7 @@ export async function fetchFeedbackData(): Promise<FeedbackData | null> {
 
   return {
     counts: {
-      openTickets: tickets.filter((t) => t.status === "open").length,
+      openTickets: tickets.filter((t) => !CLOSED_STATUSES.has(t.status)).length,
       totalTickets: tickets.length,
       connectorHearts,
       reminderVotes,
@@ -184,5 +245,11 @@ export async function fetchFeedbackData(): Promise<FeedbackData | null> {
     connectorRequests,
     reminderDemand: toDemand(reminderWants),
     reminderIdeas,
+    errors: [
+      feedbackErr && `Tickets: ${feedbackErr.message}`,
+      messageErr && `Replies: ${messageErr.message}`,
+      connectorErr && `Connector wishlist: ${connectorErr.message}`,
+      reminderErr && `Reminder wishlist: ${reminderErr.message}`,
+    ].filter((e): e is string => !!e),
   };
 }

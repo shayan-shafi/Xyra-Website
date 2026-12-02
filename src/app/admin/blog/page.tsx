@@ -1,40 +1,56 @@
 export const dynamic = "force-dynamic";
 
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import LoginForm from "../analytics/LoginForm";
-import AdminNav from "@/components/AdminNav";
+import { Card, Details, EmptyState, Page, PageHeader } from "../_ui";
 import { fetchBlogAdminData } from "./data";
 import BlogDashboard from "./BlogDashboard";
 
-export default async function BlogAdminPage() {
+export const metadata: Metadata = { title: "Blog" };
+
+export default async function BlogAdminPage({ searchParams }: { searchParams: { new?: string } }) {
   const token = cookies().get(ADMIN_COOKIE)?.value;
   if (!token || !isValidAdminToken(token)) {
     return <LoginForm />;
   }
 
-  const data = await fetchBlogAdminData();
+  let data: Awaited<ReturnType<typeof fetchBlogAdminData>> = null;
+  let error: string | null = null;
+  try {
+    data = await fetchBlogAdminData();
+  } catch (e) {
+    error = e instanceof Error ? e.message : String(e);
+  }
+
+  if (data) {
+    return (
+      <Page>
+        <BlogDashboard initialData={data} openNew={searchParams.new === "1"} />
+      </Page>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-gray-50 px-4 sm:px-6 lg:px-8 py-8" style={{ fontFamily: "system-ui, -apple-system, sans-serif" }}>
-      <div className="max-w-6xl mx-auto">
-        <AdminNav current="blog" />
-
-        <div className="mb-8 flex items-end justify-between gap-4">
-          <div>
-            <h1 className="font-[family-name:var(--font-playfair)] text-2xl text-gray-900">Blog</h1>
-            <p className="text-sm text-gray-500 mt-1">
-              Write, publish, and monitor SEO/GEO content. Posts go live at{" "}
-              <a href="/blog" target="_blank" className="underline hover:text-gray-700">
-                xyra.dev/blog
-              </a>
-              .
-            </p>
-          </div>
-        </div>
-
-        <BlogDashboard initialData={data} />
-      </div>
-    </div>
+    <Page>
+      <PageHeader title="Blog" meta="Posts live at xyra.dev/blog" />
+      <Card>
+        {error ? (
+          <EmptyState title="Couldn't load posts" hint={<code className="font-mono text-[12px]">{error}</code>} />
+        ) : (
+          <>
+            <EmptyState title="Site database isn't connected" hint="Add the site project's service-role key, then redeploy." />
+            <Details label="How to fix" bare>
+              <p className="text-[13px] text-ui-fg-2">
+                Set <code className="font-mono text-[12px]">SUPABASE_SERVICE_ROLE_KEY</code> (Supabase → site project → Settings → API →
+                service_role) in .env.local and Vercel, and run <code className="font-mono text-[12px]">supabase/setup.sql</code> so the{" "}
+                <code className="font-mono text-[12px]">blog_posts</code> table exists.
+              </p>
+            </Details>
+          </>
+        )}
+      </Card>
+    </Page>
   );
 }
