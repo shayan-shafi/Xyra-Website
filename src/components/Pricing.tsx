@@ -25,8 +25,8 @@ const SANS = "font-[family-name:var(--font-schibsted)]";
 const INK = "#141414";
 const CELL = 2;
 const FREE = 100;
-const FILL = [300, 5300]; // ms: the first 100 land, a node every half second
-const PACE = 10; // memories a second after that, on unlimited: a blue node a second
+const FILL = [300, 3800]; // ms: the first 100 land, a node every 0.35 sec
+const PACE = 30; // memories a second after that, on unlimited: three blue nodes a second
 
 const REFER_LIVE = false; // flip once refer-a-friend ships in the app
 const SHOW_REFER = REFER_LIVE || process.env.NODE_ENV === "development";
@@ -44,6 +44,8 @@ const ORBIT = 0.55;
 const RING = 0.28; // gap between orbits
 const ringSize = (ring: number) => FIRST + 4 * ring;
 const CLOSE = 1.35; // the ten-node brain, framed close
+// four outer rings of blue nodes (14+18+22+26 = 80) and the drawing stops growing
+const DRAW_MAX = FREE + 80 * PER_NODE;
 
 type Moon = { x: number; y: number; r: number; blue: boolean; ring: number; px: number; py: number }; // px,py: what it hangs off
 
@@ -173,11 +175,12 @@ function UnlimitedSide({ on, reduced }: { on: boolean; reduced: boolean }) {
   const spin = t / 1000;
   // pull back smoothly as the brain outgrows the frame
   const zoomRef = useRef(CLOSE);
-  const goal = Math.min(CLOSE, 0.94 / brain(m, spin).reach);
+  const drawn = Math.min(m, DRAW_MAX); // the count keeps climbing; the drawing stops at four outer rings
+  const goal = Math.min(CLOSE, 0.94 / brain(drawn, spin).reach);
   zoomRef.current = reduced ? goal : zoomRef.current + (goal - zoomRef.current) * 0.06;
   const zoom = zoomRef.current;
-  const ink = useMemo(() => brainField({ m, spin, zoom, part: "ink" }), [m, spin, zoom]);
-  const blue = useMemo(() => brainField({ m, spin, zoom, part: "blue" }), [m, spin, zoom]);
+  const ink = useMemo(() => brainField({ m: drawn, spin, zoom, part: "ink" }), [drawn, spin, zoom]);
+  const blue = useMemo(() => brainField({ m: drawn, spin, zoom, part: "blue" }), [drawn, spin, zoom]);
   return (
     <div className="flex h-full flex-col gap-4 p-6 sm:p-8">
       <Legend color={ACCENT}>unlimited</Legend>
