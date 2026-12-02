@@ -21,7 +21,16 @@ the middleware leaves on the normal home page (ads still get `/x`).
 Rules for `<content>`: lower case, letters, digits, `-`, `_`, `.`; up to 64
 characters. Anything else falls back to the default (`bio` / `profile`).
 Extra query params on the short link are passed through, and an explicit
-`utm_*` on it wins: `xyra.dev/go/ig/bio?utm_campaign=launch`.
+`utm_*` on it wins: `xyra.dev/go/ig/bio?utm_campaign=launch`. (On an X link,
+changing `utm_campaign` away from `organic` sends the visitor to the X ad
+landing page instead of the home page.)
+
+## For the app side
+
+The sign-up link contract (`ft_source ft_medium ft_campaign ft_content ft_ref
+ft_landing ft_at ft_vid lt_ref`, next to `src` and `utm_*`) is documented in
+`src/lib/classifySource.ts`. `ft_landing` is a path, so it contains `/`, and
+`ft_at` is an ISO timestamp: the app's sanitizer must accept both.
 
 ## Recipes
 
