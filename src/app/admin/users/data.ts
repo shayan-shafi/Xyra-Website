@@ -1,6 +1,28 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { fetchAll } from "@/lib/fetchAll";
+import { normalizeSource } from "@/lib/analyticsSource";
+import { accountAttribution } from "@/lib/classifySource";
+
+// Acquisition source, one model for every admin tab (src/lib/classifySource.ts):
+//   account made through xyra.dev → its first touch from signup_attribution
+//     (ft_* since 2026-12, else the utm tags at the button); a site visit with
+//     no signal at all is "direct"
+//   any other account → its waitlist row's first touch if it has one, else
+//     "unknown · <what the app stored>" (invite code, phone app, web sign-in)
+//   waitlist-only rows → the waitlist row's first touch
+type WaitlistTouch = { first_utm_source: string | null; first_utm_medium?: string | null; first_referrer?: string | null; referred_by: string | null };
+function waitlistSource(w: WaitlistTouch): string | null {
+  const src = normalizeSource(w.first_utm_source, w.first_referrer ?? null, { utmMedium: w.first_utm_medium ?? null });
+  if (src !== "direct") return src;
+  return w.referred_by ? "referral · code" : null;
+}
+function accountSource(meta: Record<string, unknown> | undefined, provider: string | null, wl: WaitlistTouch | undefined): string {
+  const a = accountAttribution(meta, provider);
+  if (a.fromSite) return normalizeSource(a.first.utm_source, a.first.ref, { utmMedium: a.first.utm_medium });
+  const fromWaitlist = wl ? waitlistSource(wl) : null;
+  return fromWaitlist ?? `unknown · ${a.unknownReason}`;
+}
 
 // Data layer for the admin Users tab — the alpha roster.
 //
@@ -216,6 +238,8 @@ export async function fetchUsersData(): Promise<UsersData | null> {
           name: string | null;
           created_at: string;
           first_utm_source: string | null;
+          first_utm_medium?: string | null;
+          first_referrer?: string | null;
           referred_by: string | null;
           alpha_status?: string | null;
           alpha_invited_at?: string | null;
@@ -224,7 +248,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
           // alpha_* columns exist only after setup.sql §7 — fall back gracefully.
           const full = await supabaseAdmin!
             .from("waitlist")
-            .select("id, email, name, created_at, first_utm_source, referred_by, alpha_status, alpha_invited_at, admin_notes")
+            .select("id, email, name, created_at, first_utm_source, first_utm_medium, first_referrer, referred_by, alpha_status, alpha_invited_at, admin_notes")
             .range(from, to);
           if (!full.error) return full;
           return supabaseAdmin!
@@ -364,7 +388,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       waitlistedAt: wl?.created_at ?? null,
       alphaStatus: wl?.alpha_status ?? null,
       alphaInvitedAt: wl?.alpha_invited_at ?? null,
-      source: wl ? wl.first_utm_source ?? (wl.referred_by ? "referral" : "direct") : null,
+      source: accountSource(u.user_metadata, provider, wl),
       adminNotes: wl?.admin_notes ?? null,
     });
   }
@@ -410,7 +434,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       waitlistedAt: w.created_at,
       alphaStatus: w.alpha_status ?? null,
       alphaInvitedAt: w.alpha_invited_at ?? null,
-      source: w.first_utm_source ?? (w.referred_by ? "referral" : "direct"),
+      source: waitlistSource(w) ?? "direct",
       adminNotes: w.admin_notes ?? null,
     });
   }
