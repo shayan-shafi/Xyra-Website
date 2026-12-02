@@ -18,6 +18,8 @@ export interface InviteInfo {
   org?: boolean;
   /** A club's code (ACM SIGCHI, Agentic AI UIUC, ...): the page welcomes its members. */
   club?: boolean;
+  /** A partner's handout (QUWA from QUWA Labs, 2026-12-02): the page thanks the partner, never welcomes its "members". */
+  sponsor?: boolean;
   /** Extra free memories the code gives (friend invites and org codes). */
   bonus?: number;
 }
@@ -37,11 +39,11 @@ export async function lookupInvite(code: string): Promise<InviteInfo | null> {
       cache: "no-store",
     });
     if (!res.ok) return null;
-    const v = (await res.json()) as { first_name?: string; open?: boolean; org?: boolean; club?: boolean; bonus?: number } | null;
+    const v = (await res.json()) as { first_name?: string; open?: boolean; org?: boolean; club?: boolean; sponsor?: boolean; bonus?: number } | null;
     if (!v || typeof v !== "object") return null;
     const name = String(v.first_name ?? "").trim();
     return v.org
-      ? { firstName: name, open: v.open !== false, org: true, club: v.club === true, bonus: Number(v.bonus) || 50 }
+      ? { firstName: name, open: v.open !== false, org: true, club: v.club === true, sponsor: v.sponsor === true, bonus: Number(v.bonus) || 50 }
       : { firstName: name.toLowerCase(), open: v.open !== false, bonus: 50 };
   } catch {
     return null;
