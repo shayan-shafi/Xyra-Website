@@ -1,0 +1,175 @@
+/*
+ * Admin design tokens. Scoped to .ui-root (set by src/app/admin/layout.tsx) so
+ * nothing leaks into the marketing site. Colours are RGB channels so Tailwind
+ * can apply alpha: bg-ui-accent/10 → rgb(var(--ui-accent) / 0.1).
+ * In SVG use style={{ fill: "rgb(var(--ui-series-1))" }}.
+ *
+ * Theme: follows the OS by default; data-theme="light" | "dark" on .ui-root
+ * (set by the shell's theme toggle) wins both ways.
+ * Spec + rationale: docs/admin-design/SPEC.md §3.
+ */
+
+.ui-root {
+  color-scheme: light;
+
+  /* surfaces */
+  --ui-canvas: 247 246 243;     /* #f7f6f3 page plane */
+  --ui-surface: 255 255 255;    /* cards, tables */
+  --ui-sunken: 241 240 236;     /* table header, hovered row, code chips */
+  --ui-line: 230 228 222;       /* hairlines */
+  --ui-line-strong: 211 209 201;/* control borders, axis baseline */
+
+  /* ink */
+  --ui-fg: 22 22 22;            /* #161616 primary — 16.7:1 on canvas */
+  --ui-fg-2: 79 78 74;          /* #4f4e4a secondary — 7.7:1 */
+  --ui-muted: 111 109 102;      /* #6f6d66 labels/axes — 4.8:1 */
+
+  /* the one accent: data series 1, links, focus */
+  --ui-accent: 42 120 214;      /* #2a78d6 marks */
+  --ui-accent-text: 31 99 184;  /* #1f63b8 text/links — 5.9:1 */
+
+  /* semantic: text steps clear 4.5:1; *-bg are tints for pills/banners */
+  --ui-good: 15 122 46;         /* #0f7a2e */
+  --ui-good-bg: 230 243 233;
+  --ui-bad: 192 53 47;          /* #c0352f */
+  --ui-bad-bg: 250 234 232;
+  --ui-warn: 138 90 0;          /* #8a5a00 */
+  --ui-warn-bg: 252 242 218;
+  --ui-warn-mark: 250 178 25;   /* #fab219 icon/marker only, never text */
+
+  /* categorical — fixed order, validated (dataviz validator: CVD ΔE ≥ 9.1 adjacent) */
+  --ui-series-1: 42 120 214;    /* blue    #2a78d6 */
+  --ui-series-2: 235 104 52;    /* orange  #eb6834 */
+  --ui-series-3: 27 175 122;    /* aqua    #1baf7a */
+  --ui-series-4: 237 161 0;     /* yellow  #eda100 */
+  --ui-series-5: 232 123 164;   /* magenta #e87ba4 */
+  --ui-series-6: 98 80 214;     /* violet  #6250d6 */
+  --ui-series-other: 168 166 158; /* "other"/unknown — neutral, never a hue */
+  --ui-series-prev: 199 197 189;  /* previous-period comparison line */
+  --ui-grid: 236 234 228;
+
+  --ui-shadow-pop: 0 12px 32px -12px rgb(0 0 0 / 0.22), 0 0 0 1px rgb(var(--ui-line));
+  --ui-scrim: 0 0 0 / 0.28;
+
+  background: rgb(var(--ui-canvas));
+  color: rgb(var(--ui-fg));
+}
+
+/* Dark: its own steps, validated against #18181a (not an automatic flip). */
+@media (prefers-color-scheme: dark) {
+  .ui-root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --ui-canvas: 15 15 16;
+    --ui-surface: 24 24 26;
+    --ui-sunken: 34 34 37;
+    --ui-line: 42 42 45;
+    --ui-line-strong: 62 62 66;
+    --ui-fg: 239 238 233;
+    --ui-fg-2: 195 194 185;
+    --ui-muted: 143 141 134;
+    --ui-accent: 57 135 229;
+    --ui-accent-text: 106 166 240;
+    --ui-good: 76 199 100;
+    --ui-good-bg: 22 48 30;
+    --ui-bad: 240 117 117;
+    --ui-bad-bg: 58 28 28;
+    --ui-warn: 240 180 41;
+    --ui-warn-bg: 52 40 14;
+    --ui-warn-mark: 250 178 25;
+    --ui-series-1: 57 135 229;
+    --ui-series-2: 217 89 38;
+    --ui-series-3: 25 158 112;
+    --ui-series-4: 201 133 0;
+    --ui-series-5: 213 81 129;
+    --ui-series-6: 144 133 233;
+    --ui-series-other: 110 109 104;
+    --ui-series-prev: 82 81 78;
+    --ui-grid: 38 38 41;
+    --ui-shadow-pop: 0 12px 32px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(var(--ui-line));
+    --ui-scrim: 0 0 0 / 0.55;
+  }
+}
+.ui-root[data-theme="dark"] {
+  color-scheme: dark;
+  --ui-canvas: 15 15 16;
+  --ui-surface: 24 24 26;
+  --ui-sunken: 34 34 37;
+  --ui-line: 42 42 45;
+  --ui-line-strong: 62 62 66;
+  --ui-fg: 239 238 233;
+  --ui-fg-2: 195 194 185;
+  --ui-muted: 143 141 134;
+  --ui-accent: 57 135 229;
+  --ui-accent-text: 106 166 240;
+  --ui-good: 76 199 100;
+  --ui-good-bg: 22 48 30;
+  --ui-bad: 240 117 117;
+  --ui-bad-bg: 58 28 28;
+  --ui-warn: 240 180 41;
+  --ui-warn-bg: 52 40 14;
+  --ui-warn-mark: 250 178 25;
+  --ui-series-1: 57 135 229;
+  --ui-series-2: 217 89 38;
+  --ui-series-3: 25 158 112;
+  --ui-series-4: 201 133 0;
+  --ui-series-5: 213 81 129;
+  --ui-series-6: 144 133 233;
+  --ui-series-other: 110 109 104;
+  --ui-series-prev: 82 81 78;
+  --ui-grid: 38 38 41;
+  --ui-shadow-pop: 0 12px 32px -12px rgb(0 0 0 / 0.7), 0 0 0 1px rgb(var(--ui-line));
+  --ui-scrim: 0 0 0 / 0.55;
+}
+
+.ui-root {
+  font-family: var(--font-ui), ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  font-feature-settings: "ss03" 0;
+}
+
+/* Big standalone numbers: proportional figures, slightly condensed. */
+.ui-root .ui-figure {
+  font-stretch: 92%;
+  letter-spacing: -0.02em;
+  font-variant-numeric: proportional-nums;
+}
+/* Columns of numbers: tabular so digits align. */
+.ui-root .ui-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.ui-root ::selection {
+  background: rgb(var(--ui-accent) / 0.22);
+  color: inherit;
+}
+
+.ui-root :focus-visible {
+  outline: 2px solid rgb(var(--ui-accent));
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* Native <details> disclosure: hide the default marker, we draw a chevron. */
+.ui-root summary::-webkit-details-marker { display: none; }
+.ui-root summary { list-style: none; }
+
+/* Skeleton shimmer, disabled for reduced motion. */
+@keyframes ui-shimmer {
+  0% { background-position: -200px 0; }
+  100% { background-position: calc(200px + 100%) 0; }
+}
+.ui-root .ui-skeleton {
+  background: linear-gradient(90deg, rgb(var(--ui-sunken)) 0, rgb(var(--ui-line)) 60px, rgb(var(--ui-sunken)) 120px) no-repeat;
+  background-size: 200px 100%;
+  background-color: rgb(var(--ui-sunken));
+  animation: ui-shimmer 1.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ui-root .ui-skeleton { animation: none; }
+  .ui-root * { scroll-behavior: auto !important; }
+}
+
+.ui-root ::-webkit-scrollbar-track { background: transparent; }
+.ui-root ::-webkit-scrollbar-thumb { background: rgb(var(--ui-line-strong)); }
