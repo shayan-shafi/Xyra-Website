@@ -232,15 +232,7 @@ export default function FeedbackView({ data, now }: { data: FeedbackData; now: n
             />
             <KpiTile
               label="Most wanted"
-              value={
-                topConnector ? (
-                  <span className="block max-w-[8ch] truncate sm:max-w-[12ch]" title={topConnector.label}>
-                    {topConnector.label}
-                  </span>
-                ) : (
-                  "—"
-                )
-              }
+              value={topConnector ? topConnector.label : "—"}
               info="The listed connector with the most hearts on the app's connector wishlist."
               foot={topConnector ? `${count(topConnector.wants, "heart")} · ${data.counts.connectorHearts} total` : "no hearts yet"}
               href={topConnector ? "#wishlist" : undefined}

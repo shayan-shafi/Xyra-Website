@@ -1,5 +1,6 @@
 import {
   ActionList,
+  Approx,
   BarList,
   DataTable,
   Details,
@@ -12,6 +13,7 @@ import {
   Overview,
   Section,
   SMALL_N,
+  SplitBar,
   Stack,
   TrendChart,
   doThis,
@@ -21,7 +23,7 @@ import {
   type Row,
 } from "../_ui";
 import { fmtWait } from "../users/activation";
-import { Approx, KIND_COLOR, KIND_LONG, SplitBar, TOUR_META } from "../users/ui";
+import { KIND_COLOR, KIND_LONG, TOUR_META } from "../users/ui";
 import {
   cohortGrid,
   first72,

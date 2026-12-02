@@ -3,8 +3,15 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, X } from "lucide-react";
 import { parseGallery, serializeGallery, type GalleryImage } from "@/lib/growthEmailTemplates";
-import { Button, InfoTip, Notice, buttonClass, cx } from "../../_ui";
-import { inputCls } from "./ui";
+import {
+  Button,
+  InfoTip,
+  Input,
+  Notice,
+  Textarea,
+  buttonClass,
+  cx,
+} from "../../_ui";
 
 // Composer inputs: a textarea that grows, and the single / multi image fields.
 // Uploads go to a PUBLIC bucket, so a picked or dropped file is never sent
@@ -40,12 +47,12 @@ export function AutoTextarea({
     el.style.height = `${el.scrollHeight + 2}px`;
   }, [value]);
   return (
-    <textarea
+    <Textarea
       id={id}
       ref={ref}
       rows={minRows}
       disabled={disabled}
-      className={cx(inputCls, "resize-none overflow-hidden leading-relaxed", className)}
+      className={cx("resize-none overflow-hidden leading-relaxed", className)}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       placeholder={placeholder}
@@ -169,7 +176,7 @@ export function ImageField({ id, value, onChange, ready }: { id?: string; value:
     <div className="flex flex-col gap-2">
       <Uploader ready={ready} onUploaded={onChange} />
       <div className="flex items-center gap-2">
-        <input id={id} className={inputCls} value={value} onChange={(e) => onChange(e.target.value)} placeholder="https://… public image URL" />
+        <Input id={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder="https://… public image URL" />
         {value && (
           <Button size="sm" variant="ghost" onClick={() => onChange("")} aria-label="Remove image">
             <X size={14} aria-hidden="true" />
@@ -230,9 +237,8 @@ export function ImageGalleryField({ id, value, onChange, ready }: { id?: string;
     <div className="flex flex-col gap-2">
       <Uploader ready={ready} multi onUploaded={(url) => append({ url, alt: "", caption: "" })} />
       <div className="flex gap-2">
-        <input
+        <Input
           id={id}
-          className={inputCls}
           value={manualUrl}
           onChange={(e) => setManualUrl(e.target.value)}
           onKeyDown={(e) => {
@@ -241,8 +247,7 @@ export function ImageGalleryField({ id, value, onChange, ready }: { id?: string;
               addManual();
             }
           }}
-          placeholder="https://… public image URL"
-        />
+          placeholder="https://… public image URL" />
         <Button size="md" onClick={addManual}>
           Add
         </Button>
@@ -256,8 +261,8 @@ export function ImageGalleryField({ id, value, onChange, ready }: { id?: string;
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={img.url} alt={img.alt || `Image ${i + 1}`} className="h-14 w-14 shrink-0 rounded border border-ui-line object-cover" />
               <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <input className={inputCls} value={img.alt} onChange={(e) => patch(i, { alt: e.target.value })} placeholder="Alt text (optional)" aria-label={`Alt text for image ${i + 1}`} />
-                <input className={inputCls} value={img.caption} onChange={(e) => patch(i, { caption: e.target.value })} placeholder="Caption (optional)" aria-label={`Caption for image ${i + 1}`} />
+                <Input value={img.alt} onChange={(e) => patch(i, { alt: e.target.value })} placeholder="Alt text (optional)" aria-label={`Alt text for image ${i + 1}`} />
+                <Input value={img.caption} onChange={(e) => patch(i, { caption: e.target.value })} placeholder="Caption (optional)" aria-label={`Caption for image ${i + 1}`} />
               </div>
               <div className="flex shrink-0 flex-col items-center gap-0.5">
                 <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className={buttonClass("ghost", "sm", "px-1.5")} aria-label={`Move image ${i + 1} up`}>

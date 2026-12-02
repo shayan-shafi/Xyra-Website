@@ -1,9 +1,23 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, CellStack, DataTable, Fields, Pill, Stack, fmtDate, type Column, type Row, type Tone } from "../_ui";
+import {
+  Button,
+  CellStack,
+  Chip,
+  DataTable,
+  Fields,
+  HourStrip,
+  Pill,
+  Stack,
+  StatusLine,
+  fmtDate,
+  type Column,
+  type Row,
+  type Tone,
+} from "../_ui";
 import { outcome72, type Outcome72, type RetentionUser } from "./metrics";
-import { Chip, FirstActionCell, HourStrip, Timeline } from "../users/ui";
+import { ActivationTimeline, FirstActionCell } from "../users/ui";
 
 // 72-hour tracker: everyone in the period, their first three days hour by
 // hour, and where they landed. "#tracker-quiet" (from Do this) opens it on
@@ -114,7 +128,7 @@ export default function Tracker({ users, now }: { users: RetentionUser[]; now: n
       sort: { who: u.name ?? u.email, signed: new Date(u.signedUpAt).getTime(), outcome: RANK[o], first: u.act.firstSecs, days: u.activeDays.length },
       detail: (
         <Stack>
-          <Timeline act={u.act} now={now} />
+          <ActivationTimeline act={u.act} now={now} />
           <div>
             <p className="mb-1.5 text-[13px] font-medium text-ui-fg-2">First 72 hours</p>
             <div className="overflow-x-auto">
@@ -156,11 +170,7 @@ export default function Tracker({ users, now }: { users: RetentionUser[]; now: n
             Copy emails
           </Button>
         </div>
-        {msg && (
-          <p className="w-full text-[12px] text-ui-fg-2" role="status">
-            {msg}
-          </p>
-        )}
+        <StatusLine status={msg ? { tone: "info", text: msg } : null} className="w-full" />
       </div>
       <DataTable
         key={seg}

@@ -2,6 +2,7 @@
 
 import { useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { Button, Input } from "../_ui";
 
 // Admin password gate (used by every /admin page). Styled with the admin
 // tokens from the layout; behaviour unchanged: POST /api/admin/login, then
@@ -44,7 +45,7 @@ export default function LoginForm() {
         <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
           <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ui-fg-2">
             Password
-            <input
+            <Input
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
@@ -52,7 +53,7 @@ export default function LoginForm() {
               autoComplete="current-password"
               aria-invalid={!!error}
               aria-describedby={error ? "login-error" : undefined}
-              className="h-9 rounded-md border border-ui-line-strong bg-ui-surface px-3 text-[14px] font-normal text-ui-fg outline-none focus:border-ui-accent"
+              className="h-9 px-3 font-normal"
               required
             />
           </label>
@@ -61,13 +62,9 @@ export default function LoginForm() {
               {error}
             </p>
           )}
-          <button
-            type="submit"
-            disabled={loading}
-            className="h-9 rounded-md bg-ui-fg text-[14px] font-medium text-ui-surface transition-colors hover:bg-ui-fg/85 disabled:opacity-50"
-          >
+          <Button type="submit" variant="primary" disabled={loading} className="h-9">
             {loading ? "Checking…" : "Log in"}
-          </button>
+          </Button>
         </form>
       </div>
     </main>

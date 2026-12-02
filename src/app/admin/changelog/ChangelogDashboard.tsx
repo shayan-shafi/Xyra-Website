@@ -6,8 +6,10 @@ import type { ShipEvent, ShipKind, SummaryItem } from "@/lib/changelog";
 import {
   ActionList,
   Button,
+  ConfirmButton,
   Delta,
   EmptyState,
+  Input,
   KpiRow,
   KpiTile,
   Notice,
@@ -17,16 +19,19 @@ import {
   Section,
   Segmented,
   Stack,
+  StatusLine,
+  Swatch,
+  Textarea,
   TrendChart,
   count,
-  cx,
   doThis,
   fmtDayKey,
   fmtInt,
   fmtPct,
   type Action,
+  type Status,
+  type TrendMarker,
 } from "../_ui";
-import { ReleaseChart, type ReleaseMarker } from "./ReleaseChart";
 import type { ChangelogData, Compare, PendingPhone } from "./data";
 
 // Changelog: what shipped, and did it move anything? SPEC §9.10.
@@ -106,14 +111,10 @@ function CompareChips({ c }: { c: Compare }) {
 
 // ── one release ─────────────────────────────────────────────────────────────
 
-const fieldCls =
-  "w-full rounded-md border border-ui-line-strong bg-ui-surface px-2.5 py-1.5 text-[14px] text-ui-fg placeholder:text-ui-muted focus:border-ui-accent focus:outline-none";
-
 function ReleaseCard({ e }: { e: ShipEvent }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
-  const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState<null | "save" | "summary">(null);
   const [err, setErr] = useState<string | null>(null);
   const [headline, setHeadline] = useState(e.summary?.headline ?? "");
@@ -138,7 +139,6 @@ function ReleaseCard({ e }: { e: ShipEvent }) {
     setHeadline(e.summary?.headline ?? "");
     setDraft(TYPES.map((t) => (e.summary?.items ?? []).filter((i) => i.type === t).map((i) => i.text).join("\n")));
     setNote(e.note ?? "");
-    setConfirming(false);
     setEditing(true);
   };
 
@@ -151,7 +151,6 @@ function ReleaseCard({ e }: { e: ShipEvent }) {
 
   const writeSummary = () =>
     run("summary", async () => {
-      setConfirming(false);
       if (e.summary_edited) {
         await post("/admin/changelog/save", { id: e.id, resetSummary: true });
       }
@@ -201,24 +200,24 @@ function ReleaseCard({ e }: { e: ShipEvent }) {
         <div className="mt-2.5 flex flex-col gap-2.5">
           <label className="block">
             <span className="mb-1 block text-[12px] font-medium text-ui-fg-2">Headline</span>
-            <input value={headline} onChange={(x) => setHeadline(x.target.value)} className={fieldCls} autoFocus />
+            <Input value={headline} onChange={(x) => setHeadline(x.target.value)} autoFocus />
           </label>
           {TYPES.map((t, i) => (
             <label key={t} className="block">
               <span className="mb-1 block text-[12px] font-medium text-ui-fg-2">
                 {SECTION_LABEL[t]} <span className="font-normal text-ui-muted">· one per line</span>
               </span>
-              <textarea
+              <Textarea
                 value={draft[i]}
                 rows={Math.max(2, draft[i].split("\n").length)}
                 onChange={(x) => setDraft((d) => d.map((v, j) => (j === i ? x.target.value : v)))}
-                className={cx(fieldCls, "resize-y text-[13px]")}
+                className="resize-y text-[13px]"
               />
             </label>
           ))}
           <label className="block">
             <span className="mb-1 block text-[12px] font-medium text-ui-fg-2">Note</span>
-            <textarea value={note} rows={2} onChange={(x) => setNote(x.target.value)} className={cx(fieldCls, "resize-y text-[13px]")} />
+            <Textarea value={note} rows={2} onChange={(x) => setNote(x.target.value)} className="resize-y text-[13px]" />
           </label>
         </div>
       )}
@@ -233,23 +232,6 @@ function ReleaseCard({ e }: { e: ShipEvent }) {
               Cancel
             </Button>
           </>
-        ) : confirming ? (
-          <span
-            role="group"
-            aria-label="Confirm rewrite"
-            className="flex flex-wrap items-center gap-1.5 rounded-md bg-ui-sunken px-2 py-1"
-            onKeyDown={(k) => k.key === "Escape" && setConfirming(false)}
-          >
-            <span className="text-[13px] text-ui-fg">
-              {e.summary_edited ? "Throw away your hand edits for a new AI summary?" : "Replace this summary with a new AI one?"}
-            </span>
-            <Button size="sm" variant={e.summary_edited ? "danger" : "secondary"} onClick={writeSummary} autoFocus>
-              {e.summary_edited ? "Replace my edits" : "Rewrite"}
-            </Button>
-            <Button size="sm" variant="ghost" onClick={() => setConfirming(false)}>
-              {e.summary_edited ? "Keep mine" : "Cancel"}
-            </Button>
-          </span>
         ) : (
           <>
             {e.commits.length > 0 && (
@@ -261,9 +243,23 @@ function ReleaseCard({ e }: { e: ShipEvent }) {
               Edit
             </Button>
             {e.commits.length > 0 && (
-              <Button size="sm" variant="ghost" disabled={!!busy} onClick={() => (e.summary ? setConfirming(true) : writeSummary())}>
-                {busy === "summary" ? "Writing…" : e.summary ? "Rewrite…" : "Write summary"}
-              </Button>
+              e.summary ? (
+                <ConfirmButton
+                  variant="ghost"
+                  disabled={!!busy}
+                  question={e.summary_edited ? "Throw away your hand edits for a new AI summary?" : "Replace this summary with a new AI one?"}
+                  confirmLabel={e.summary_edited ? "Replace my edits" : "Rewrite"}
+                  confirmVariant={e.summary_edited ? "danger" : "secondary"}
+                  cancelLabel={e.summary_edited ? "Keep mine" : "Cancel"}
+                  onConfirm={writeSummary}
+                >
+                  {busy === "summary" ? "Writing…" : "Rewrite…"}
+                </ConfirmButton>
+              ) : (
+                <Button size="sm" variant="ghost" disabled={!!busy} onClick={writeSummary}>
+                  {busy === "summary" ? "Writing…" : "Write summary"}
+                </Button>
+              )
             )}
           </>
         )}
@@ -320,7 +316,7 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
   const router = useRouter();
   const [filter, setFilter] = useState<Filter>("all");
   const [busy, setBusy] = useState(false);
-  const [msg, setMsg] = useState<{ tone: "info" | "bad"; text: string } | null>(null);
+  const [msg, setMsg] = useState<Status | null>(null);
   const [showAll, setShowAll] = useState(false);
 
   const live = data.events.filter((e) => e.status !== "failed");
@@ -336,7 +332,7 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
 
   // markers for the chart: per day, one per kind (respecting the filter)
   const markers = useMemo(() => {
-    const m: Record<string, ReleaseMarker[]> = {};
+    const m: Record<string, TrendMarker[]> = {};
     for (const k of KINDS) {
       if (filter !== "all" && filter !== k.key) continue;
       for (const e of data.events) {
@@ -345,7 +341,7 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
         const list = (m[d] ??= []);
         let mk = list.find((x) => x.key === k.key);
         if (!mk) list.push((mk = { key: k.key, color: kindColor(k.key), label: k.label, items: [] }));
-        mk.items.push(headlineOf(e));
+        (mk.items ??= []).push(headlineOf(e));
       }
     }
     return m;
@@ -474,9 +470,7 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
         title="Changelog"
         meta={`${count(data.events.length, "release")} in the last year`}
         actions={
-          <div className="max-w-[calc(100vw-32px)] overflow-x-auto [scrollbar-width:none]">
-            <Segmented label="Release kind" options={filterOptions} value={filter} onChange={setFilter} />
-          </div>
+          <Segmented label="Release kind" options={filterOptions} value={filter} onChange={setFilter} />
         }
       />
 
@@ -532,14 +526,25 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
                 <span className="hidden flex-wrap items-center gap-x-3 gap-y-0.5 text-[12px] sm:flex">
                   {KINDS.filter((k) => filter === "all" || filter === k.key).map((k) => (
                     <span key={k.key} className="inline-flex items-center gap-1">
-                      <span className="h-2 w-2 rounded-full" style={{ background: kindColor(k.key) }} aria-hidden="true" />
+                      <Swatch color={kindColor(k.key)} />
                       {k.short}
                     </span>
                   ))}
                 </span>
               }
             >
-              <ReleaseChart data={series} markers={markers} label="Active people per day, last 60 days, with release markers" />
+              <TrendChart
+                data={series.map((p) => ({ x: p.day, active: p.active, signups: p.signups, messages: p.messages }))}
+                series={[
+                  { key: "active", label: "Active people", kind: "area", color: 1 },
+                  { key: "signups", label: "Signups", kind: "tooltip" },
+                  { key: "messages", label: "Messages", kind: "tooltip" },
+                ]}
+                markers={markers}
+                height={240}
+                partialLast
+                label="Active people per day, last 60 days, with release markers"
+              />
             </Section>
             <Section title="Signups per day" info="New accounts per day, team left out. Today is faded (so far)." aside={`${fmtInt(series.reduce((n, p) => n + p.signups, 0))} in 60d`}>
               <TrendChart
@@ -575,19 +580,13 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
           aside={
             missing > 0 ? (
               <span className="flex items-center gap-2">
-                {msg && (
-                  <span role="status" className={cx("text-[12px]", msg.tone === "bad" ? "text-ui-bad" : "text-ui-muted")}>
-                    {msg.text}
-                  </span>
-                )}
+                <StatusLine status={msg} />
                 <Button id="write-missing" size="sm" disabled={busy} onClick={writeMissing} className="scroll-mt-24">
                   {busy ? "Writing…" : `Write ${Math.min(10, missing)} missing`}
                 </Button>
               </span>
             ) : msg ? (
-              <span role="status" className={cx("text-[12px]", msg.tone === "bad" ? "text-ui-bad" : "text-ui-muted")}>
-                {msg.text}
-              </span>
+              <StatusLine status={msg} />
             ) : (
               count(visible.length, "release")
             )

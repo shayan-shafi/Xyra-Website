@@ -1,16 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronRight, X } from "lucide-react";
 import {
   Button,
   CellStack,
+  Chip,
   DataTable,
   Fields,
+  Input,
   Pill,
   Segmented,
+  Select,
   Stack,
-
+  StatusLine,
+  count,
   fmtAgo,
   fmtDate,
   fmtInt,
@@ -19,7 +23,7 @@ import {
 } from "../_ui";
 import type { AlphaUser, UserStatus } from "./data";
 import { SEGMENTS } from "./signups";
-import { AI_LABEL, Chip, MODE_LABEL, PLAN_META, STATUS_META, Source, Timeline } from "./ui";
+import { AI_LABEL, ActivationTimeline, MODE_LABEL, PLAN_META, STATUS_META, Source } from "./ui";
 import { normalizeAiApp } from "./activation";
 
 // The roster: every account and waitlist row, filterable, with the actions
@@ -40,7 +44,6 @@ function csvCell(val: unknown): string {
 }
 
 // Checkbox inside a clickable row: don't let the click or Space open the drawer.
-const stop = (e: MouseEvent | KeyboardEvent) => e.stopPropagation();
 
 function AccountDetail({ u, now }: { u: AlphaUser; now: number }) {
   return (
@@ -50,7 +53,7 @@ function AccountDetail({ u, now }: { u: AlphaUser; now: number }) {
         {PLAN_META[u.plan].tone && <Pill tone={PLAN_META[u.plan].tone!}>{PLAN_META[u.plan].label}</Pill>}
         {u.internal && <Pill>team / test</Pill>}
       </div>
-      {u.act && <Timeline act={u.act} source={u.source} now={now} />}
+      {u.act && <ActivationTimeline act={u.act} source={u.source} now={now} />}
       <Fields
         items={[
           { label: "Last active", value: u.lastActiveAt ? `${fmtAgo(u.lastActiveAt, now)} · ${fmtDate(u.lastActiveAt)}` : "never" },
@@ -168,16 +171,6 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
   );
   const targets = useMemo(() => (selected.size > 0 ? filtered.filter((u) => selected.has(u.key)) : filtered), [filtered, selected]);
 
-  const toggle = useCallback((key: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-  }, []);
-  const allSelected = filtered.length > 0 && filtered.every((u) => selected.has(u.key));
-  const toggleAll = () => setSelected(allSelected ? new Set() : new Set(filtered.map((u) => u.key)));
 
   const activeFilters = [
     statusFilter ? { key: "status", label: STATUS_META[statusFilter].label, clear: () => setStatusFilter("") } : null,
@@ -255,7 +248,6 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
   const columns: Column[] =
     view === "accounts"
       ? [
-          { key: "pick", header: "" , className: "w-8" },
           { key: "who", header: "Person", sortable: true },
           { key: "status", header: "Status", sortable: true },
           { key: "plan", header: "Plan", sortable: true, hideBelow: "sm" },
@@ -266,7 +258,6 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
           { key: "signed", header: "Signed up", numeric: true, sortable: true, hideBelow: "lg" },
         ]
       : [
-          { key: "pick", header: "", className: "w-8" },
           { key: "who", header: "Person", sortable: true },
           { key: "status", header: "Status", sortable: true },
           { key: "joined", header: "Joined", numeric: true, sortable: true },
@@ -276,17 +267,6 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
 
   const STATUS_RANK: Record<UserStatus, number> = { active: 0, cooling: 1, dormant: 2, idle: 3, invited: 4, waitlist: 5 };
   const rows: Row[] = filtered.map((u) => {
-    const pick = (
-      <input
-        type="checkbox"
-        aria-label={`Select ${u.email}`}
-        checked={selected.has(u.key)}
-        onChange={() => toggle(u.key)}
-        onClick={stop}
-        onKeyDown={stop}
-        className="h-3.5 w-3.5 accent-[rgb(var(--ui-fg))]"
-      />
-    );
     const who = (
       <CellStack
         primary={
@@ -304,8 +284,8 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
       return {
         id: u.key,
         muted: u.internal,
+        selectLabel: `Select ${u.email}`,
         cells: {
-          pick,
           who,
           status,
           joined: fmtDate(u.waitlistedAt),
@@ -320,8 +300,8 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
     return {
       id: u.key,
       muted: u.internal,
+      selectLabel: `Select ${u.email}`,
       cells: {
-        pick,
         who,
         status,
         plan: PLAN_META[u.plan].tone ? <Pill tone={PLAN_META[u.plan].tone!}>{PLAN_META[u.plan].label}</Pill> : <span className="text-ui-muted">Free</span>,
@@ -371,13 +351,14 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
                   { value: "waitlist", label: "Waitlist", count: counts.waitlist },
                 ]}
               />
-              <input
+              <Input
+                size="sm"
                 type="search"
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search name, email, source"
                 aria-label="Search the roster"
-                className="h-7 min-w-0 flex-1 rounded-md border border-ui-line-strong bg-ui-surface px-2 text-[13px] text-ui-fg placeholder:text-ui-muted sm:max-w-[260px]"
+                className="w-auto flex-1 sm:max-w-[260px]"
               />
               <label className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-ui-fg-2" title="Team and test accounts (xyraconsult.com, test addresses, seeds) are hidden from every number on this page">
                 <input type="checkbox" checked={showTeam} onChange={(e) => setShowTeam(e.target.checked)} className="h-3.5 w-3.5" />
@@ -404,10 +385,6 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
             </div>
 
             <div className="flex flex-wrap items-center gap-2 border-t border-ui-line pt-2.5">
-              <label className="inline-flex items-center gap-1.5 text-[12px] text-ui-fg-2">
-                <input type="checkbox" checked={allSelected} onChange={toggleAll} disabled={filtered.length === 0} className="h-3.5 w-3.5" />
-                Select all
-              </label>
               <span className="ui-num text-[12px] text-ui-muted">
                 {fmtInt(filtered.length)} shown{selected.size > 0 && ` · ${selected.size} selected`}
               </span>
@@ -431,23 +408,20 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
                 <Button size="sm" variant="secondary" onClick={exportCsv} disabled={targets.length === 0}>
                   Export CSV
                 </Button>
-                <input
+                <Input
+                  size="sm"
                   value={groupName}
                   onChange={(e) => setGroupName(e.target.value)}
                   placeholder="Group name (optional)"
                   aria-label="Group name"
-                  className="h-7 w-40 rounded-md border border-ui-line-strong bg-ui-surface px-2 text-[12px] text-ui-fg placeholder:text-ui-muted"
+                  className="w-40"
                 />
                 <Button size="sm" variant="secondary" onClick={saveGroup} disabled={busy || targets.length === 0}>
                   {busy ? "Saving…" : "Save as group"}
                 </Button>
               </div>
             </div>
-            {msg && (
-              <p className="text-[12px] text-ui-fg-2" role="status">
-                {msg}
-              </p>
-            )}
+            <StatusLine status={msg ? { tone: "info", text: msg } : null} />
           </div>
           <DataTable
             key={view}
@@ -457,6 +431,7 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
             limit={25}
             empty={activeFilters.length ? "No one matches these filters" : "No one here yet"}
             caption="Roster"
+            selection={{ selected, onChange: setSelected }}
           />
         </div>
       )}

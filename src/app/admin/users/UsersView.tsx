@@ -2,6 +2,7 @@ import {
   ActionList,
   CellStack,
   DataTable,
+  DayStrip,
   Details,
   EmptyState,
   FunnelChart,
@@ -11,6 +12,8 @@ import {
   KpiTile,
   Overview,
   Section,
+  SMALL_N,
+  SplitBar,
   Stack,
   TrendChart,
   count,
@@ -19,14 +22,14 @@ import {
   fmtInt,
   fmtPct,
   sourceName,
-  SMALL_N,
   type Column,
   type Row,
+  type SplitPart,
 } from "../_ui";
 import type { UseMode, UsersData } from "./data";
 import { fmtWait, type ActionKind, type AiApp } from "./activation";
 import { USER_RANGES, ageDays, signedUpBetween, signupSeries, signupStats, usersRules, type Ratio, type UserRangeKey } from "./signups";
-import { AI_COLOR, AI_LABEL, MODE_LABEL, AiCell, DayStrip, FirstActionCell, KIND_COLOR, KIND_LABEL, NONE_COLOR, Platform, Source, SplitBar, TOUR_META, Timeline, TourCell, type SplitPart } from "./ui";
+import { AI_COLOR, AI_LABEL, MODE_LABEL, ActivationTimeline, AiCell, FirstActionCell, KIND_COLOR, KIND_LABEL, NONE_COLOR, Platform, Source, TOUR_META, TourCell } from "./ui";
 import Roster from "./Roster";
 
 // Users: who signed up, how their first days went, who's using xyra, and who
@@ -109,7 +112,7 @@ export default function UsersView({ data, range }: { data: UsersData; range: Use
         week: a?.activeDays7 ?? 0,
         signed: u.signedUpAt ? new Date(u.signedUpAt).getTime() : null,
       },
-      detail: a ? <Timeline act={a} source={u.source} now={now} /> : undefined,
+      detail: a ? <ActivationTimeline act={a} source={u.source} now={now} /> : undefined,
       detailTitle: u.name ?? u.email,
       detailSubtitle: u.name ? u.email : undefined,
     };

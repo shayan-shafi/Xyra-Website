@@ -7,25 +7,29 @@ import { parseRecipientText } from "@/lib/recipientParsing";
 import {
   Button,
   CellStack,
+  ConfirmButton,
   DataTable,
   Drawer,
   EmptyState,
+  Field,
   Fields,
+  Input,
   Notice,
   Pill,
   Section,
   Segmented,
   Skeleton,
   Stack,
-  buttonClass,
+  StatusLine,
+  Textarea,
   count,
   fmtDate,
   fmtInt,
   type Column,
   type Row,
+  type Status,
 } from "../../../_ui";
 import type { GroupSummary, GroupDetail, CampaignSummary } from "../recipient-groups/types";
-import { ConfirmButton, Field, FlashLine, inputCls, type Flash } from "../ui";
 
 // Recipient groups: reusable send lists. Groups only fill the Email Ops list;
 // nothing here sends. Delete and member removal ask first; Archive is the
@@ -63,8 +67,7 @@ function GroupEditor({ id, onChanged, onGone }: { id: number; onChanged: () => v
   const [desc, setDesc] = useState("");
   const [addPaste, setAddPaste] = useState("");
   const [busy, setBusy] = useState(false);
-  const [flash, setFlash] = useState<Flash | null>(null);
-  const [removing, setRemoving] = useState<string | null>(null);
+  const [flash, setFlash] = useState<Status | null>(null);
 
   const load = useCallback(async () => {
     setLoadErr(null);
@@ -162,15 +165,15 @@ function GroupEditor({ id, onChanged, onGone }: { id: number; onChanged: () => v
 
       <div className="flex flex-col gap-3">
         <Field label="Name" htmlFor={`g-name-${id}`} required missing={!name.trim()}>
-          <input id={`g-name-${id}`} className={inputCls} value={name} onChange={(e) => setName(e.target.value)} />
+          <Input id={`g-name-${id}`} value={name} onChange={(e) => setName(e.target.value)} />
         </Field>
         <Field label="Description" htmlFor={`g-desc-${id}`}>
-          <input id={`g-desc-${id}`} className={inputCls} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" />
+          <Input id={`g-desc-${id}`} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" />
         </Field>
         <Field label="Add people" htmlFor={`g-add-${id}`} info={PASTE_HINT}>
-          <textarea
+          <Textarea
             id={`g-add-${id}`}
-            className={`${inputCls} resize-y font-mono text-[12px]`}
+            className="font-mono text-[12px]"
             rows={3}
             value={addPaste}
             onChange={(e) => setAddPaste(e.target.value)}
@@ -200,50 +203,21 @@ function GroupEditor({ id, onChanged, onGone }: { id: number; onChanged: () => v
           <ul className="max-h-64 divide-y divide-ui-line overflow-y-auto rounded-md border border-ui-line" data-lenis-prevent>
             {detail.members.map((m) => (
               <li key={m.email} className="flex min-h-9 items-center gap-2 px-2.5 py-1 text-[13px]">
-                {removing === m.email ? (
-                  <div
-                    role="group"
-                    aria-label={`Remove ${m.email}`}
-                    className="flex w-full flex-wrap items-center gap-2"
-                    onKeyDown={(e) => {
-                      if (e.key === "Escape") setRemoving(null);
-                    }}
-                  >
-                    <span className="min-w-0 flex-1 truncate">
-                      Remove <span className="font-mono text-[12px]">{m.email}</span>?
-                    </span>
-                    <Button
-                      variant="danger"
-                      size="sm"
-                      disabled={busy}
-                      onClick={async () => {
-                        await patch({ removeEmails: [m.email] }, `Removed ${m.email}`);
-                        setRemoving(null);
-                      }}
-                    >
-                      Remove
-                    </Button>
-                    <Button variant="ghost" size="sm" onClick={() => setRemoving(null)} autoFocus>
-                      Cancel
-                    </Button>
-                  </div>
-                ) : (
-                  <>
-                    <span className="min-w-0 flex-1 truncate">
-                      <span className="font-mono text-[12px] text-ui-fg">{m.email}</span>
-                      {m.name && <span className="ml-2 text-ui-muted">{m.name}</span>}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setRemoving(m.email)}
-                      disabled={busy}
-                      className={buttonClass("ghost", "sm", "px-1.5 text-ui-muted hover:text-ui-bad")}
-                      aria-label={`Remove ${m.email}`}
-                    >
-                      <X size={14} aria-hidden="true" />
-                    </button>
-                  </>
-                )}
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="font-mono text-[12px] text-ui-fg">{m.email}</span>
+                  {m.name && <span className="ml-2 text-ui-muted">{m.name}</span>}
+                </span>
+                <ConfirmButton
+                  variant="ghost"
+                  className="px-1.5 text-ui-muted hover:text-ui-bad"
+                  disabled={busy}
+                  question="Remove from this group?"
+                  confirmLabel="Remove"
+                  onConfirm={() => void patch({ removeEmails: [m.email] }, `Removed ${m.email}`)}
+                >
+                  <X size={14} aria-hidden="true" />
+                  <span className="sr-only">Remove {m.email}</span>
+                </ConfirmButton>
               </li>
             ))}
           </ul>
@@ -265,7 +239,7 @@ function GroupEditor({ id, onChanged, onGone }: { id: number; onChanged: () => v
           Delete…
         </ConfirmButton>
       </div>
-      <FlashLine flash={flash} />
+      <StatusLine status={flash} />
     </Stack>
   );
 }
@@ -275,7 +249,7 @@ export default function RecipientGroups() {
   const [state, setState] = useState<"loading" | "ready" | "setup" | "error">("loading");
   const [error, setError] = useState<string | null>(null);
   const [scope, setScope] = useState<"active" | "all">("active");
-  const [flash, setFlash] = useState<Flash | null>(null);
+  const [flash, setFlash] = useState<Status | null>(null);
   const [busy, setBusy] = useState(false);
 
   // New group drawer
@@ -415,7 +389,7 @@ export default function RecipientGroups() {
 
   return (
     <Stack>
-      <FlashLine flash={flash} />
+      <StatusLine status={flash} />
       {state === "setup" && (
         <Notice tone="warn" more={<>Apply <code className="font-mono">supabase/setup.sql §12</code> (creates the growth_recipient_groups tables).</>}>
           Recipient groups need a one-time database setup
@@ -505,9 +479,9 @@ export default function RecipientGroups() {
                     <label htmlFor="from-campaign-name" className="sr-only">
                       Group name
                     </label>
-                    <input
+                    <Input
                       id="from-campaign-name"
-                      className={`${inputCls} sm:w-56`}
+                      className="sm:w-56"
                       value={naming.name}
                       onChange={(e) => setNaming({ key: c.campaignKey, name: e.target.value })}
                       autoFocus
@@ -554,15 +528,15 @@ export default function RecipientGroups() {
           }}
         >
           <Field label="Group name" htmlFor="new-name" required missing={!name.trim()}>
-            <input id="new-name" data-autofocus className={inputCls} value={name} onChange={(e) => setName(e.target.value)} placeholder="Alpha Group 1" />
+            <Input id="new-name" data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Alpha Group 1" />
           </Field>
           <Field label="Description" htmlFor="new-desc">
-            <input id="new-desc" className={inputCls} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" />
+            <Input id="new-desc" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" />
           </Field>
           <Field label="People" htmlFor="new-paste" info={PASTE_HINT}>
-            <textarea
+            <Textarea
               id="new-paste"
-              className={`${inputCls} resize-y font-mono text-[12px]`}
+              className="font-mono text-[12px]"
               rows={8}
               value={paste}
               onChange={(e) => setPaste(e.target.value)}

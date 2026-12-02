@@ -1,19 +1,23 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { useMemo, useState, type ChangeEvent } from "react";
 import { Search, SlidersHorizontal } from "lucide-react";
 import {
   Button,
   CellStack,
   DataTable,
+  Field,
   Fields,
+  Input,
   Pill,
+  Popover,
   Section,
   Segmented,
+  Select,
   SourceBadge,
   Stack,
-  buttonClass,
-  cx,
+  StatusLine,
+  count,
   fmtDate,
   fmtInt,
   type Column,
@@ -40,9 +44,6 @@ function csvCell(val: unknown): string {
   const s = String(val ?? "");
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
-
-const inputCls =
-  "h-8 rounded-md border border-ui-line-strong bg-ui-surface px-2 text-[13px] text-ui-fg placeholder:text-ui-muted focus-visible:outline focus-visible:outline-2 focus-visible:outline-ui-accent";
 
 function Answer({ label, text }: { label: string; text: string | null }) {
   return (
@@ -101,112 +102,79 @@ function MoreFilters({
   alphaStatuses: string[] | null;
 }) {
   const [open, setOpen] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-  const btn = useRef<HTMLButtonElement>(null);
-  const id = useId();
   const active = (Object.keys(NO_FILTERS) as (keyof Filters)[]).filter((k) => filters[k] !== NO_FILTERS[k]).length;
-
-  useEffect(() => {
-    if (!open) return;
-    function onDown(e: MouseEvent) {
-      if (box.current && !box.current.contains(e.target as Node)) setOpen(false);
-    }
-    function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape") {
-        setOpen(false);
-        btn.current?.focus();
-      }
-    }
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-    };
-  }, [open]);
 
   const set = (k: keyof Filters) => (e: ChangeEvent<HTMLInputElement | HTMLSelectElement>) =>
     setFilters({ ...filters, [k]: k === "minRefs" ? Math.max(0, parseInt(e.target.value) || 0) : e.target.value });
-  const label = "flex flex-col gap-1 text-[12px] font-medium text-ui-muted";
 
   return (
-    <div className="relative" ref={box}>
-      <button ref={btn} type="button" className={buttonClass("ghost", "sm")} aria-expanded={open} aria-controls={id} onClick={() => setOpen((v) => !v)}>
-        <SlidersHorizontal size={14} aria-hidden="true" />
-        More filters
-        {active > 0 && <span className="ui-num rounded bg-ui-fg px-1 text-[11px] leading-4 text-ui-surface">{active}</span>}
-      </button>
-      {open && (
-        <div
-          id={id}
-          role="group"
-          aria-label="More filters"
-          className="absolute left-0 top-full z-40 mt-1.5 w-[min(340px,calc(100vw-32px))] rounded-lg border border-ui-line bg-ui-surface p-3 sm:left-auto sm:right-0"
-          style={{ boxShadow: "var(--ui-shadow-pop)" }}
-        >
-          <div className="grid grid-cols-2 gap-2.5">
-            <label className={cx(label, "col-span-2")}>
-              Source
-              <select className={inputCls} value={filters.source} onChange={set("source")}>
-                <option value="">All sources</option>
-                {sources.map((s) => (
-                  <option key={s} value={s}>
-                    {channelLabel(s)}
-                  </option>
-                ))}
-              </select>
-            </label>
-            {campaigns.length > 0 && (
-              <label className={cx(label, "col-span-2")}>
-                Campaign
-                <select className={inputCls} value={filters.campaign} onChange={set("campaign")}>
-                  <option value="">All campaigns</option>
-                  {campaigns.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            {alphaStatuses && (
-              <label className={label}>
-                Alpha status
-                <select className={inputCls} value={filters.alpha} onChange={set("alpha")}>
-                  <option value="">Any</option>
-                  <option value="__none__">None</option>
-                  {alphaStatuses.map((s) => (
-                    <option key={s} value={s}>
-                      {s}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
-            <label className={label}>
-              Min refs
-              <input type="number" min={0} className={inputCls} value={filters.minRefs} onChange={set("minRefs")} />
-            </label>
-            <label className={label}>
-              Joined from
-              <input type="date" className={inputCls} value={filters.from} max={filters.to || undefined} onChange={set("from")} />
-            </label>
-            <label className={label}>
-              Joined to
-              <input type="date" className={inputCls} value={filters.to} min={filters.from || undefined} onChange={set("to")} />
-            </label>
-          </div>
-          <div className="mt-3 flex items-center justify-between">
-            <Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)} disabled={active === 0}>
-              Clear
-            </Button>
-            <Button size="sm" variant="secondary" onClick={() => setOpen(false)}>
-              Done
-            </Button>
-          </div>
-        </div>
-      )}
-    </div>
+    <Popover
+      label="More filters"
+      open={open}
+      onOpenChange={setOpen}
+      button={
+        <>
+          <SlidersHorizontal size={14} aria-hidden="true" />
+          More filters
+          {active > 0 && <span className="ui-num rounded bg-ui-fg px-1 text-[11px] leading-4 text-ui-surface">{active}</span>}
+        </>
+      }
+    >
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field className="col-span-2" label="Source">
+          <Select value={filters.source} onChange={set("source")}>
+            <option value="">All sources</option>
+            {sources.map((s) => (
+              <option key={s} value={s}>
+                {channelLabel(s)}
+              </option>
+            ))}
+          </Select>
+        </Field>
+        {campaigns.length > 0 && (
+          <Field className="col-span-2" label="Campaign">
+            <Select value={filters.campaign} onChange={set("campaign")}>
+              <option value="">All campaigns</option>
+              {campaigns.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        {alphaStatuses && (
+          <Field label="Alpha status">
+            <Select value={filters.alpha} onChange={set("alpha")}>
+              <option value="">Any</option>
+              <option value="__none__">None</option>
+              {alphaStatuses.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </Select>
+          </Field>
+        )}
+        <Field label="Min refs">
+          <Input type="number" min={0} value={filters.minRefs} onChange={set("minRefs")} />
+        </Field>
+        <Field label="Joined from">
+          <Input type="date" value={filters.from} max={filters.to || undefined} onChange={set("from")} />
+        </Field>
+        <Field label="Joined to">
+          <Input type="date" value={filters.to} min={filters.from || undefined} onChange={set("to")} />
+        </Field>
+      </div>
+      <div className="mt-3 flex items-center justify-between">
+        <Button size="sm" variant="ghost" onClick={() => setFilters(NO_FILTERS)} disabled={active === 0}>
+          Clear
+        </Button>
+        <Button size="sm" variant="secondary" onClick={() => setOpen(false)}>
+          Done
+        </Button>
+      </div>
+    </Popover>
   );
 }
 
@@ -260,16 +228,6 @@ export default function Candidates({
   const counts = useMemo(() => Object.fromEntries(VIEWS.map((v) => [v, base.filter(({ u, s }) => inView(u, s, v)).length])) as Record<View, number>, [base]);
   const views = VIEWS.filter((v) => applicationFieldsAvailable || (v !== "applied" && v !== "waiting"));
 
-  const toggle = useCallback((email: string) => {
-    setSelected((prev) => {
-      const next = new Set(prev);
-      if (next.has(email)) next.delete(email);
-      else next.add(email);
-      return next;
-    });
-    setMsg(null);
-  }, []);
-
   const picked = useMemo(() => users.filter((u) => selected.has(u.email)), [users, selected]);
 
   async function copyEmails() {
@@ -312,7 +270,6 @@ export default function Candidates({
   }
 
   const columns: Column[] = [
-    { key: "pick", header: "", className: "w-8" },
     { key: "who", header: "Person", sortable: true },
     { key: "status", header: "Status", sortable: true },
     ...(applicationFieldsAvailable ? [{ key: "applied", header: "Applied", numeric: true, sortable: true, hideBelow: "sm" } as Column] : []),
@@ -322,23 +279,11 @@ export default function Candidates({
   ];
 
   const rows: Row[] = shown.map(({ u, s }) => {
-    const on = selected.has(u.email);
-    const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
     return {
       id: u.email,
       muted: s === "declined",
+      selectLabel: `Select ${u.name || u.email}`,
       cells: {
-        pick: (
-          <input
-            type="checkbox"
-            checked={on}
-            onChange={() => toggle(u.email)}
-            onClick={stop}
-            onKeyDown={stop}
-            aria-label={`Select ${u.name || u.email}`}
-            className="h-4 w-4 accent-[rgb(var(--ui-accent))]"
-          />
-        ),
         who: <CellStack primary={u.name || u.email} secondary={u.name ? u.email : undefined} />,
         status: <Pill tone={STATUS[s].tone}>{STATUS[s].label}</Pill>,
         applied: u.alphaAppliedAt ? fmtDate(u.alphaAppliedAt) : null,
@@ -361,7 +306,6 @@ export default function Candidates({
   });
 
   const defaultSort = view === "waiting" || view === "applied" ? { key: "applied", dir: "asc" as const } : view === "referrers" ? { key: "refs", dir: "desc" as const } : { key: "joined", dir: "desc" as const };
-  const allShownPicked = shown.length > 0 && shown.every(({ u }) => selected.has(u.email));
 
   return (
     <Section id="candidates" title="Candidates" info="Click a row for their /apply answers. Selections stay while you change filters." aside={`${fmtInt(shown.length)} shown`} flush>
@@ -369,11 +313,9 @@ export default function Candidates({
         <label className="relative min-w-[180px] flex-1">
           <span className="sr-only">Search name, email or ref code</span>
           <Search size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-ui-muted" aria-hidden="true" />
-          <input type="search" className={cx(inputCls, "w-full pl-7")} placeholder="Search name, email, ref code" value={q} onChange={(e) => setQ(e.target.value)} />
+          <Input type="search" className="w-full pl-7" placeholder="Search name, email, ref code" value={q} onChange={(e) => setQ(e.target.value)} />
         </label>
-        <div className="max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-          <Segmented<View> label="Show" options={views.map((v) => ({ value: v, label: VIEW_LABEL[v], count: counts[v] }))} value={view} onChange={setView} />
-        </div>
+        <Segmented<View> label="Show" options={views.map((v) => ({ value: v, label: VIEW_LABEL[v], count: counts[v] }))} value={view} onChange={setView} />
         <MoreFilters filters={filters} setFilters={setFilters} sources={sources} campaigns={campaigns} alphaStatuses={alphaStatuses} />
       </div>
 
@@ -397,26 +339,14 @@ export default function Candidates({
           </>
         ) : (
           <>
-            <Button
-              size="sm"
-              variant="ghost"
-              disabled={shown.length === 0 || allShownPicked}
-              onClick={() => {
-                setSelected(new Set(shown.map(({ u }) => u.email)));
-                setMsg(null);
-              }}
-            >
-              Select all {fmtInt(shown.length)} shown
-            </Button>
+            <span className="text-[13px] text-ui-muted">Tick people to copy, export or email them</span>
             <span className="flex-1" />
             <Button size="sm" variant="ghost" onClick={exportCsv} disabled={shown.length === 0}>
               Export CSV
             </Button>
           </>
         )}
-        <span role="status" aria-live="polite" className="w-full text-[12px] text-ui-muted empty:hidden sm:w-auto">
-          {msg}
-        </span>
+        <StatusLine status={msg ? { tone: "info", text: msg } : null} className="w-full sm:w-auto" />
       </div>
 
       <DataTable
@@ -427,6 +357,13 @@ export default function Candidates({
         limit={25}
         empty={view === "waiting" ? "Nobody waiting: every applicant has been invited" : "Nobody matches these filters"}
         caption="Waitlist candidates"
+        selection={{
+          selected,
+          onChange: (next) => {
+            setSelected(next);
+            setMsg(null);
+          },
+        }}
       />
     </Section>
   );

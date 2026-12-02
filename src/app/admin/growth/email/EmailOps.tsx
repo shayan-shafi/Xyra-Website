@@ -20,19 +20,26 @@ import {
   Button,
   ButtonLink,
   CellStack,
+  Chip,
+  ConfirmButton,
   DataTable,
   Details,
   EmptyState,
+  Field,
   Fields,
   InfoTip,
+  Input,
   KpiRow,
   KpiTile,
   Notice,
   Overview,
   Pill,
   Segmented,
+  Select,
   Skeleton,
   Stack,
+  StatusLine,
+  Step,
   count,
   cx,
   doThis,
@@ -44,10 +51,10 @@ import {
   type Action,
   type Column,
   type Row,
+  type Status,
 } from "../../_ui";
 import type { EmailOpsData, RecentRun } from "./data";
 import { AutoTextarea, ImageField, ImageGalleryField } from "./fields";
-import { ConfirmButton, Field, FlashLine, Step, inputCls, selectCls, type Flash } from "./ui";
 
 // Email Ops: send the right email to the right people, safely.
 //   Top band: last send · reachable · didn't get it · sending on/off, then Do this.
@@ -150,11 +157,10 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
   const [loadedGroupName, setLoadedGroupName] = useState<string | null>(null);
   const [campaignKey, setCampaignKey] = useState("");
   const [retryKey, setRetryKey] = useState<string | null>(null);
-  const [confirmText, setConfirmText] = useState("");
   const [dry, setDry] = useState<{ sig: string; result: DryRunResult } | null>(null);
   const [testedSig, setTestedSig] = useState<string | null>(null);
   const [busy, setBusy] = useState<Busy>(null);
-  const [flash, setFlashState] = useState<{ area: Area; f: Flash } | null>(null);
+  const [flash, setFlashState] = useState<{ area: Area; f: Status } | null>(null);
   const [previewMode, setPreviewMode] = useState<"html" | "text">("html");
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [aiPrompt, setAiPrompt] = useState("");
@@ -166,7 +172,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
   const [groupName, setGroupName] = useState("");
   const [groupDesc, setGroupDesc] = useState("");
 
-  const say = useCallback((area: Area, tone: Flash["tone"], text: string) => setFlashState({ area, f: { tone, text } }), []);
+  const say = useCallback((area: Area, tone: Status["tone"], text: string) => setFlashState({ area, f: { tone, text } }), []);
   const flashFor = (area: Area) => (flash?.area === area ? flash.f : null);
 
   // ── Load staged recipients + drafts (local, then shared DB overrides) ───────
@@ -290,7 +296,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
   const contentReady = !subjectMissing && missing.length === 0;
   const willSend = dryRunResult?.counts.willSend ?? 0;
   const dryBlocked = (dryRunResult?.missingGlobals?.length ?? 0) > 0;
-  const canRealSend = config.sendsEnabled && !!dryRunResult && willSend > 0 && !dryBlocked && confirmText === tpl.confirmPhrase && !busy;
+  const canRealSend = config.sendsEnabled && !!dryRunResult && willSend > 0 && !dryBlocked && !busy;
 
   const fromLine = (() => {
     const name = (values.from_display_name ?? "").trim();
@@ -431,7 +437,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
     }
   }, [sendSig, templateId, subject, values, draft.sections, recipientEmails, effectiveKey, say]);
 
-  const realSend = useCallback(async () => {
+  const realSend = useCallback(async (confirmText: string) => {
     if (confirmText !== tpl.confirmPhrase) {
       say("send", "bad", `Type "${tpl.confirmPhrase}" exactly to confirm`);
       return;
@@ -463,7 +469,6 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
           c.skippedUnknown ? `${c.skippedUnknown} not xyra users` : "",
         ].filter(Boolean);
         say("send", c.failed ? "bad" : "good", parts.join(" · "));
-        setConfirmText("");
         setDry(null);
         setRetryKey(null);
         router.refresh(); // re-reads Past sends + the top band (GET only)
@@ -473,7 +478,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
     } finally {
       setBusy(null);
     }
-  }, [confirmText, tpl.confirmPhrase, templateId, subject, values, draft.sections, recipientEmails, effectiveKey, dryRunResult, say, router]);
+  }, [tpl.confirmPhrase, templateId, subject, values, draft.sections, recipientEmails, effectiveKey, dryRunResult, say, router]);
 
   const clearRecipients = useCallback(() => {
     setRecipients([]);
@@ -756,12 +761,12 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
               <label htmlFor="load-group" className="sr-only">
                 Saved group
               </label>
-              <select
+              <Select size="sm"
                 id="load-group"
                 value={pickedGroup}
                 onChange={(e) => setPickedGroup(e.target.value)}
                 disabled={groupsState !== "ready" || groups.length === 0 || !!busy}
-                className={cx(selectCls, "max-w-[14rem]")}
+                className="max-w-[14rem]"
               >
                 <option value="">
                   {groupsState === "loading"
@@ -779,7 +784,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
                     {g.name} ({g.memberCount})
                   </option>
                 ))}
-              </select>
+              </Select>
               {recipients.length > 0 ? (
                 <ConfirmButton
                   disabled={!pickedGroupObj || !!busy}
@@ -813,10 +818,10 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
             {showSaveGroup && (
               <div className="mt-3 grid gap-2 rounded-md border border-ui-line p-3 sm:grid-cols-2">
                 <Field label="Group name" htmlFor="group-name" required missing={!groupName.trim()}>
-                  <input id="group-name" className={inputCls} value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Weekly update list" />
+                  <Input id="group-name" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Weekly update list" />
                 </Field>
                 <Field label="Description" htmlFor="group-desc">
-                  <input id="group-desc" className={inputCls} value={groupDesc} onChange={(e) => setGroupDesc(e.target.value)} placeholder="Optional" />
+                  <Input id="group-desc" value={groupDesc} onChange={(e) => setGroupDesc(e.target.value)} placeholder="Optional" />
                 </Field>
                 <div className="flex gap-2 sm:col-span-2">
                   <Button variant="primary" size="sm" onClick={saveAsGroup} disabled={!!busy || recipients.length === 0}>
@@ -828,7 +833,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
                 </div>
               </div>
             )}
-            <FlashLine flash={flashFor("who")} className="mt-2" />
+            <StatusLine status={flashFor("who")} className="mt-2" />
           </Step>
 
           <Step
@@ -893,19 +898,10 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
                   {tpl.sections.map((s) => {
                     const on = sections[s.key] !== false;
                     return (
-                      <button
-                        key={s.key}
-                        type="button"
-                        aria-pressed={on}
-                        onClick={() => toggleSection(s.key)}
-                        className={cx(
-                          "rounded-md border px-2 py-0.5 text-[13px] font-medium leading-5 transition-colors",
-                          on ? "border-ui-fg bg-ui-fg text-ui-surface" : "border-ui-line-strong bg-ui-surface text-ui-fg-2 hover:text-ui-fg",
-                        )}
-                      >
+                      <Chip key={s.key} on={on} onClick={() => toggleSection(s.key)}>
                         {on ? "✓ " : ""}
                         {s.label}
-                      </button>
+                      </Chip>
                     );
                   })}
                 </div>
@@ -922,7 +918,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
               ) : (
                 <>
                   <Field label="Subject" htmlFor="f-subject" required missing={subjectMissing}>
-                    <input id="f-subject" className={inputCls} value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject line" />
+                    <Input id="f-subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject line" />
                   </Field>
                   {visibleGlobal.map((p) => {
                     const id = `f-${p.key}`;
@@ -934,17 +930,17 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
                         ) : p.type === "image" ? (
                           <ImageField id={id} value={v} onChange={(url) => setValue(p.key, url)} ready={config.imageUploadReady} />
                         ) : p.type === "select" ? (
-                          <select id={id} className={cx(selectCls, "w-full py-1.5 text-[14px]")} value={v} onChange={(e) => setValue(p.key, e.target.value)}>
+                          <Select id={id} className="w-full" value={v} onChange={(e) => setValue(p.key, e.target.value)}>
                             {(p.options ?? []).map((o) => (
                               <option key={o.value} value={o.value}>
                                 {o.label}
                               </option>
                             ))}
-                          </select>
+                          </Select>
                         ) : p.multiline ? (
                           <AutoTextarea id={id} value={v} onChange={(val) => setValue(p.key, val)} placeholder={p.example} />
                         ) : (
-                          <input id={id} className={inputCls} value={v} onChange={(e) => setValue(p.key, e.target.value)} placeholder={p.example} />
+                          <Input id={id} value={v} onChange={(e) => setValue(p.key, e.target.value)} placeholder={p.example} />
                         )}
                       </Field>
                     );
@@ -960,7 +956,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
                     <p className="text-[12px] text-ui-muted">A real send fills these from each person&apos;s account.</p>
                     {visiblePerRecipient.map((p) => (
                       <Field key={p.key} label={p.label} htmlFor={`f-${p.key}`} info={p.help}>
-                        <input id={`f-${p.key}`} className={inputCls} value={values[p.key] ?? ""} onChange={(e) => setValue(p.key, e.target.value)} placeholder={p.example} />
+                        <Input id={`f-${p.key}`} value={values[p.key] ?? ""} onChange={(e) => setValue(p.key, e.target.value)} placeholder={p.example} />
                       </Field>
                     ))}
                   </div>
@@ -982,7 +978,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
                 Start over from default
               </ConfirmButton>
             </div>
-            <FlashLine flash={flashFor("write")} className="mt-2" />
+            <StatusLine status={flashFor("write")} className="mt-2" />
           </Step>
 
           <Step id="check" n={3} title="Check" done={step3Done} info="Send a test to the team inboxes, then ask the server exactly who would get it. Neither emails anyone outside the team.">
@@ -1047,9 +1043,9 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
             <div className="mt-3 rounded-md border border-ui-line">
               <Details label="Campaign key" hint={<span className="font-mono text-[12px]">· {effectiveKey}</span>} bare>
                 <Field label="Campaign key" htmlFor="campaign-key" info="Nobody gets the same campaign key twice. Change it to send this again to people who already got it; reuse it to retry only those who didn't.">
-                  <input
+                  <Input
                     id="campaign-key"
-                    className={cx(inputCls, "font-mono text-[13px]")}
+                    className="font-mono text-[13px]"
                     value={campaignKey}
                     onChange={(e) => setCampaignKey(e.target.value)}
                     placeholder={suggestedKey}
@@ -1058,7 +1054,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
                 </Field>
               </Details>
             </div>
-            <FlashLine flash={flashFor("check")} className="mt-2" />
+            <StatusLine status={flashFor("check")} className="mt-2" />
           </Step>
         </div>
 
@@ -1143,13 +1139,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
             ) : dryBlocked ? (
               <p className="text-[13px] text-ui-bad">Fix what step 3 flags, then check again</p>
             ) : (
-              <form
-                className="flex flex-col gap-2.5"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (canRealSend) void realSend();
-                }}
-              >
+              <div className="flex flex-col gap-2.5">
                 <Fields
                   items={[
                     { label: "Email", value: subject },
@@ -1158,27 +1148,21 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
                     { label: "Campaign", value: effectiveKey, mono: true },
                   ]}
                 />
-                <Field label={`Type ${tpl.confirmPhrase} to send to ${people(willSend)}`} htmlFor="confirm-phrase">
-                  <input
-                    id="confirm-phrase"
-                    className={cx(inputCls, "font-mono")}
-                    value={confirmText}
-                    onChange={(e) => setConfirmText(e.target.value)}
-                    placeholder={tpl.confirmPhrase}
-                    autoComplete="off"
-                    spellCheck={false}
-                    aria-describedby="send-warning"
-                  />
-                </Field>
-                <p id="send-warning" className="text-[12px] text-ui-muted">
-                  This emails {people(willSend)} now. It can&apos;t be undone.
-                </p>
-                <Button type="submit" variant="danger" className="w-full" disabled={!canRealSend}>
-                  {busy === "send" ? "Sending…" : `Send to ${people(willSend)}`}
-                </Button>
-              </form>
+                <ConfirmButton
+                  block
+                  size="md"
+                  variant="danger"
+                  phrase={tpl.confirmPhrase}
+                  disabled={!canRealSend}
+                  question={`Email ${people(willSend)} now? It can't be undone.`}
+                  confirmLabel={`Send to ${people(willSend)}`}
+                  onConfirm={(typed) => void realSend(typed)}
+                >
+                  {busy === "send" ? "Sending…" : `Send to ${people(willSend)}…`}
+                </ConfirmButton>
+              </div>
             )}
-            <FlashLine flash={flashFor("send")} className="mt-2" />
+            <StatusLine status={flashFor("send")} className="mt-2" />
           </Step>
         </div>
       </div>

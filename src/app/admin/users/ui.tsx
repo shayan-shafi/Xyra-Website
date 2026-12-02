@@ -1,12 +1,24 @@
-import type { ReactNode } from "react";
 import { Laptop, Smartphone } from "lucide-react";
-import { Pill, SourceBadge, count, cx, fmtAgo, fmtDateTime, fmtPct, type Tone } from "../_ui";
+import {
+  Approx,
+  DayStrip,
+  Pill,
+  SourceBadge,
+  SPLIT_NONE,
+  Timeline,
+  count,
+  fmtAgo,
+  fmtDateTime,
+  type TimelineStep,
+  type Tone,
+} from "../_ui";
 import type { Plan, UseMode, UserStatus } from "./data";
 import { fmtWait, type ActionKind, type Activation, type AiApp, type TourOutcome } from "./activation";
 
-// Small presentational pieces shared by the Users and Retention tabs. No hooks,
-// so they render in server and client components alike. Candidates for the
-// shared kit are listed in the report (DayStrip, SplitBar, Timeline, Approx).
+// The Users / Retention vocabulary (labels, colours, status meta) and the
+// cells built on it. No hooks, so they render in server and client components
+// alike. The generic pieces (DayStrip, HourStrip, SplitBar, Timeline, Approx,
+// Chip) live in the kit.
 
 export const KIND_LABEL: Record<ActionKind, string> = {
   board: "Board",
@@ -45,7 +57,7 @@ export const AI_COLOR: Record<AiApp, string> = {
   cursor: "rgb(var(--ui-series-6))",
   other: "rgb(var(--ui-series-other))",
 };
-export const NONE_COLOR = "rgb(var(--ui-sunken))";
+export const NONE_COLOR = SPLIT_NONE;
 
 // Roster vocabulary (here, not in Roster.tsx, so server components can read it).
 export const STATUS_META: Record<UserStatus, { label: string; hint: string; tone: Tone }> = {
@@ -72,28 +84,9 @@ export const MODE_LABEL: Record<UseMode, string> = { app: "App only", both: "App
  */
 export const inferred = (act: Activation | null | undefined, field: string) => !!act?.tracked && act.derived.includes(field);
 
-const APPROX_TITLE = "Inferred from activity, not recorded by the app";
-
-/** "≈" before a value the app didn't record (derived from activity rows). */
-export function Approx({ on, children }: { on: boolean; children: ReactNode }) {
-  if (!on) return <>{children}</>;
-  return (
-    <span title={APPROX_TITLE}>
-      <span className="text-ui-muted" aria-hidden="true">≈</span>
-      <span className="sr-only">about </span>
-      {children}
-    </span>
-  );
-}
-
 /** Source string ("reddit", "search · google", "unknown · invite code") → badge. */
 export function Source({ source }: { source: string | null }) {
-  const [channel, detail] = (source ?? "unknown").split(" · ");
-  return (
-    <span title={detail ? `${channel} · ${detail}` : undefined}>
-      <SourceBadge source={channel} />
-    </span>
-  );
+  return <SourceBadge source={source ?? "unknown"} />;
 }
 
 export function Platform({ act }: { act: Activation | null }) {
@@ -142,81 +135,14 @@ export function AiCell({ act }: { act: Activation | null }) {
   );
 }
 
-/** Days 1–7 of someone's life: filled = active, empty = not, dashed = not yet. */
-export function DayStrip({ days, label }: { days: (boolean | null)[]; label?: string }) {
-  const active = days.filter(Boolean).length;
-  const future = days.filter((d) => d === null).length;
-  return (
-    <span
-      role="img"
-      aria-label={label ?? `Active on ${active} of their first 7 days${future ? `, ${future} still to come` : ""}`}
-      className="inline-flex items-center gap-[3px] align-middle"
-    >
-      {days.map((d, i) => (
-        <span
-          key={i}
-          title={`Day ${i + 1}: ${d === null ? "not yet" : d ? "active" : "not active"}`}
-          className={cx(
-            "h-3.5 w-2 rounded-[2px]",
-            d === true && "bg-ui-accent",
-            d === false && "bg-ui-sunken ring-1 ring-inset ring-ui-line",
-            d === null && "border border-dashed border-ui-line-strong",
-          )}
-        />
-      ))}
-    </span>
-  );
-}
-
-export type SplitPart = { key: string; label: string; n: number; color: string };
-
-/** One horizontal bar split into parts of a whole, with a legend that carries the words and counts. */
-export function SplitBar({ parts, title, empty }: { parts: SplitPart[]; title: string; empty?: ReactNode }) {
-  const total = parts.reduce((s, p) => s + p.n, 0);
-  return (
-    <div className="min-w-0">
-      <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <span className="text-[13px] font-medium text-ui-fg-2">{title}</span>
-        {total > 0 && <span className="ui-num text-[12px] text-ui-muted">{total}</span>}
-      </div>
-      {total === 0 ? (
-        <div className="flex h-2 items-center rounded-full border border-dashed border-ui-line-strong" aria-hidden="true" />
-      ) : (
-        <div className="flex h-2 w-full gap-px overflow-hidden rounded-full" role="img" aria-label={`${title}: ${parts.filter((p) => p.n).map((p) => `${p.label} ${p.n}`).join(", ")}`}>
-          {parts.map((p) =>
-            p.n > 0 ? <span key={p.key} className="h-full" style={{ width: `${(p.n / total) * 100}%`, background: p.color }} /> : null,
-          )}
-        </div>
-      )}
-      {total === 0 ? (
-        <p className="mt-1.5 text-[12px] text-ui-muted">{empty ?? "Nothing yet"}</p>
-      ) : (
-        <ul className="mt-1.5 flex flex-wrap gap-x-3 gap-y-0.5 text-[12px]">
-          {parts
-            .filter((p) => p.n > 0)
-            .map((p) => (
-              <li key={p.key} className="inline-flex items-center gap-1 text-ui-fg-2">
-                <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: p.color, boxShadow: p.color === NONE_COLOR ? "inset 0 0 0 1px rgb(var(--ui-line-strong))" : undefined }} aria-hidden="true" />
-                {p.label}
-                <span className="ui-num text-ui-muted">{total >= 10 ? fmtPct(p.n / total, 0) : p.n}</span>
-              </li>
-            ))}
-        </ul>
-      )}
-    </div>
-  );
-}
-
-type Step = { key: string; label: string; state: "done" | "missed" | "pending"; value: ReactNode; when?: ReactNode };
-
 const sinceSignup = (act: Activation, isoAt: string | null) =>
   isoAt ? `+${fmtWait((new Date(isoAt).getTime() - new Date(act.signupAt).getTime()) / 1000)}` : undefined;
 
-/** A person's first days as a vertical timeline: signup → tour → first action → AI → came back. */
-export function Timeline({ act, source, now }: { act: Activation; source?: string | null; now: number }) {
+/** A person's first days on the kit Timeline: signup → tour → first action → AI → came back. */
+export function ActivationTimeline({ act, source, now }: { act: Activation; source?: string | null; now: number }) {
   const ageH = (now - new Date(act.signupAt).getTime()) / 3_600_000;
   const d = (f: string) => inferred(act, f);
-  const steps: Step[] = [
+  const steps: TimelineStep[] = [
     {
       key: "signup",
       label: "Signed up",
@@ -271,31 +197,7 @@ export function Timeline({ act, source, now }: { act: Activation; source?: strin
     },
   ];
   return (
-    <div>
-      <ol className="relative">
-        {steps.map((s, i) => (
-          <li key={s.key} className="relative flex items-start gap-3 pb-3 last:pb-0">
-            {i < steps.length - 1 && <span className="absolute left-[5px] top-4 h-full w-px bg-ui-line" aria-hidden="true" />}
-            <span
-              className={cx(
-                "relative mt-1 h-[11px] w-[11px] shrink-0 rounded-full",
-                s.state === "done" && "bg-ui-accent",
-                s.state === "missed" && "border-2 border-ui-warn-mark bg-ui-surface",
-                s.state === "pending" && "border border-dashed border-ui-line-strong bg-ui-surface",
-              )}
-              aria-hidden="true"
-            />
-            <span className="sr-only">{s.state === "done" ? "Done:" : s.state === "missed" ? "Missed:" : "Not yet:"}</span>
-            <div className="flex min-w-0 flex-1 flex-wrap items-baseline justify-between gap-x-3 text-[13px]">
-              <span className="text-ui-fg">{s.label}</span>
-              <span className="flex items-baseline gap-2 text-right">
-                {s.value}
-                {s.when && <span className="ui-num text-[12px] text-ui-muted">{s.when}</span>}
-              </span>
-            </div>
-          </li>
-        ))}
-      </ol>
+    <Timeline steps={steps}>
       <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-md bg-ui-sunken px-3 py-2 text-[12px] text-ui-fg-2">
         <span className="inline-flex items-center gap-2">
           First 7 days <DayStrip days={act.days7} />
@@ -310,53 +212,6 @@ export function Timeline({ act, source, now }: { act: Activation; source?: strin
         {act.handoff && " · phone → laptop handoff"}
         {!act.tracked ? " · inferred from activity" : act.derived.length > 0 ? " · ≈ inferred" : ""}
       </p>
-    </div>
-  );
-}
-
-/** Filter toggle (aria-pressed). Client components only: it takes an onClick. */
-export function Chip({ on, onClick, children, title }: { on: boolean; onClick: () => void; children: ReactNode; title?: string }) {
-  return (
-    <button
-      type="button"
-      aria-pressed={on}
-      title={title}
-      onClick={onClick}
-      className={cx(
-        "inline-flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-0.5 text-[12px] font-medium leading-5 transition-colors",
-        on ? "border-ui-fg bg-ui-fg text-ui-surface" : "border-ui-line bg-ui-surface text-ui-fg-2 hover:border-ui-line-strong hover:text-ui-fg",
-      )}
-    >
-      {children}
-    </button>
-  );
-}
-
-/** 72 hour-of-life cells in three day groups: filled = active that hour, outline = hasn't happened yet. */
-export function HourStrip({ hours, ageHours }: { hours: number[]; ageHours: number }) {
-  const active = new Set(hours);
-  const CELL = 4, GAP = 1, DAY_GAP = 5, H = 14;
-  const x = (h: number) => h * (CELL + GAP) + Math.floor(h / 24) * DAY_GAP;
-  return (
-    <svg width={x(71) + CELL} height={H} role="img" aria-label={`Active in ${hours.length} of the first 72 hours`} className="block">
-      {Array.from({ length: 72 }, (_, h) => {
-        const future = h > ageHours;
-        return (
-          <rect
-            key={h}
-            x={x(h)}
-            y={0}
-            width={CELL}
-            height={H}
-            rx={1}
-            style={{
-              fill: active.has(h) ? "rgb(var(--ui-accent))" : future ? "transparent" : "rgb(var(--ui-sunken))",
-              stroke: future ? "rgb(var(--ui-line-strong))" : "none",
-            }}
-            strokeWidth={future ? 0.5 : 0}
-          />
-        );
-      })}
-    </svg>
+    </Timeline>
   );
 }

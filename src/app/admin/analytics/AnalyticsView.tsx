@@ -14,8 +14,9 @@ import {
   Notice,
   Overview,
   Section,
-  SourceBadge,
+  SMALL_N,
   SOURCE_SLOT,
+  SourceBadge,
   Stack,
   TrendChart,
   UNKNOWN_LABEL,
@@ -28,13 +29,13 @@ import {
   fmtOf,
   fmtPct,
   sourceColor,
-  SMALL_N,
+  sourceLabel,
   type Column,
   type Row,
   type TrendSeries,
 } from "../_ui";
 import type { DashboardData, MarketingRow, MarketingRowDebug, TrafficSource } from "./data";
-import { channelOf, ratio, relChange, rollingRatio, sample, stackAccountsBySource } from "./metrics";
+import { ratio, relChange, rollingRatio, sample, stackAccountsBySource } from "./metrics";
 import { analyticsActions, RULES } from "./rules";
 import { DIRECT_INFO, UNKNOWN_INFO } from "./sources";
 
@@ -52,18 +53,12 @@ function rate(n: number, of: number): string {
   return of < SMALL_N ? fmtOf(n, of) : fmtPct(n / of);
 }
 
-function sourceLabel(source: string): string {
-  if (source === "unknown") return UNKNOWN_LABEL;
-  return channelLabel(source);
-}
-
-function Badge({ source }: { source: string }) {
-  return <SourceBadge source={channelOf(source)} label={sourceLabel(source)} />;
-}
+/** Source lists name the unknown bucket in full. */
+const longLabel = (source: string) => (source === "unknown" ? UNKNOWN_LABEL : sourceLabel(source));
 
 /** Source label on a faint bar sized by its share of visitors (BarList look, inside a table cell). */
 function SourceCell({ source, share, secondary }: { source: string; share: number; secondary?: ReactNode }) {
-  const color = sourceColor(channelOf(source));
+  const color = sourceColor(source);
   return (
     <div className="relative min-w-[150px] py-0.5">
       {share > 0 && (
@@ -74,7 +69,7 @@ function SourceCell({ source, share, secondary }: { source: string; share: numbe
         />
       )}
       <div className="relative px-1.5">
-        <CellStack primary={<Badge source={source} />} secondary={secondary} />
+        <CellStack primary={<SourceBadge source={source} long />} secondary={secondary} />
       </div>
     </div>
   );
@@ -144,7 +139,7 @@ function sourceDetail(r: TrafficSource, d: DashboardData): ReactNode {
               label: [m.campaign, m.content, m.refCode && `ref ${m.refCode}`].filter(Boolean).join(" · ") || m.medium || "untagged",
               value: m.visitors,
               secondary: app ? `${fmtInt(m.signups)} acct` : "—",
-              color: sourceColor(channelOf(r.source)),
+              color: sourceColor(r.source),
             }))}
             labelHeader="Campaign · content"
             valueHeader="Visitors"
@@ -183,14 +178,14 @@ function sourceRows(d: DashboardData): Row[] {
       sort: unknown
         ? {}
         : {
-            source: sourceLabel(r.source),
+            source: longLabel(r.source),
             visitors: r.visitors,
             accounts: r.signups,
             conv: r.visitors > 0 ? r.signups / r.visitors : null,
             activated: r.activated,
           },
       detail: sourceDetail(r, d),
-      detailTitle: <Badge source={r.source} />,
+      detailTitle: <SourceBadge source={r.source} long />,
       detailSubtitle: unknown ? "Accounts with no xyra.dev visit" : "Source",
     };
   });
@@ -218,7 +213,7 @@ function marketingRows(rows: MarketingRow[], debug: MarketingRowDebug[]): Row[] 
     return {
       id: `${i}`,
       cells: {
-        source: <Badge source={m.source} />,
+        source: <SourceBadge source={m.source} long />,
         link: <span className="font-mono text-[12px]">{linkLabel(m)}</span>,
         visitors: fmtInt(m.visitors),
         accounts: m.approxSignups ? `${fmtInt(m.signups)}*` : fmtInt(m.signups),
@@ -239,7 +234,7 @@ function marketingRows(rows: MarketingRow[], debug: MarketingRowDebug[]): Row[] 
         />
       ) : undefined,
       detailTitle: linkLabel(m),
-      detailSubtitle: sourceLabel(m.source),
+      detailSubtitle: longLabel(m.source),
     };
   });
 }
@@ -304,8 +299,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
     key: x.key,
     label: x.label,
     kind: "bar",
-    // The kit has no hollow "unknown" bar yet; the lighter comparison grey stands in.
-    color: x.slot === "unknown" ? "prev" : x.slot,
+    color: x.slot,
   }));
 
   // ── engagement ────────────────────────────────────────────────────────
@@ -523,7 +517,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
                 ]}
                 rows={d.campaignPerformance.map((c) => ({
                   id: `${c.source}|${c.campaign}`,
-                  cells: { campaign: <span className="font-mono text-[12px]">{c.campaign}</span>, source: <Badge source={c.source} />, visitors: fmtInt(c.visitors), accounts: fmtInt(c.signups), conv: rate(c.signups, c.visitors) },
+                  cells: { campaign: <span className="font-mono text-[12px]">{c.campaign}</span>, source: <SourceBadge source={c.source} long />, visitors: fmtInt(c.visitors), accounts: fmtInt(c.signups), conv: rate(c.signups, c.visitors) },
                   sort: { campaign: c.campaign, source: c.source, visitors: c.visitors, accounts: c.signups, conv: c.visitors ? c.signups / c.visitors : null },
                 }))}
                 defaultSort={{ key: "accounts", dir: "desc" }}
@@ -545,7 +539,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
                   id: `${c.source}|${c.content}`,
                   cells: {
                     content: <CellStack primary={<span className="font-mono text-[12px]">{c.content}</span>} secondary={c.campaign ?? undefined} />,
-                    source: <Badge source={c.source} />,
+                    source: <SourceBadge source={c.source} long />,
                     visitors: fmtInt(c.visitors),
                     accounts: fmtInt(c.signups),
                     conv: rate(c.signups, c.visitors),
@@ -634,7 +628,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
             {d.unmatchedSignups.length > 0 && (
               <div>
                 <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Accounts whose visit wasn&apos;t tracked</h3>
-                <Fields items={d.unmatchedSignups.map((u) => ({ label: `${sourceLabel(u.source)} · ${linkLabel(u)}`, value: fmtInt(u.signups) }))} />
+                <Fields items={d.unmatchedSignups.map((u) => ({ label: `${longLabel(u.source)} · ${linkLabel(u)}`, value: fmtInt(u.signups) }))} />
               </div>
             )}
             <div className="-mx-4 sm:-mx-5">

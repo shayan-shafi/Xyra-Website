@@ -1,5 +1,4 @@
 import type { ReactNode } from "react";
-import { channelLabel } from "@/lib/classifySource";
 import { normalizeSource } from "@/lib/analyticsSource";
 import {
   ActionList,
@@ -14,6 +13,7 @@ import {
   Overview,
   Pill,
   Section,
+  SMALL_N,
   SourceBadge,
   Stack,
   UNKNOWN_LABEL,
@@ -26,12 +26,12 @@ import {
   fmtInt,
   fmtOf,
   fmtPct,
-  SMALL_N,
+  sourceLabel,
   type Column,
   type Row,
   type Tone,
 } from "../_ui";
-import { channelOf, relChange } from "../analytics/metrics";
+import { relChange } from "../analytics/metrics";
 import { DIRECT_INFO, UNKNOWN_INFO } from "../analytics/sources";
 import type { CreativeRow, FunnelData, RecentAccount, Source, Step } from "./data";
 import { FunnelSwitch } from "./FunnelSwitch";
@@ -63,13 +63,8 @@ function rate(n: number, of: number): string {
   return of < SMALL_N ? fmtOf(n, of) : fmtPct(n / of);
 }
 
-function sourceLabel(key: string): string {
-  return key === "unknown" ? UNKNOWN_LABEL : channelLabel(key);
-}
-
-function Badge({ source }: { source: string }) {
-  return <SourceBadge source={channelOf(source)} label={sourceLabel(source)} />;
-}
+/** Source lists name the unknown bucket in full. */
+const longLabel = (key: string) => (key === "unknown" ? UNKNOWN_LABEL : sourceLabel(key));
 
 /** A creative row's source key: the untagged key carries it; tagged rows normalise their raw utm_source. */
 function creativeSource(r: CreativeRow): string {
@@ -133,7 +128,7 @@ function accountDetail(a: RecentAccount): ReactNode {
         items={[
           { label: "Made", value: fmtDateTime(a.createdAt) },
           { label: "Came in through", value: ORIGIN[a.source] },
-          { label: "Source", value: <Badge source={a.sourceKey} /> },
+          { label: "Source", value: <SourceBadge source={a.sourceKey} long /> },
           ...(a.unknownReason ? [{ label: "Best guess", value: a.unknownReason }] : []),
           { label: "Creative", value: a.creative ?? "—", mono: !!a.creative },
           { label: "Finished the tour", value: a.flags.tourDone ? "yes" : "no" },
@@ -224,7 +219,7 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
     cells: {
       when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDateTime(a.createdAt)}</span>,
       who: <CellStack primary={a.email || a.id.slice(0, 8)} secondary={a.creative ?? undefined} />,
-      source: <Badge source={a.sourceKey} />,
+      source: <SourceBadge source={a.sourceKey} long />,
       reached: <Pill tone={REACHED_TONE[a.reached] ?? "neutral"}>{a.reached}</Pill>,
     },
     sort: { when: a.createdAt, who: a.email, source: a.sourceKey, reached: a.reached },
@@ -251,9 +246,9 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
       muted: untagged,
       cells: {
         creative: untagged ? (
-          <CellStack primary={<span className="text-ui-fg-2">No ad tags</span>} secondary={sourceLabel(src)} />
+          <CellStack primary={<span className="text-ui-fg-2">No ad tags</span>} secondary={longLabel(src)} />
         ) : (
-          <CellStack primary={<span className="font-mono text-[12px]">{r.key}</span>} secondary={[sourceLabel(src), r.campaign].filter(Boolean).join(" · ")} />
+          <CellStack primary={<span className="font-mono text-[12px]">{r.key}</span>} secondary={[longLabel(src), r.campaign].filter(Boolean).join(" · ")} />
         ),
         visitors: fmtInt(r.visitors),
         starts: fmtInt(r.ctaClicks),

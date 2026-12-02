@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ExternalLink, PenLine, Plus, Sparkles } from "lucide-react";
 import PostBody from "@/components/blog/PostBody";
@@ -9,9 +9,12 @@ import {
   BarList,
   Button,
   CellStack,
+  ConfirmButton,
   DataTable,
   Details,
   Drawer,
+  Field,
+  Input,
   KpiRow,
   KpiTile,
   Notice,
@@ -20,8 +23,8 @@ import {
   Pill,
   Section,
   Segmented,
+  Textarea,
   count,
-  cx,
   doThis,
   fmtCompact,
   fmtDate,
@@ -120,81 +123,6 @@ async function postJson(url: string, body: unknown): Promise<{ ok: boolean; data
 }
 
 // ── small local pieces ──────────────────────────────────────────────────────
-
-const inputCls =
-  "w-full rounded-md border border-ui-line-strong bg-ui-surface px-2.5 py-1.5 text-[14px] text-ui-fg placeholder:text-ui-muted focus:border-ui-accent focus:outline-none";
-
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
-  return (
-    <label className="block">
-      <span className="mb-1 flex items-baseline justify-between gap-2 text-[12px]">
-        <span className="font-medium text-ui-fg-2">{label}</span>
-        {hint && <span className="ui-num text-ui-muted">{hint}</span>}
-      </span>
-      {children}
-    </label>
-  );
-}
-
-/**
- * Two-step button: the first click asks, the second does it. Esc or Cancel
- * backs out. Local until the kit grows a ConfirmButton (see report).
- */
-function Confirm({
-  label,
-  prompt,
-  confirmLabel,
-  onConfirm,
-  danger = false,
-  variant = "ghost",
-  disabled,
-}: {
-  label: ReactNode;
-  prompt: string;
-  confirmLabel: string;
-  onConfirm: () => void;
-  danger?: boolean;
-  variant?: "primary" | "secondary" | "ghost" | "danger";
-  disabled?: boolean;
-}) {
-  const [ask, setAsk] = useState(false);
-  if (!ask)
-    return (
-      <Button size="sm" variant={variant} disabled={disabled} onClick={() => setAsk(true)}>
-        {label}
-      </Button>
-    );
-  return (
-    <span
-      role="group"
-      aria-label={prompt}
-      className="inline-flex flex-wrap items-center gap-1.5 rounded-md bg-ui-sunken py-0.5 pl-2 pr-0.5"
-      onKeyDown={(e) => {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          setAsk(false);
-        }
-      }}
-    >
-      <span className="whitespace-nowrap text-[12px] text-ui-fg">{prompt}</span>
-      <Button
-        size="sm"
-        variant={danger ? "danger" : "primary"}
-        autoFocus
-        disabled={disabled}
-        onClick={() => {
-          setAsk(false);
-          onConfirm();
-        }}
-      >
-        {confirmLabel}
-      </Button>
-      <Button size="sm" variant="ghost" onClick={() => setAsk(false)}>
-        Cancel
-      </Button>
-    </span>
-  );
-}
 
 function StatusPill({ status }: { status: "draft" | "published" }) {
   return <Pill tone={status === "published" ? "good" : "neutral"}>{status === "published" ? "live" : "draft"}</Pill>;
@@ -471,11 +399,11 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
             </a>
           )}
           {p.status === "published" ? (
-            <Confirm label="Unpublish" prompt="Take it offline?" confirmLabel="Unpublish" disabled={busy} onConfirm={() => setPublished(p.id, false)} />
+            <ConfirmButton variant="ghost" question="Take it offline?" confirmVariant="primary" confirmLabel="Unpublish" disabled={busy} onConfirm={() => setPublished(p.id, false)}>Unpublish</ConfirmButton>
           ) : (
-            <Confirm label="Publish" prompt="Make it live now?" confirmLabel="Publish" disabled={busy} onConfirm={() => setPublished(p.id, true)} />
+            <ConfirmButton variant="ghost" question="Make it live now?" confirmVariant="primary" confirmLabel="Publish" disabled={busy} onConfirm={() => setPublished(p.id, true)}>Publish</ConfirmButton>
           )}
-          <Confirm label="Delete" prompt="Delete for good?" confirmLabel="Delete" danger disabled={busy} onConfirm={() => doDelete(p.id)} />
+          <ConfirmButton variant="ghost" question="Delete for good?" confirmVariant="danger" confirmLabel="Delete" disabled={busy} onConfirm={() => doDelete(p.id)}>Delete</ConfirmButton>
         </span>
       ),
     },
@@ -535,9 +463,9 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
                   Edit
                 </Button>
                 {d.post.status !== "published" && (
-                  <Confirm label="Publish" variant="secondary" prompt="Make it live now?" confirmLabel="Publish" disabled={busy} onConfirm={() => publishGenerated(d)} />
+                  <ConfirmButton variant="secondary" question="Make it live now?" confirmVariant="primary" confirmLabel="Publish" disabled={busy} onConfirm={() => publishGenerated(d)}>Publish</ConfirmButton>
                 )}
-                <Confirm label="Discard" prompt="Delete this draft?" confirmLabel="Delete" danger disabled={busy} onConfirm={() => discardGenerated(d)} />
+                <ConfirmButton variant="ghost" question="Delete this draft?" confirmVariant="danger" confirmLabel="Delete" disabled={busy} onConfirm={() => discardGenerated(d)}>Discard</ConfirmButton>
               </div>
             )}
             {d.state === "error" && (
@@ -714,26 +642,26 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
                 Topics <span className="font-normal text-ui-muted">· one per line</span>
               </label>
               <div className="flex items-center gap-1.5">
-                <input
+                <Input
                   value={angle}
                   onChange={(e) => setAngle(e.target.value)}
                   placeholder="Angle (optional)"
                   aria-label="Angle for suggested topics (optional)"
-                  className={cx(inputCls, "h-7 w-40 py-0 text-[13px]")}
+                  className="h-7 w-40 py-0 text-[13px]"
                 />
                 <Button size="sm" disabled={suggestBusy} onClick={suggestTopics}>
                   {suggestBusy ? "Thinking…" : "Suggest topics"}
                 </Button>
               </div>
             </div>
-            <textarea
+            <Textarea
               id="ai-topics"
               data-autofocus
               value={topicsText}
               onChange={(e) => setTopicsText(e.target.value)}
               rows={5}
               placeholder={"Why voice-first beats app-switching for daily planning\nHow a personal knowledge graph ends the productivity-app graveyard"}
-              className={cx(inputCls, "resize-y font-mono text-[13px] leading-relaxed")}
+              className="resize-y font-mono text-[13px] leading-relaxed"
             />
           </div>
           {genDrafts.length === 0 ? <p className="py-6 text-center text-[13px] text-ui-muted">Drafts you generate show up here</p> : queue}
@@ -769,16 +697,17 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   {editor.id != null && (
                     <span className="mr-auto">
-                      <Confirm
-                        label="Delete post"
-                        prompt="Delete for good?"
+                      <ConfirmButton
+                        variant="ghost"
+                        question="Delete for good?"
                         confirmLabel="Delete"
-                        danger
                         disabled={busy}
                         onConfirm={async () => {
                           if (await doDelete(editor.id!)) closeModal();
                         }}
-                      />
+                      >
+                        Delete post
+                      </ConfirmButton>
                     </span>
                   )}
                   <Button variant="ghost" onClick={requestCloseEditor}>
@@ -786,14 +715,16 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
                   </Button>
                   {editor.status === "published" ? (
                     <>
-                      <Confirm
+                      <ConfirmButton
                         variant="secondary"
-                        label="Unpublish to draft"
-                        prompt="Take it offline?"
+                        question="Take it offline?"
+                        confirmVariant="primary"
                         confirmLabel="Unpublish"
                         disabled={busy}
                         onConfirm={() => save("draft")}
-                      />
+                      >
+                        Unpublish to draft
+                      </ConfirmButton>
                       <Button variant="primary" disabled={busy} onClick={() => save("published")}>
                         {busy ? "Saving…" : "Update live post"}
                       </Button>
@@ -803,7 +734,7 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
                       <Button disabled={busy} onClick={() => save("draft")}>
                         {busy ? "Saving…" : "Save as draft"}
                       </Button>
-                      <Confirm variant="primary" label="Publish" prompt="Make it live now?" confirmLabel="Publish" disabled={busy} onConfirm={() => save("published")} />
+                      <ConfirmButton variant="primary" question="Make it live now?" confirmVariant="primary" confirmLabel="Publish" disabled={busy} onConfirm={() => save("published")}>Publish</ConfirmButton>
                     </>
                   )}
                 </div>
@@ -835,49 +766,49 @@ export default function BlogDashboard({ initialData, openNew = false }: { initia
                     placeholder="Post title"
                     className="w-full rounded-md border border-transparent bg-transparent px-1 text-[22px] font-semibold leading-8 text-ui-fg placeholder:text-ui-muted hover:border-ui-line focus:border-ui-accent focus:outline-none"
                   />
-                  <textarea
+                  <Textarea
                     value={editor.body_md}
                     onChange={(e) => set("body_md", e.target.value)}
                     rows={24}
                     aria-label="Post body (Markdown)"
-                    className={cx(inputCls, "min-h-[360px] resize-y px-3 py-2.5 font-mono text-[13px] leading-relaxed")}
+                    className="min-h-[360px] resize-y px-3 py-2.5 font-mono text-[13px] leading-relaxed"
                     placeholder={"Start writing in Markdown…\n\n## A heading\n\nA paragraph with **bold**, a [link](https://xyra.dev), and a list:\n\n- point one\n- point two"}
                   />
                 </div>
                 <div className="flex min-w-0 flex-col gap-3">
                   <div className="flex flex-col gap-3 rounded-[10px] border border-ui-line p-3.5">
-                    <Field label="Slug" hint="url">
-                      <input
+                    <Field label="Slug" aside="url">
+                      <Input
                         value={editor.slug}
                         onChange={(e) => setEditor((s) => s && { ...s, slug: slugify(e.target.value), slugTouched: true })}
-                        className={cx(inputCls, "font-mono text-[12px]")}
+                        className="font-mono text-[12px]"
                         placeholder="url-segment"
                       />
                     </Field>
-                    <Field label="Excerpt" hint="index + meta fallback">
-                      <textarea value={editor.excerpt} onChange={(e) => set("excerpt", e.target.value)} rows={3} className={cx(inputCls, "resize-y text-[13px]")} placeholder="One or two sentences." />
+                    <Field label="Excerpt" aside="index + meta fallback">
+                      <Textarea value={editor.excerpt} onChange={(e) => set("excerpt", e.target.value)} rows={3} className="resize-y text-[13px]" placeholder="One or two sentences." />
                     </Field>
-                    <Field label="Tags" hint="comma-separated">
-                      <input value={editor.tags} onChange={(e) => set("tags", e.target.value)} className={inputCls} placeholder="productivity, ai, voice" />
+                    <Field label="Tags" aside="comma-separated">
+                      <Input value={editor.tags} onChange={(e) => set("tags", e.target.value)} placeholder="productivity, ai, voice" />
                     </Field>
                     <Field label="Cover image URL">
-                      <input value={editor.cover_image} onChange={(e) => set("cover_image", e.target.value)} className={cx(inputCls, "text-[12px]")} placeholder="https://…" />
+                      <Input value={editor.cover_image} onChange={(e) => set("cover_image", e.target.value)} className="text-[12px]" placeholder="https://…" />
                     </Field>
                     <Field label="Author">
-                      <input value={editor.author} onChange={(e) => set("author", e.target.value)} className={inputCls} />
+                      <Input value={editor.author} onChange={(e) => set("author", e.target.value)} />
                     </Field>
                   </div>
                   <div className="flex flex-col gap-3 rounded-[10px] border border-ui-line p-3.5">
                     <h3 className="text-[13px] font-semibold text-ui-fg">SEO</h3>
-                    <Field label="SEO title" hint={`${editor.seo_title.length}/60`}>
-                      <input value={editor.seo_title} onChange={(e) => set("seo_title", e.target.value)} className={inputCls} placeholder="Defaults to the title" />
+                    <Field label="SEO title" aside={`${editor.seo_title.length}/60`}>
+                      <Input value={editor.seo_title} onChange={(e) => set("seo_title", e.target.value)} placeholder="Defaults to the title" />
                     </Field>
-                    <Field label="Meta description" hint={`${editor.seo_description.length}/155`}>
-                      <textarea
+                    <Field label="Meta description" aside={`${editor.seo_description.length}/155`}>
+                      <Textarea
                         value={editor.seo_description}
                         onChange={(e) => set("seo_description", e.target.value)}
                         rows={3}
-                        className={cx(inputCls, "resize-y text-[13px]")}
+                        className="resize-y text-[13px]"
                         placeholder="Defaults to the excerpt"
                       />
                     </Field>
