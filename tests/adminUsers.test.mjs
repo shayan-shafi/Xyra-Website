@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { signedUpBetween, signupStats, signupSeries, inSegment, usersRules, channelOf } from "../src/app/admin/users/signups.ts";
-import { isTeamOrTest } from "../src/app/admin/retention/accounts.ts";
+import { isTeamOrTest } from "../src/lib/teamAccounts.ts";
 
 const D = 86_400_000;
 const NOW = Date.UTC(2026, 11, 2, 18);

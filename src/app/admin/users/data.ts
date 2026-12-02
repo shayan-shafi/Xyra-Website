@@ -1,7 +1,7 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { fetchAll } from "@/lib/fetchAll";
-import { isTeamOrTest } from "../retention/accounts";
+import { isTeamOrTest } from "@/lib/teamAccounts";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution } from "@/lib/classifySource";
 import { buildActivation, earliest, type Activation } from "./activation";
@@ -188,7 +188,7 @@ function planOf(status: string | null | undefined): Plan {
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 // Test sign-ups (QA runs, smoke tests, demo seeds) inflate every count: they
-// share the team bucket (isTeamOrTest in ../retention/accounts.ts, the same
+// share the team bucket (isTeamOrTest in src/lib/teamAccounts.ts, the same
 // rule Retention uses); anything it misses goes in RETENTION_INTERNAL_EMAILS.
 
 const DAY = 86_400_000;

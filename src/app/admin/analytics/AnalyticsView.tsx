@@ -338,7 +338,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
             <KpiTile
               label="Accounts"
               value={app ? fmtInt(s.realSignups) : "—"}
-              info="Every account made on app.xyra.dev in this period, any source (team accounts left out). Accounts made through a xyra.dev button count toward conversion."
+              info="Every account made on app.xyra.dev in this period, any source (team and test accounts left out). Accounts made through a xyra.dev button count toward conversion."
               delta={app ? vsDelta(prev ? s.realSignups - prev.realSignups : null, s.realSignups + (prev?.realSignups ?? 0)) : undefined}
               spark={app ? { values: sample(days.map((p) => p.signups)), partialLast: open, label: "Accounts per day" } : undefined}
               foot={app ? `${fmtInt(s.successfulSignups)} via xyra.dev · ${fmtInt(s.unknownAccounts)} unknown` : "App database not connected"}

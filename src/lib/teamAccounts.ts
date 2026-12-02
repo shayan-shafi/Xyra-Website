@@ -1,6 +1,6 @@
-// Who counts as "us". One rule for the Users and Retention tabs so a team or
-// test account is excluded from both or neither. Pure (no server imports), so
-// tests can load it.
+// Who counts as "us". ONE rule for every admin tab (Analytics, Funnel,
+// Referrals, Users, Retention, Changelog) so a team or test account is left
+// out of all of them or none. Pure (no server imports), so tests can load it.
 //
 //   team  – @xyraconsult.com, plus RETENTION_INTERNAL_EMAILS="a@x.com,b@y.com"
 //   test  – QA runs, smoke tests, demo seeds: "test" anywhere, @example.com,

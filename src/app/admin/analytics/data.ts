@@ -6,6 +6,7 @@ import { fetchActivation } from "./activation";
 import { previousWindow } from "./metrics";
 import { chunk, fetchAll, fetchAllParallel, mapLimit } from "@/lib/fetchAll";
 import { cached } from "@/lib/ttlCache";
+import { isTeamOrTest } from "@/lib/teamAccounts";
 
 // PostgREST caps every response at max-rows (1000): reads page through with
 // src/lib/fetchAll.ts (fetchAll / fetchAllParallel), never a bare .limit().
@@ -607,12 +608,8 @@ function median(xs: number[]): number {
 // so it joins to its visits exactly; else a synthetic "acct:" id for accounts
 // that came through the site (tracked, counted in conversion); null for
 // accounts with no site attribution at all (phone app, invite, typed URL).
-// Team accounts are left out.
+// Team and test accounts (isTeamOrTest) are left out.
 const ACCOUNT_VISITOR = "acct:";
-const INTERNAL_DOMAINS = ["xyraconsult.com"];
-const INTERNAL_EMAILS = new Set(
-  (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
-);
 type AccountRow = WaitlistRow & {
   user_id: string;
   invite: boolean;
@@ -638,7 +635,7 @@ async function accountRows(): Promise<AccountRow[]> {
     }
     for (const u of data.users) {
       const email = (u.email ?? "").toLowerCase();
-      if (INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`))) continue;
+      if (isTeamOrTest(email)) continue;
       const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
       const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
       const a = accountAttribution(meta, provider);

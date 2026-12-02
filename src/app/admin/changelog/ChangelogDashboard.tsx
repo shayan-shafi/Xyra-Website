@@ -487,7 +487,7 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
             <KpiTile
               label="Active / day"
               value={series ? fmtInt(activeNow) : "—"}
-              info="People who opened the app or sent a message, averaged over the last 7 finished days. Team accounts left out."
+              info="People who opened the app or sent a message, averaged over the last 7 finished days. Team and test accounts left out."
               delta={series && activePrev > 0 ? { value: (activeNow - activePrev) / activePrev, format: "pct", base: Math.round(activePrev), vs: "vs prev 7d" } : undefined}
               spark={series ? { values: series.map((p) => p.active), partialLast: true, label: "Active people per day, 60 days" } : undefined}
               foot={series ? undefined : "app database not connected"}

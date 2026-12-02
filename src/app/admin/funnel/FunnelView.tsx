@@ -393,7 +393,7 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
               Tour finished, first action, skipped, came back: {d.activationLive ? "the app's user_activation_v1 view" : `firstrun_done for the tour; the rest ${PENDING_NOTE} (user_activation_v1)`}.
               AI connected: {d.activationLive ? "the view" : "the first MCP token that isn't the phone widget"}.
             </li>
-            <li>Paywall and checkout are web events from 2026-11-15. Team accounts are {d.includeInternal ? "included" : "left out"}.</li>
+            <li>Paywall and checkout are web events from 2026-11-15. Team and test accounts are {d.includeInternal ? "included" : "left out"}.</li>
           </ul>
         </Details>
       </Stack>

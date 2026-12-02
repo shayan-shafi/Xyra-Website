@@ -9,6 +9,7 @@ import { fetchActivation, type ActivationRow } from "../analytics/activation";
 import { previousWindow } from "../analytics/metrics";
 import { accountSourceKey } from "../analytics/sources";
 import { buildPath, type AccountFlags, type PathFunnel, type PathKey } from "./steps";
+import { isTeamOrTest } from "@/lib/teamAccounts";
 
 // Data layer for /admin/funnel (Brain/01-xyra/funnel-optimization-plan.md, stage 2).
 //
@@ -23,11 +24,6 @@ import { buildPath, type AccountFlags, type PathFunnel, type PathKey } from "./s
 // Cohort rule: site steps count events inside the window; app steps follow the
 // ACCOUNTS CREATED inside the window, to wherever they have got by now.
 
-const INTERNAL_DOMAINS = ["xyraconsult.com"];
-const INTERNAL_EMAILS = new Set(
-  (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
-);
-const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`));
 
 export type Path = "phone" | "laptop" | "unknown";
 // How the account was made. "unknown" = not through xyra.dev at all (phone
@@ -325,14 +321,14 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       .filter((u) => inWindow(u.created_at, w))
       .map((u) => {
         const email = (u.email ?? "").toLowerCase();
-        return { ...u, ...sourceOf(u), internal: isInternal(email) };
+        return { ...u, ...sourceOf(u), internal: isTeamOrTest(email) };
       })
       .filter((u) => includeInternal || !u.internal)
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
     if (prevWin) {
       prevAccounts = users.filter(
-        (u) => u.created_at >= prevWin.startIso && u.created_at < prevWin.endIso && (includeInternal || !isInternal((u.email ?? "").toLowerCase())),
+        (u) => u.created_at >= prevWin.startIso && u.created_at < prevWin.endIso && (includeInternal || !isTeamOrTest((u.email ?? "").toLowerCase())),
       );
     }
     integrationAt = firstBy(integrations);

@@ -1,5 +1,6 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
+import { isTeamOrTest } from "@/lib/teamAccounts";
 
 // Data layer for /admin/referrals (2026-11-30): who is bringing who into xyra.
 // Everything is read from the APP's database; nothing new is stored.
@@ -11,11 +12,6 @@ import { fetchAll } from "@/lib/fetchAll";
 //   auth.users user_metadata            invite_code carried at sign-up, and what
 //                                       happened to it (invite_redeemed)
 
-const INTERNAL_DOMAINS = ["xyraconsult.com"];
-const INTERNAL_EMAILS = new Set(
-  (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
-);
-const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`));
 
 export type Person = { id: string; name: string | null; email: string; joinedAt: string | null; internal: boolean };
 
@@ -122,7 +118,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
   for (const u of users) {
     const email = (u.email ?? "").toLowerCase();
     const metaName = typeof u.user_metadata?.name === "string" ? (u.user_metadata.name as string).trim() : "";
-    people.set(u.id, { id: u.id, name: nameOf.get(u.id) ?? (metaName || null), email, joinedAt: u.created_at, internal: isInternal(email) });
+    people.set(u.id, { id: u.id, name: nameOf.get(u.id) ?? (metaName || null), email, joinedAt: u.created_at, internal: isTeamOrTest(email) });
   }
   const person = (id: string | null): Person =>
     (id && people.get(id)) || { id: id ?? "", name: null, email: id ? "(deleted account)" : "(unknown)", joinedAt: null, internal: false };

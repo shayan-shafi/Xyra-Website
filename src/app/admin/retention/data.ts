@@ -2,7 +2,7 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
 import { buildActivation, earliest } from "../users/activation";
 import { fetchActivationView } from "../users/activationFetch";
-import { isTeamOrTest } from "./accounts";
+import { isTeamOrTest } from "@/lib/teamAccounts";
 import type { RetentionData, RetentionUser } from "./metrics";
 
 // Data layer for the admin Retention tab.
@@ -20,7 +20,7 @@ import type { RetentionData, RetentionUser } from "./metrics";
 // the brain over MCP (agent_events writes, agent_tokens last read).
 
 // Kept for older imports (users/data.ts used to read it from here).
-export { isInternal } from "./accounts";
+export { isInternal } from "@/lib/teamAccounts";
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;

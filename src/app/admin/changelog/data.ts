@@ -2,6 +2,7 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
 import type { ShipEvent, ShipKind } from "@/lib/changelog";
+import { isTeamOrTest } from "@/lib/teamAccounts";
 
 // Data layer for the admin Changelog tab.
 //
@@ -12,18 +13,13 @@ import type { ShipEvent, ShipKind } from "@/lib/changelog";
 //              or sent a message (chat_messages, role=user, not synthetic)
 //   signups  = auth users created that day
 //   messages = user chat messages
-// Team accounts (@xyraconsult.com + RETENTION_INTERNAL_EMAILS) are left out.
+// Team and test accounts (isTeamOrTest, src/lib/teamAccounts.ts) are left out.
 
 const DAY = 86_400_000;
 export const WINDOW_DAYS = 60;
 export const COMPARE_DAYS = 7;
 const TZ = "America/Chicago";
 
-const INTERNAL_DOMAINS = ["xyraconsult.com"];
-const INTERNAL_EMAILS = new Set(
-  (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
-);
-const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`));
 
 const dayKey = (t: number | string) =>
   new Date(t).toLocaleDateString("en-CA", { timeZone: TZ }); // YYYY-MM-DD
@@ -75,7 +71,7 @@ async function fetchSeries(): Promise<DayPoint[] | null> {
       .gte("created_at", since).range(f, t), "changelog/chat_messages"),
   ]);
 
-  const team = new Set(users.filter((u) => isInternal((u.email ?? "").toLowerCase())).map((u) => u.id));
+  const team = new Set(users.filter((u) => isTeamOrTest((u.email ?? "").toLowerCase())).map((u) => u.id));
 
   const days: string[] = [];
   for (let i = WINDOW_DAYS - 1; i >= 0; i--) days.push(dayKey(Date.now() - i * DAY));
