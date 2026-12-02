@@ -234,7 +234,12 @@ function ReleaseCard({ e }: { e: ShipEvent }) {
             </Button>
           </>
         ) : confirming ? (
-          <span role="group" aria-label="Confirm rewrite" className="flex flex-wrap items-center gap-1.5 rounded-md bg-ui-sunken px-2 py-1">
+          <span
+            role="group"
+            aria-label="Confirm rewrite"
+            className="flex flex-wrap items-center gap-1.5 rounded-md bg-ui-sunken px-2 py-1"
+            onKeyDown={(k) => k.key === "Escape" && setConfirming(false)}
+          >
             <span className="text-[13px] text-ui-fg">
               {e.summary_edited ? "Throw away your hand edits for a new AI summary?" : "Replace this summary with a new AI one?"}
             </span>
@@ -469,7 +474,7 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
         title="Changelog"
         meta={`${count(data.events.length, "release")} in the last year`}
         actions={
-          <div className="max-w-[calc(100vw-32px)] overflow-x-auto">
+          <div className="max-w-[calc(100vw-32px)] overflow-x-auto [scrollbar-width:none]">
             <Segmented label="Release kind" options={filterOptions} value={filter} onChange={setFilter} />
           </div>
         }

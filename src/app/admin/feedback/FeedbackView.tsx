@@ -287,7 +287,7 @@ export default function FeedbackView({ data, now }: { data: FeedbackData; now: n
           </Grid>
         </div>
 
-        <Details label="Details" hint={`${data.connectorRequests.length} requests · ${data.reminderIdeas.length} ideas · ${closed.length} closed`}>
+        <Details label="Details" hint={`${count(data.connectorRequests.length, "request")} · ${count(data.reminderIdeas.length, "idea")} · ${closed.length} closed`}>
           <Stack>
             <Grid>
               <div className="min-w-0">
