@@ -1,0 +1,167 @@
+import type { AlphaUser, Overview, Plan, UseMode, UserStatus, UsersData } from "./data";
+import { buildActivation, type ActionKind } from "./activation";
+
+// Synthetic UsersData (fake people) for /admin/users?demo=1, so the populated
+// layout can be checked without the app database. Never used by the real tab.
+// Deterministic: same people every load.
+
+const DAY = 86_400_000;
+const NAMES = ["Maya Chen", "Devon Park", "Priya Shah", "Lee Novak", "Noor Haddad", "Sam Ortiz", "Ava Brooks", "Jonah Reid", "Iris Kim", "Theo Grant", "Lena Ruiz", "Omar Aziz", "Zoe Hart", "Kai Moreno", "Ruth Adler", "Ben Ito", "Cleo Diaz", "Eli Ward", "Mina Sato", "Raf Costa", "Tess Byrne", "Ugo Lane", "Vera Holt", "Wes Ngata", "Yara Bell", "Abe Stone", "Bea Lowe", "Cal Frey", "Dot Yuen", "Eve Marsh", "Finn Odell", "Gia Ponti", "Hal Weiss", "Ida Kerr", "Jay Amos", "Kit Rowe"];
+const SOURCES = ["reddit", "x", "x · t.co", "search · google", "instagram", "referral · code", "unknown · phone app", "direct", "unknown · invite code", "reddit"];
+const KINDS: (ActionKind | null)[] = ["board", "memory", "chat", "board", "connect", null, "memory", "note", "reminder", null, "board"];
+const TOURS = ["completed", "skipped", "completed", "timed_out", "completed", null, "skipped"] as const;
+const AIS = ["Claude Desktop", null, "ChatGPT", null, "Claude", "Cursor", null, "Gemini"];
+
+export function sampleUsers(): UsersData {
+  const now = Date.now();
+  let seed = 7;
+  const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+  const users: AlphaUser[] = [];
+
+  NAMES.forEach((name, i) => {
+    const ageDays = i < 14 ? i * 0.55 + 0.3 : 4 + i * 2.1;
+    const t0 = now - ageDays * DAY;
+    const kind = KINDS[i % KINDS.length];
+    const tour = TOURS[i % TOURS.length];
+    const idle = kind === null;
+    const firstAt = idle ? null : t0 + (2 + rnd() * 40) * 60_000 * (i % 4 === 0 ? 20 : 1);
+    const activeDays = idle ? [] : [0, ...Array.from({ length: 12 }, (_, d) => d + 1).filter(() => rnd() < 0.45)];
+    const activity = activeDays.map((d) => t0 + d * DAY + 3_600_000).filter((t) => t < now);
+    const ai = AIS[i % AIS.length];
+    const aiAt = ai && !idle ? t0 + (0.5 + rnd() * 3) * DAY : null;
+    const last = activity.length ? Math.max(...activity) : null;
+    const since = last ? Math.floor((now - last) / DAY) : null;
+    const plan: Plan = i === 20 || i === 24 || i === 27 ? "paying" : i === 31 ? "trial" : i === 9 ? "lapsed" : "free";
+    const status: UserStatus = idle ? "idle" : since !== null && since <= 7 ? "active" : since !== null && since <= 30 ? "cooling" : "dormant";
+    const mode: UseMode = idle ? "none" : ai ? (i % 3 === 0 ? "ai" : "both") : "app";
+    const email = `${name.split(" ")[0].toLowerCase()}@example.org`;
+    users.push({
+      key: `demo-${i}`,
+      email,
+      name,
+      status,
+      hasAccount: true,
+      activated: !idle && kind !== "connect",
+      signedUpAt: new Date(t0).toISOString(),
+      lastSignInAt: null,
+      lastActiveAt: last ? new Date(last).toISOString() : null,
+      daysSinceActive: plan === "paying" && i === 27 ? 11 : since,
+      activeDays30: activeDays.length,
+      webOpens30: Math.round(rnd() * 12),
+      phoneOpens30: Math.round(rnd() * 20),
+      memories: Math.round(rnd() * 80),
+      notes: Math.round(rnd() * 6),
+      stored: idle ? 0 : Math.round(20 + rnd() * 300),
+      storedFacts: Math.round(rnd() * 120),
+      storedRows: Math.round(rnd() * 80),
+      storedNoteMemories: Math.round(rnd() * 10),
+      agentActions30: ai ? Math.round(rnd() * 40) : 0,
+      agentLastUsedAt: aiAt ? new Date(aiAt).toISOString() : null,
+      agentNames: ai ? [ai] : [],
+      dashboards: idle ? 0 : 1 + Math.round(rnd() * 4),
+      items: Math.round(rnd() * 30),
+      chats: Math.round(rnd() * 40),
+      dumps: Math.round(rnd() * 8),
+      feedback: i % 9 === 0 ? 1 : 0,
+      pushEnabled: i % 3 !== 0,
+      subscription: plan === "paying" ? "active" : plan === "trial" ? "trialing" : plan === "lapsed" ? "canceled" : i === 12 ? "incomplete" : null,
+      plan,
+      internal: false,
+      mode30: mode,
+      appDays30: mode === "ai" ? 0 : activeDays.length,
+      aiDays30: ai ? Math.max(1, Math.round(activeDays.length / 2)) : 0,
+      provider: i % 3 === 0 ? "apple" : "email",
+      onWaitlist: i > 20,
+      waitlistedAt: i > 20 ? new Date(t0 - 30 * DAY).toISOString() : null,
+      alphaStatus: i > 20 ? "invited" : null,
+      alphaInvitedAt: null,
+      source: SOURCES[i % SOURCES.length],
+      adminNotes: null,
+      act: buildActivation(
+        i % 5 === 0 ? { user_id: `demo-${i}`, tour_outcome: tour, tour_last_step: tour === "skipped" ? "connect-ai" : null } : null,
+        {
+          signupAt: new Date(t0).toISOString(),
+          firsts: kind && firstAt ? { [kind]: firstAt } : {},
+          activity,
+          aiConnects: aiAt ? [{ name: ai, at: aiAt }] : [],
+          boards: kind === "board" && firstAt ? [firstAt] : [],
+          memories: firstAt ? [firstAt] : [],
+          meta: tour ? { firstrun_outcome: tour } : {},
+          provider: i % 3 === 0 ? "apple" : "email",
+          platformHint: i % 2 ? "phone" : "web",
+        },
+        now,
+      ),
+    });
+  });
+  for (let w = 0; w < 6; w++)
+    users.push({
+      ...users[0],
+      key: `wl:${w}`,
+      email: `waiting${w}@example.org`,
+      name: null,
+      status: w < 2 ? "invited" : "waitlist",
+      hasAccount: false,
+      activated: false,
+      signedUpAt: null,
+      lastActiveAt: null,
+      daysSinceActive: null,
+      plan: "free",
+      subscription: null,
+      act: null,
+      onWaitlist: true,
+      waitlistedAt: new Date(now - (10 + w * 7) * DAY).toISOString(),
+      alphaStatus: w < 2 ? "invited" : null,
+      source: SOURCES[(w + 3) % SOURCES.length],
+    });
+
+  const real = users.filter((u) => u.hasAccount);
+  const paying = real.filter((u) => u.plan === "paying");
+  const modes = (list: AlphaUser[]) => {
+    const m: Record<UseMode, number> = { app: 0, ai: 0, both: 0, none: 0 };
+    for (const u of list) m[u.mode30] += 1;
+    return m;
+  };
+  const weekly: Overview["weekly"] = [9, 11, 10, 14, 13, 17, 16, 19].map((t, w) => ({
+    label: w === 7 ? "This wk" : new Date(now - (8 - w) * 7 * DAY).toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" }),
+    app: Math.round(t * 0.45),
+    both: Math.round(t * 0.35),
+    ai: t - Math.round(t * 0.45) - Math.round(t * 0.35),
+    signups: [2, 3, 2, 4, 3, 5, 6, 7][w],
+  }));
+  const active7 = real.filter((u) => u.daysSinceActive !== null && u.daysSinceActive <= 7).length;
+  const overview: Overview = {
+    accounts: real.length,
+    paying: paying.length,
+    trial: real.filter((u) => u.plan === "trial").length,
+    comped: 0,
+    lapsed: real.filter((u) => u.plan === "lapsed").length,
+    checkoutUnfinished: real.filter((u) => u.subscription === "incomplete").length,
+    payingActive7: paying.filter((u) => u.daysSinceActive !== null && u.daysSinceActive <= 7).length,
+    payingQuiet: paying.filter((u) => u.daysSinceActive === null || u.daysSinceActive > 7).length,
+    activated: real.filter((u) => u.activated).length,
+    active7,
+    active7Prev: active7 - 3,
+    active30: real.filter((u) => u.daysSinceActive !== null && u.daysSinceActive <= 30).length,
+    newThisWeek: real.filter((u) => u.signedUpAt && now - new Date(u.signedUpAt).getTime() < 7 * DAY).length,
+    newStuck: real.filter((u) => u.signedUpAt && now - new Date(u.signedUpAt).getTime() < 14 * DAY && !u.activated).length,
+    modes: modes(real),
+    payingModes: modes(paying),
+    agents: [
+      { name: "claude", users: 9 },
+      { name: "chatgpt", users: 5 },
+      { name: "cursor", users: 2 },
+    ],
+    weekly,
+  };
+  const byStatus: Record<UserStatus, number> = { active: 0, cooling: 0, dormant: 0, idle: 0, invited: 0, waitlist: 0 };
+  for (const u of users) byStatus[u.status] += 1;
+  return {
+    users,
+    funnel: { waitlist: 6, invited: 2, accounts: real.length, activated: overview.activated, active7, active30: overview.active30 },
+    byStatus,
+    overview,
+    activationLive: false,
+    generatedAt: new Date(now).toISOString(),
+  };
+}
