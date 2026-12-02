@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { normalizeSource } from "@/lib/analyticsSource";
+import { accountAttribution, classifySource, referrerHost } from "@/lib/classifySource";
 
 // Supabase/PostgREST caps every single response at the project's max-rows
 // setting (commonly 1000) no matter what .limit() requests — once a table
@@ -53,7 +54,6 @@ type WaitlistRow = {
   first_referrer: string | null;
   first_landing_page: string | null;
   first_ref_code: string | null;
-  survey_must_have: string | null;
   created_at: string;
 };
 
@@ -96,8 +96,6 @@ export type Summary = {
   inviteAccounts: number;
   totalSessions: number;
   ctaClickers: number;
-  waitlistViewers: number;
-  emailSubmitters: number;
   // Tracked, non-import signups: visitor_id present + after
   // ANALYTICS_TRACKING_START_DATE. Used for all conversion rates.
   successfulSignups: number;
@@ -112,10 +110,27 @@ export type Summary = {
   // Real signups that pre-date analytics tracking or have no visitor_id.
   // Excludes imports (which are counted under importSignups instead).
   legacySignups: number;
-  surveySubmitters: number;
-  surveySkippers: number;
+  // legacySignups broken down by what the app did store (invite code, phone
+  // app, web sign-in…), e.g. [{ reason: "invite code", count: 3 }]. Shown as
+  // "unknown: signed up in app / invite / typed URL". See unknownSignupReason().
+  untrackedBreakdown: { reason: string; count: number }[];
+  // Of the accounts from the site, how many could be joined to their exact
+  // visits through ft_vid (accounts made after 2026-12 sign-up links).
+  accountsJoinedToVisits: number;
   conversionRate: number;
-  surveyCompletionRate: number;
+};
+
+// On-site behaviour (src/lib/engagement.ts, from 2026-12). Bounce = a session
+// with one pageview and under 10 s engaged; only sessions that sent engaged
+// time count (older sessions have none).
+export type EngagementData = {
+  sessionsWithTiming: number;
+  medianEngagedSec: number;
+  avgEngagedSec: number;
+  bounces: number;
+  bounceRate: number;
+  pages: { path: string; views: number; avgEngagedSec: number }[];
+  outbound: { host: string; clicks: number; uniqueClickers: number }[];
 };
 
 export type FunnelStep = {
@@ -134,6 +149,8 @@ export type TrafficSource = {
   visitors: number;
   signups: number;
   conversionRate: number;
+  // Visitors whose first touch was a paid click (paid utm_medium or an ad click id).
+  paidVisitors: number;
 };
 
 export type CtaRow = {
@@ -184,7 +201,7 @@ export type ReferralRow = {
   // never shows signups here that don't also show up there, or vice versa.
   attributedSignups: number;
   // Subset of attributedSignups backed by an actual tracked conversion event
-  // (waitlist_email_success/submit), not the first-touch fallback.
+  // (the account's button press in a tracked session, or its own tags).
   matchedSignups: number;
   firstVisit: string | null;
   lastVisit: string | null;
@@ -209,11 +226,9 @@ export type CampaignRow = {
   referrerDomain: string | null;
   visitors: number;
   sessions: number;
-  // Signups attributed to this exact row via the visitor's actual conversion
-  // event (waitlist_email_success/submit), i.e. the session that converted —
-  // not first-touch. `approxSignups` of these (a subset of `signups`) had no
-  // matching conversion event and fell back to the visitor's first-touch
-  // tuple instead, so they're approximate.
+  // Accounts attributed to this exact row: the session whose button press made
+  // the account (joined by ft_vid), or the tags the visit had at the press.
+  // `approxSignups` (a subset) are ft_vid accounts whose press wasn't tracked.
   signups: number;
   approxSignups: number;
   conversionRate: number;
@@ -361,14 +376,10 @@ export type DashboardData = {
   ctaPerformance: CtaRow[];
   sectionEngagement: SectionRow[];
   scrollDepth: ScrollRow[];
+  // REMOVE IN UI: feature_card_click was never fired by the current site, so
+  // this is always empty (kept only so the existing card compiles; 2026-12).
   featureCards: CardRow[];
-  survey: {
-    signups: number;
-    submits: number;
-    skips: number;
-    completionRate: number;
-    skipRate: number;
-  };
+  engagement: EngagementData;
   referrals: ReferralRow[];
   marketingSourceTotals: MarketingSourceTotal[];
   marketing: MarketingRow[];
@@ -585,32 +596,60 @@ function isTestArtifact(
 // Extracts just the hostname from a referrer URL, e.g.
 // "https://l.instagram.com/?u=..." -> "l.instagram.com". Returns null for
 // empty/invalid referrers (including same-origin/relative values).
+// Accepts a full URL (events) or a bare host (accounts' ft_ref / lt_ref).
+// Our own hosts (xyra.dev, previews, localhost) count as no referrer.
 function referrerDomain(referrer: string | null): string | null {
-  if (!referrer) return null;
-  try {
-    return new URL(referrer).hostname || null;
-  } catch {
-    return null;
-  }
+  return referrerHost(referrer);
+}
+
+// The extra source signals an event carries in metadata (2026-12): ad
+// click-id names on the landing URL, and the in-app browser it was sent from.
+function eventExtras(e: EventRow): { clickIds: string | null; inApp: string | null } {
+  return {
+    clickIds: typeof e.metadata?.clid === "string" ? e.metadata.clid : null,
+    inApp: typeof e.metadata?.inapp === "string" ? e.metadata.inapp : null,
+  };
+}
+
+// Homepage sections in page order (src/app/page.tsx → BrainHero, LogoMarquee,
+// Explainer: vent, PhoneCanvas, Socials, Pricing, Cta; Footer). Other pages'
+// sections (x_landing, alpha_apply…) are listed after these when seen.
+const HOME_SECTIONS = ["brain_hero", "logos", "explainer", "vent", "phone_canvas", "socials", "pricing", "cta", "footer"];
+
+function median(xs: number[]): number {
+  if (xs.length === 0) return 0;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
 
 // ── Main fetch ───────────────────────────────────────────────────────────────
 
 // ── Accounts as signups ──────────────────────────────────────────────────────
 // The CTA on xyra.dev goes to app.xyra.dev/create-account?src=site_<button>
-// (+ the visit's utm tags; a phone visitor's "send it to my laptop" email link
-// adds h=<token>). The app keeps those on the account: user_metadata.signup_src
-// and .signup_attribution (since 2026-11-14). Accounts carry no site visitor id,
-// so each one is shaped like the old waitlist row: an account that came through
-// a xyra.dev button gets a synthetic "acct:" visitor id (= tracked, counted in
-// conversion), any other account gets null (= not from the site). Its utm tags
-// are the ones the visit had when the button was pressed. Team accounts are left out.
+// + utm_* (last touch) + ft_* / ft_vid / lt_ref (first touch, since 2026-12;
+// a phone visitor's "send it to my laptop" link adds h=<token>). The app keeps
+// them on user_metadata.signup_attribution; accountAttribution() reads them
+// (older accounts: utm_* stands in for the first touch).
+// visitor_id: the real xyra.dev visitor id (ft_vid) when the account has one,
+// so it joins to its visits exactly; else a synthetic "acct:" id for accounts
+// that came through the site (tracked, counted in conversion); null for
+// accounts with no site attribution at all (phone app, invite, typed URL).
+// Team accounts are left out.
 const ACCOUNT_VISITOR = "acct:";
 const INTERNAL_DOMAINS = ["xyraconsult.com"];
 const INTERNAL_EMAILS = new Set(
   (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
 );
-type AccountRow = WaitlistRow & { invite: boolean };
+type AccountRow = WaitlistRow & {
+  invite: boolean;
+  /** True when visitor_id is the account's real ft_vid. */
+  joined: boolean;
+  /** Last touch at the button: utm_* + this session's referrer host. */
+  last: { utm_source: string | null; utm_medium: string | null; utm_campaign: string | null; utm_content: string | null; ref: string | null };
+  /** Set for accounts with no site attribution: what the app stored instead. */
+  unknownReason: string | null;
+};
 
 async function accountRows(rangeStart: string | null, rangeEnd: string | null): Promise<AccountRow[]> {
   const app = supabaseAppAdmin;
@@ -627,22 +666,23 @@ async function accountRows(rangeStart: string | null, rangeEnd: string | null): 
       if (INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`))) continue;
       if ((rangeStart && u.created_at < rangeStart) || (rangeEnd && u.created_at >= rangeEnd)) continue;
       const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
-      const attr = (meta.signup_attribution && typeof meta.signup_attribution === "object" ? meta.signup_attribution : {}) as Record<string, string | undefined>;
-      const src = String(attr.src ?? meta.signup_src ?? "");
-      const fromSite = src.startsWith("site_") || !!attr.utm_source || !!attr.h;
+      const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
+      const a = accountAttribution(meta, provider);
       const invite = typeof meta.invite_code === "string" ? (meta.invite_code as string) : null;
       rows.push({
-        visitor_id: fromSite ? `${ACCOUNT_VISITOR}${u.id}` : null,
-        first_utm_source: attr.utm_source ?? null,
-        first_utm_medium: attr.utm_medium ?? null,
-        first_utm_campaign: attr.utm_campaign ?? null,
-        first_utm_content: attr.utm_content ?? null,
-        first_referrer: null,
-        first_landing_page: src || null,
+        visitor_id: a.visitorId ?? (a.fromSite ? `${ACCOUNT_VISITOR}${u.id}` : null),
+        joined: !!a.visitorId,
+        first_utm_source: a.first.utm_source,
+        first_utm_medium: a.first.utm_medium,
+        first_utm_campaign: a.first.utm_campaign,
+        first_utm_content: a.first.utm_content,
+        first_referrer: a.first.ref,
+        first_landing_page: a.first.landing ?? a.src,
         first_ref_code: invite,
-        survey_must_have: null,
         created_at: u.created_at,
         invite: !!invite,
+        last: a.last,
+        unknownReason: a.unknownReason,
       });
     }
     if (data.users.length < 1000) break;
@@ -677,7 +717,10 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
 
   // Signups = ACCOUNTS made on app.xyra.dev in the window (2026-11-30; this
   // used to read the old waitlist table). See accountRows().
-  const [events, waitlist] = await Promise.all([eventsPromise, accountRows(rangeStart, rangeEnd)]);
+  const [allEvents, waitlist] = await Promise.all([eventsPromise, accountRows(rangeStart, rangeEnd)]);
+  // The admin pages share the site layout, so the team's own /admin visits were
+  // tracked until 2026-12. They are not traffic.
+  const events = allEvents.filter(e => !(e.path ?? "").startsWith("/admin"));
 
   // Events that actually fall inside the selected window (inclusive start,
   // exclusive end). Used for everything EXCEPT source attribution, which needs
@@ -707,28 +750,31 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   const allSessions = new Set(windowedEvents.map(e => e.session_id));
 
   const evVisitors: Record<string, Set<string>> = {};
-  const evSessions: Record<string, Set<string>> = {};
   for (const e of windowedEvents) {
     (evVisitors[e.event_name] ??= new Set()).add(e.visitor_id);
-    (evSessions[e.event_name] ??= new Set()).add(e.session_id);
   }
   const vBy = (name: string) => evVisitors[name]?.size ?? 0;
-  const sBy = (name: string) => evSessions[name]?.size ?? 0;
 
   const uniqueVisitors = allVisitors.size;
   const totalSessions = allSessions.size;
   const ctaClickers = vBy("cta_click");
-  const waitlistViewers = vBy("waitlist_view");
-  const emailSubmitters = vBy("waitlist_email_submit");
   // successfulSignups = tracked only. Used in every conversion ratio.
   const successfulSignups = trackedSignups;
-  const surveySubmitters = sBy("waitlist_survey_submit");
-  const surveySkippers = sBy("waitlist_survey_skip");
   const conversionRate = pct(successfulSignups, uniqueVisitors);
-  const surveyCompletionRate = pct(surveySubmitters, successfulSignups);
   const ctaToAccountRate = pct(successfulSignups, ctaClickers);
   const handoffEmails = vBy("handoff_success");
   const inviteAccounts = realWaitlist.filter(w => w.invite).length;
+
+  // Accounts with no site attribution, by what the app did store.
+  const untrackedByReason: Record<string, number> = {};
+  for (const w of realWaitlist) {
+    if (w.visitor_id !== null) continue;
+    const reason = w.unknownReason ?? "no attribution";
+    untrackedByReason[reason] = (untrackedByReason[reason] ?? 0) + 1;
+  }
+  const untrackedBreakdown = Object.entries(untrackedByReason)
+    .map(([reason, count]) => ({ reason, count }))
+    .sort((a, b) => b.count - a.count);
 
   // ── Summary ──────────────────────────────────────────────────
   const summary: Summary = {
@@ -738,17 +784,14 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     inviteAccounts,
     totalSessions,
     ctaClickers,
-    waitlistViewers,
-    emailSubmitters,
     successfulSignups,
     totalSignups,
     realSignups: realSignupCount,
     importSignups,
     legacySignups,
-    surveySubmitters,
-    surveySkippers,
+    untrackedBreakdown,
+    accountsJoinedToVisits: trackedWaitlist.filter(w => w.joined).length,
     conversionRate,
-    surveyCompletionRate,
   };
 
   // ── Funnel (uses tracked signups) ─────────────────────────────
@@ -769,29 +812,49 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   // unwindowed `events` history) so a visitor's source never changes depending
   // on which date range is selected. We then only count visitors/signups that
   // fall inside the selected window (allVisitors / trackedWaitlist already do).
+  // One source model for visitors AND accounts: classifySource() over the
+  // visitor's first event (utm, referrer, click ids, in-app browser).
+  // A visit only counts as "direct" when none of those exist.
+  const rawLabelOf = (utm: string | null, ref: string | null, inApp: string | null) =>
+    utm?.toLowerCase().trim() || (ref ? `referrer:${ref}` : inApp ? `in-app:${inApp}` : "direct");
   const visitorFirstSource: Record<string, string> = {};
+  const visitorFirstPaid: Record<string, boolean> = {};
+  const sourceRaw: Record<string, Set<string>> = {};
   for (const e of events) {
-    if (!visitorFirstSource[e.visitor_id]) {
-      visitorFirstSource[e.visitor_id] = normalizeSource(e.utm_source, referrerDomain(e.referrer));
-    }
+    if (visitorFirstSource[e.visitor_id]) continue;
+    const ref = referrerDomain(e.referrer);
+    const x = eventExtras(e);
+    const src = normalizeSource(e.utm_source, ref, { ...x, utmMedium: e.utm_medium });
+    visitorFirstSource[e.visitor_id] = src;
+    visitorFirstPaid[e.visitor_id] = classifySource({ utmSource: e.utm_source, utmMedium: e.utm_medium, referrer: ref, ...x }).paid;
+    (sourceRaw[src] ??= new Set()).add(rawLabelOf(e.utm_source, ref, x.inApp));
   }
   const sourceVisitors: Record<string, Set<string>> = {};
-  const sourceRaw: Record<string, Set<string>> = {};
+  const sourcePaid: Record<string, number> = {};
   for (const vid of allVisitors) {
     const src = visitorFirstSource[vid] ?? "direct";
     (sourceVisitors[src] ??= new Set()).add(vid);
+    if (visitorFirstPaid[vid]) sourcePaid[src] = (sourcePaid[src] ?? 0) + 1;
   }
-  for (const e of events) {
-    const src = normalizeSource(e.utm_source, referrerDomain(e.referrer));
-    const rawLabel = e.utm_source?.toLowerCase().trim() || (referrerDomain(e.referrer) ? `referrer:${referrerDomain(e.referrer)}` : "direct");
-    (sourceRaw[src] ??= new Set()).add(rawLabel);
-  }
+  // An account's source: its visitor's first touch when ft_vid joins it to
+  // tracked visits (exactly what the visitors column used), else its own
+  // first-touch tags. Accounts with no site attribution go to "unknown".
+  const accountSource = (w: AccountRow): string => {
+    if (w.visitor_id === null) return "unknown";
+    if (w.joined && visitorFirstSource[w.visitor_id]) return visitorFirstSource[w.visitor_id];
+    return normalizeSource(w.first_utm_source, w.first_referrer, { utmMedium: w.first_utm_medium });
+  };
   const sourceSignups: Record<string, number> = {};
   for (const w of trackedWaitlist) {
-    const src = normalizeSource(w.first_utm_source, referrerDomain(w.first_referrer));
+    const src = accountSource(w);
     sourceSignups[src] = (sourceSignups[src] ?? 0) + 1;
-    const rawLabel = w.first_utm_source?.toLowerCase().trim() || (referrerDomain(w.first_referrer) ? `referrer:${referrerDomain(w.first_referrer)}` : "direct");
-    (sourceRaw[src] ??= new Set()).add(rawLabel);
+    (sourceRaw[src] ??= new Set()).add(rawLabelOf(w.first_utm_source, w.first_referrer, null));
+  }
+  const untrackedTotal = realWaitlist.filter(w => w.visitor_id === null).length;
+  if (untrackedTotal > 0) {
+    // Not in conversion (no visit to convert from): its own row so totals add up.
+    sourceSignups.unknown = untrackedTotal;
+    sourceRaw.unknown = new Set(untrackedBreakdown.map(r => `${r.reason} (${r.count})`));
   }
   const allSrcs = new Set([...Object.keys(sourceVisitors), ...Object.keys(sourceSignups)]);
   const trafficSources: TrafficSource[] = Array.from(allSrcs)
@@ -799,9 +862,9 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
       const visitors = sourceVisitors[src]?.size ?? 0;
       const signups = sourceSignups[src] ?? 0;
       const rawSources = Array.from(sourceRaw[src] ?? []).sort();
-      return { source: src, rawSources, visitors, signups, conversionRate: pct(signups, visitors) };
+      return { source: src, rawSources, visitors, signups, conversionRate: pct(signups, visitors), paidVisitors: sourcePaid[src] ?? 0 };
     })
-    .sort((a, b) => b.signups - a.signups || b.conversionRate - a.conversionRate);
+    .sort((a, b) => (a.source === "unknown" ? 1 : 0) - (b.source === "unknown" ? 1 : 0) || b.signups - a.signups || b.visitors - a.visitors);
 
   // ── CTA Performance ──────────────────────────────────────────
   const ctaMap: Record<string, { clicks: number; clickers: Set<string> }> = {};
@@ -824,7 +887,11 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     const name = str(e.metadata?.section_name) || "unknown";
     (sectionMap[name] ??= new Set()).add(e.session_id);
   }
-  const sectionEngagement: SectionRow[] = ["hero", "explainer", "world", "waitlist", "footer"].map(s => ({
+  // The sections the current site actually instruments (useSectionView), home
+  // page first in page order; the old list ("hero", "world", "waitlist") named
+  // components that are no longer on the page, so it always showed 0.
+  const sectionNames = [...HOME_SECTIONS, ...Object.keys(sectionMap).filter(s => !HOME_SECTIONS.includes(s)).sort()];
+  const sectionEngagement: SectionRow[] = sectionNames.map(s => ({
     section: s,
     uniqueSessions: sectionMap[s]?.size ?? 0,
     pctOfSessions: pct(sectionMap[s]?.size ?? 0, totalSessions),
@@ -842,25 +909,49 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     pctOfSessions: pct(scrollMap[t]?.size ?? 0, totalSessions),
   }));
 
-  // ── Feature Cards ─────────────────────────────────────────────
-  const cardMap: Record<string, { clicks: number; clickers: Set<string> }> = {};
-  for (const e of windowedEvents.filter(e => e.event_name === "feature_card_click")) {
-    const name = str(e.metadata?.card_name) || "unknown";
-    const entry = (cardMap[name] ??= { clicks: 0, clickers: new Set() });
-    entry.clicks++;
-    entry.clickers.add(e.visitor_id);
-  }
-  const featureCards: CardRow[] = Object.entries(cardMap)
-    .map(([card, v]) => ({ card, clicks: v.clicks, uniqueClickers: v.clickers.size }))
-    .sort((a, b) => b.clicks - a.clicks);
+  // ── Feature Cards: gone (feature_card_click was never fired). The UI card
+  // reading this should be removed; see DashboardData.featureCards.
+  const featureCards: CardRow[] = [];
 
-  // ── Survey (uses tracked signups as denominator) ──────────────
-  const survey = {
-    signups: successfulSignups,
-    submits: surveySubmitters,
-    skips: surveySkippers,
-    completionRate: pct(surveySubmitters, successfulSignups),
-    skipRate: pct(surveySkippers, successfulSignups),
+  // ── Engagement: engaged time, bounce, outbound links ──────────
+  const engagedBySession: Record<string, number> = {};
+  const engagedByPath: Record<string, number> = {};
+  const pageviewsBySession: Record<string, number> = {};
+  const pageviewsByPath: Record<string, number> = {};
+  const outboundMap: Record<string, { clicks: number; clickers: Set<string> }> = {};
+  for (const e of windowedEvents) {
+    if (e.event_name === "page_engaged") {
+      const ms = typeof e.metadata?.ms === "number" ? e.metadata.ms : 0;
+      engagedBySession[e.session_id] = (engagedBySession[e.session_id] ?? 0) + ms;
+      const p = e.path ?? "(unknown)";
+      engagedByPath[p] = (engagedByPath[p] ?? 0) + ms;
+    } else if (e.event_name === "pageview") {
+      pageviewsBySession[e.session_id] = (pageviewsBySession[e.session_id] ?? 0) + 1;
+      const p = e.path ?? "(unknown)";
+      pageviewsByPath[p] = (pageviewsByPath[p] ?? 0) + 1;
+    } else if (e.event_name === "outbound_click") {
+      const host = str(e.metadata?.host) || "unknown";
+      const o = (outboundMap[host] ??= { clicks: 0, clickers: new Set() });
+      o.clicks++;
+      o.clickers.add(e.visitor_id);
+    }
+  }
+  const timedSessions = Object.keys(engagedBySession);
+  const engagedSecs = timedSessions.map(s => engagedBySession[s] / 1000);
+  const bounces = timedSessions.filter(s => (pageviewsBySession[s] ?? 1) <= 1 && engagedBySession[s] < 10_000).length;
+  const engagement: EngagementData = {
+    sessionsWithTiming: timedSessions.length,
+    medianEngagedSec: Math.round(median(engagedSecs)),
+    avgEngagedSec: engagedSecs.length ? Math.round(engagedSecs.reduce((a, b) => a + b, 0) / engagedSecs.length) : 0,
+    bounces,
+    bounceRate: pct(bounces, timedSessions.length),
+    pages: Object.keys(engagedByPath)
+      .map(path => ({ path, views: pageviewsByPath[path] ?? 0, avgEngagedSec: Math.round(engagedByPath[path] / 1000 / Math.max(1, pageviewsByPath[path] ?? 1)) }))
+      .sort((a, b) => b.views - a.views)
+      .slice(0, 15),
+    outbound: Object.entries(outboundMap)
+      .map(([host, o]) => ({ host, clicks: o.clicks, uniqueClickers: o.clickers.size }))
+      .sort((a, b) => b.clicks - a.clicks),
   };
 
   // ── Referrals: visit tracking (credited signups are computed later, once
@@ -893,6 +984,9 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     ref_code: string | null;
     referrer_domain: string | null;
     landing_path: string | null;
+    // Source signals only (not part of the row key): click-id names, in-app browser.
+    click_ids?: string | null;
+    in_app?: string | null;
   };
   type CampaignBucket = CampaignTouch & { visitors: Set<string>; sessions: Set<string>; signups: number; approxSignups: number };
 
@@ -946,7 +1040,7 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
 
   function toMarketingTouch(t: CampaignTouch): MarketingTouch {
     return {
-      source: normalizeSource(t.utm_source, t.referrer_domain),
+      source: normalizeSource(t.utm_source, t.referrer_domain, { clickIds: t.click_ids, inApp: t.in_app, utmMedium: t.utm_medium }),
       medium: t.utm_medium,
       campaign: t.utm_campaign,
       content: t.utm_content,
@@ -966,29 +1060,39 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
 
   // Entry touch per session = the session's earliest event (windowedEvents is
   // already ordered ascending by created_at, so "first seen" = earliest).
-  const sessionEntry: Record<string, CampaignTouch & { visitor_id: string; created_at: string }> = {};
+  type SessionTouch = CampaignTouch & { visitor_id: string; created_at: string };
+  const entryOf = (e: EventRow): SessionTouch => {
+    const x = eventExtras(e);
+    return {
+      utm_source: e.utm_source,
+      utm_medium: e.utm_medium,
+      utm_campaign: e.utm_campaign,
+      utm_content: e.utm_content,
+      ref_code: null,
+      referrer_domain: referrerDomain(e.referrer),
+      landing_path: e.path,
+      click_ids: x.clickIds,
+      in_app: x.inApp,
+      visitor_id: e.visitor_id,
+      created_at: e.created_at,
+    };
+  };
+  const sessionEntry: Record<string, SessionTouch> = {};
   for (const e of windowedEvents) {
-    if (!sessionEntry[e.session_id]) {
-      sessionEntry[e.session_id] = {
-        utm_source: e.utm_source,
-        utm_medium: e.utm_medium,
-        utm_campaign: e.utm_campaign,
-        utm_content: e.utm_content,
-        ref_code: null,
-        referrer_domain: referrerDomain(e.referrer),
-        landing_path: e.path,
-        visitor_id: e.visitor_id,
-        created_at: e.created_at,
-      };
-    }
+    if (!sessionEntry[e.session_id]) sessionEntry[e.session_id] = entryOf(e);
+  }
+  // Same, over the full history: an account made in the window may have
+  // pressed its button in a session that started before the window.
+  const anySessionEntry: Record<string, SessionTouch> = {};
+  for (const e of events) {
+    if (!anySessionEntry[e.session_id]) anySessionEntry[e.session_id] = entryOf(e);
   }
   // A ref_link_visit anywhere in the session attaches that ref code to it.
-  for (const e of windowedEvents) {
+  for (const e of events) {
     if (e.event_name === "ref_link_visit") {
       const code = str(e.metadata?.ref_code) || null;
-      if (code && sessionEntry[e.session_id]) {
-        sessionEntry[e.session_id].ref_code = code;
-      }
+      if (code && sessionEntry[e.session_id]) sessionEntry[e.session_id].ref_code = code;
+      if (code && anySessionEntry[e.session_id]) anySessionEntry[e.session_id].ref_code = code;
     }
   }
 
@@ -1013,42 +1117,47 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     marketingMap[marketingKey(toMarketingTouch(t))].sessions.add(sid);
   }
 
-  // Signups are matched to the session/touch that actually produced them,
-  // using the visitor's "waitlist_email_success" event (falling back to
-  // "waitlist_email_submit" if success wasn't captured) — these events carry
-  // the CURRENT session_id/utm/path/referrer at signup time, not first-touch.
-  // Only when neither event exists for a visitor do we fall back to their
-  // persisted first-touch tuple, and that fallback is tracked separately
-  // (approxSignups) so the UI can flag it as approximate.
-  const successEventByVisitor: Record<string, EventRow> = {};
-  const submitEventByVisitor: Record<string, EventRow> = {};
-  for (const e of windowedEvents) {
-    if (e.event_name === "waitlist_email_success") successEventByVisitor[e.visitor_id] = e;
-    else if (e.event_name === "waitlist_email_submit") submitEventByVisitor[e.visitor_id] = e;
+  // Accounts are matched to the session that produced them. An account with
+  // ft_vid (sign-up links since 2026-12) is the visitor itself: its last
+  // button press (cta_click / handoff_success) before the account was made
+  // names the session, and the account is credited to that session's entry
+  // touch, the same key its visit is counted under. Older accounts (no ft_vid)
+  // use the tags the visit had when the button was pressed (utm_* + lt_ref),
+  // which is exact too. Only an ft_vid account whose press wasn't tracked
+  // (ad blocker, opted out) is approximate.
+  // (Replaces the waitlist-era match on waitlist_email_success events, which
+  // app accounts never fire.)
+  const pressesByVisitor: Record<string, EventRow[]> = {};
+  for (const e of events) {
+    if (e.event_name === "cta_click" || e.event_name === "handoff_success") (pressesByVisitor[e.visitor_id] ??= []).push(e);
   }
 
   for (const w of trackedWaitlist) {
     if (!w.visitor_id) continue;
-    const convEvent = successEventByVisitor[w.visitor_id] ?? submitEventByVisitor[w.visitor_id];
-    // An account's tags were read when its button was pressed: exact, not a fallback.
-    const isApprox = !convEvent && !w.visitor_id.startsWith(ACCOUNT_VISITOR);
-    const t: CampaignTouch = convEvent
+    const press = w.joined
+      ? (pressesByVisitor[w.visitor_id] ?? []).filter(e => e.created_at <= w.created_at).pop()
+      : undefined;
+    const pressed = press ? anySessionEntry[press.session_id] : undefined;
+    const isApprox = w.joined && !pressed;
+    const t: CampaignTouch = pressed
       ? {
-          utm_source: convEvent.utm_source,
-          utm_medium: convEvent.utm_medium,
-          utm_campaign: convEvent.utm_campaign,
-          utm_content: convEvent.utm_content,
-          ref_code: str(convEvent.metadata?.ref_code) || sessionEntry[convEvent.session_id]?.ref_code || null,
-          referrer_domain: referrerDomain(convEvent.referrer),
-          landing_path: convEvent.path,
+          utm_source: pressed.utm_source,
+          utm_medium: pressed.utm_medium,
+          utm_campaign: pressed.utm_campaign,
+          utm_content: pressed.utm_content,
+          ref_code: pressed.ref_code,
+          referrer_domain: pressed.referrer_domain,
+          landing_path: pressed.landing_path,
+          click_ids: pressed.click_ids,
+          in_app: pressed.in_app,
         }
       : {
-          utm_source: w.first_utm_source,
-          utm_medium: w.first_utm_medium,
-          utm_campaign: w.first_utm_campaign,
-          utm_content: w.first_utm_content,
+          utm_source: w.last.utm_source,
+          utm_medium: w.last.utm_medium,
+          utm_campaign: w.last.utm_campaign,
+          utm_content: w.last.utm_content,
           ref_code: w.first_ref_code,
-          referrer_domain: referrerDomain(w.first_referrer),
+          referrer_domain: referrerDomain(w.last.ref),
           landing_path: w.first_landing_page,
         };
     const key = campaignKey(t);
@@ -1330,17 +1439,8 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     actions.push({ tag: "Fix", message: "Move the product explainer or social proof above the fold or earlier in the scroll." });
   }
 
-  if (featureCards.length >= 2) {
-    const top = featureCards[0];
-    const avg = featureCards.reduce((s, c) => s + c.clicks, 0) / featureCards.length;
-    if (top.clicks > avg * 2) {
-      insights.push({ type: "info", message: `'${top.card}' gets significantly more feature card clicks — this may be your strongest positioning hook.` });
-      actions.push({ tag: "Double down", message: `Lead with the '${top.card}' theme in your headline or paid ads.` });
-    }
-  }
-
   for (const src of trafficSources) {
-    if (src.source !== "direct" && src.visitors > 15 && src.conversionRate < 3) {
+    if (src.source !== "direct" && src.source !== "unknown" && src.visitors > 15 && src.conversionRate < 3) {
       insights.push({ type: "warning", message: `'${src.source}' brings ${src.visitors} visitors but only ${src.conversionRate}% convert — possible audience or messaging mismatch.` });
       actions.push({ tag: "Watch", message: `Audit the ${src.source} audience and whether the landing page matches their intent.` });
       break;
@@ -1348,7 +1448,7 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   }
 
   for (const src of trafficSources) {
-    if (src.source !== "direct" && src.visitors >= 3 && src.visitors <= 25 && src.conversionRate > 30) {
+    if (src.source !== "direct" && src.source !== "unknown" && src.visitors >= 3 && src.visitors <= 25 && src.conversionRate > 30) {
       insights.push({ type: "success", message: `'${src.source}' converts at ${src.conversionRate}% with low volume — strong early signal.` });
       actions.push({ tag: "Double down", message: `Invest more in ${src.source} — early data suggests it sends highly qualified visitors.` });
       break;
@@ -1368,7 +1468,7 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     sectionEngagement,
     scrollDepth,
     featureCards,
-    survey,
+    engagement,
     referrals,
     marketingSourceTotals,
     marketing,
