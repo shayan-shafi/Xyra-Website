@@ -5,7 +5,16 @@ import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import { StripeAdminError } from "@/lib/stripeAdmin";
 import LoginForm from "../analytics/LoginForm";
-import { Card, Details, EmptyState, Page, PageHeader, RangeControl, fmtAgo } from "../_ui";
+import {
+  Card,
+  Details,
+  EmptyState,
+  NotConnected,
+  Page,
+  PageHeader,
+  RangeControl,
+  fmtAgo,
+} from "../_ui";
 import { fetchRevenueData, RANGES, type RangeKey } from "./data";
 import RevenueView from "./RevenueView";
 
@@ -53,16 +62,11 @@ export default async function RevenuePage({ searchParams }: { searchParams: { ra
           </Details>
         </Card>
       ) : !data ? (
-        <Card>
-          <EmptyState title="Stripe isn't connected" hint="Add a read-only STRIPE_ADMIN_KEY in Vercel and redeploy." />
-          <Details label="How to fix" bare>
-            <p className="text-[13px] text-ui-fg-2">
-              Stripe → Developers → API keys → Create restricted key with <strong>Read</strong> on Charges, Balance transactions, Customers,
-              Subscriptions, Coupons and Invoices, and nothing else. Save it as <code className="font-mono text-[12px]">STRIPE_ADMIN_KEY</code> in
-              Vercel (xyra-website → Production).
-            </p>
-          </Details>
-        </Card>
+        <NotConnected source="stripe">
+          Stripe → Developers → API keys → Create restricted key with <strong>Read</strong> on Charges, Balance transactions, Customers,
+          Subscriptions, Coupons and Invoices, and nothing else. Save it as <code className="font-mono text-[12px]">STRIPE_ADMIN_KEY</code> in
+          Vercel (xyra-website → Production).
+        </NotConnected>
       ) : (
         <RevenueView data={data} />
       )}

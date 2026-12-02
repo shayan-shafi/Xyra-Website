@@ -4,7 +4,16 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import LoginForm from "../analytics/LoginForm";
-import { ButtonLink, Card, EmptyState, Page, PageHeader, fmtAgo, fmtInt } from "../_ui";
+import {
+  ButtonLink,
+  Card,
+  EmptyState,
+  NotConnected,
+  Page,
+  PageHeader,
+  fmtAgo,
+  fmtInt,
+} from "../_ui";
 import { fetchGrowthData } from "./data";
 import GrowthView from "./GrowthView";
 
@@ -44,9 +53,7 @@ export default async function GrowthPage({ searchParams }: { searchParams: { vie
           <EmptyState title="Couldn't read the waitlist" hint={<code className="font-mono text-[12px]">{error}</code>} />
         </Card>
       ) : !data ? (
-        <Card>
-          <EmptyState title="The site database isn't connected" hint="Add SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy." />
-        </Card>
+        <NotConnected source="site" />
       ) : (
         <GrowthView data={data} view={searchParams.view} />
       )}

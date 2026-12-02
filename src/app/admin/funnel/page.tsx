@@ -5,7 +5,15 @@ import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import LoginForm from "../analytics/LoginForm";
 import { resolveWindow } from "../analytics/data";
-import { ButtonLink, Card, EmptyState, Page, PageHeader, RangeControl, fmtAgo } from "../_ui";
+import {
+  ButtonLink,
+  LoadError,
+  NotConnected,
+  Page,
+  PageHeader,
+  RangeControl,
+  fmtAgo,
+} from "../_ui";
 import { fetchFunnelData, type FunnelData } from "./data";
 import FunnelView from "./FunnelView";
 
@@ -68,13 +76,9 @@ export default async function FunnelPage({
       />
 
       {error ? (
-        <Card>
-          <EmptyState title="Couldn't load the funnel" hint={<code className="font-mono text-[12px]">{error}</code>} />
-        </Card>
+        <LoadError what="the funnel" error={error} />
       ) : !data ? (
-        <Card>
-          <EmptyState title="Site database isn't connected" hint="Set SUPABASE_SERVICE_ROLE_KEY for this environment." />
-        </Card>
+        <NotConnected source="site" />
       ) : (
         <FunnelView data={data} />
       )}

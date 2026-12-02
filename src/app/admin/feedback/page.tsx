@@ -4,7 +4,14 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import LoginForm from "../analytics/LoginForm";
-import { Card, Details, EmptyState, Page, PageHeader, count } from "../_ui";
+import {
+  Card,
+  EmptyState,
+  NotConnected,
+  Page,
+  PageHeader,
+  count,
+} from "../_ui";
 import { fetchFeedbackData } from "./data";
 import FeedbackView from "./FeedbackView";
 
@@ -37,16 +44,11 @@ export default async function FeedbackPage() {
           <EmptyState title="Couldn't read the app database" hint={<code className="font-mono text-[12px]">{error}</code>} />
         </Card>
       ) : !data ? (
-        <Card>
-          <EmptyState title="App database isn't connected" hint="Add the app project's Supabase URL and service-role key, then redeploy." />
-          <Details label="How to fix" bare>
-            <p className="text-[13px] text-ui-fg-2">
-              Set <code className="font-mono text-[12px]">APP_SUPABASE_URL</code> and{" "}
-              <code className="font-mono text-[12px]">APP_SUPABASE_SERVICE_ROLE_KEY</code> (Supabase → app project → Settings → API) in
-              .env.local and Vercel. Server-only: never expose the key to the browser.
-            </p>
-          </Details>
-        </Card>
+        <NotConnected source="app">
+          Set <code className="font-mono text-[12px]">APP_SUPABASE_URL</code> and{" "}
+          <code className="font-mono text-[12px]">APP_SUPABASE_SERVICE_ROLE_KEY</code> (Supabase → app project → Settings → API) in
+          .env.local and Vercel. Server-only: never expose the key to the browser.
+        </NotConnected>
       ) : (
         <FeedbackView data={data} now={now} />
       )}

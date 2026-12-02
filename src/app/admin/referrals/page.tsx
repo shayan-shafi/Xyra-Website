@@ -4,7 +4,15 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import LoginForm from "../analytics/LoginForm";
-import { Card, EmptyState, Page, PageHeader, RangeControl, fmtAgo } from "../_ui";
+import {
+  Card,
+  EmptyState,
+  NotConnected,
+  Page,
+  PageHeader,
+  RangeControl,
+  fmtAgo,
+} from "../_ui";
 import { fetchReferralsData, RANGES, type RangeKey } from "./data";
 import ReferralsView from "./ReferralsView";
 
@@ -40,9 +48,7 @@ export default async function ReferralsPage({ searchParams }: { searchParams: { 
           <EmptyState title="Couldn't read the app database" hint={<code className="font-mono text-[12px]">{error}</code>} />
         </Card>
       ) : !data ? (
-        <Card>
-          <EmptyState title="The app database isn't connected" hint="Add APP_SUPABASE_SERVICE_ROLE_KEY in Vercel and redeploy." />
-        </Card>
+        <NotConnected source="app" />
       ) : (
         <ReferralsView data={data} range={range} />
       )}

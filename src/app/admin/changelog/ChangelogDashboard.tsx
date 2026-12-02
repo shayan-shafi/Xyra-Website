@@ -489,7 +489,7 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
               info="People who opened the app or sent a message, averaged over the last 7 finished days. Team and test accounts left out."
               delta={series && activePrev > 0 ? { value: (activeNow - activePrev) / activePrev, format: "pct", base: Math.round(activePrev), vs: "vs prev 7d" } : undefined}
               spark={series ? { values: series.map((p) => p.active), partialLast: true, label: "Active people per day, 60 days" } : undefined}
-              foot={series ? undefined : "app database not connected"}
+              foot={series ? undefined : "App database not connected"}
             />
             <KpiTile
               label="Last phone build"
@@ -557,7 +557,7 @@ export default function ChangelogDashboard({ data, now }: { data: ChangelogData;
           </div>
         ) : (
           <Notice tone="info" more="Set APP_SUPABASE_SERVICE_ROLE_KEY (same key as the Users tab) to lay releases against daily activity.">
-            Daily activity needs the app database
+            App database not connected: no daily activity to set releases against
           </Notice>
         )}
 

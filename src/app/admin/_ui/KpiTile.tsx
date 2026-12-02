@@ -16,7 +16,7 @@ import { cx } from "./cx";
 // its title.
 //
 // `pending` marks a slot whose data is coming (e.g. engaged time, D7): shows
-// "—" and "Coming soon" so per-tab builders can wire it later without layout shifts.
+// "—" and "Not live yet" (the same words as a pending funnel step) so per-tab builders can wire it later without layout shifts.
 
 export type KpiTileProps = {
   label: string;
@@ -54,7 +54,7 @@ export function KpiTile({ label, value, info, delta, spark, foot, href, pending,
       </div>
       <div className="mt-1 flex min-h-4 items-baseline gap-2 overflow-hidden whitespace-nowrap text-[12px] leading-4">
         {pending ? (
-          <span className="text-ui-muted">Coming soon</span>
+          <span className="text-ui-muted" title="Starts when tracking goes live">Not live yet</span>
         ) : (
           <>
             {delta && <Delta {...delta} />}

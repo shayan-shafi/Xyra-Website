@@ -5,7 +5,15 @@ import Link from "next/link";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import LoginForm from "../analytics/LoginForm";
-import { Card, Details, EmptyState, Page, PageHeader, RangeControl, cx, fmtAgo } from "../_ui";
+import {
+  LoadError,
+  NotConnected,
+  Page,
+  PageHeader,
+  RangeControl,
+  cx,
+  fmtAgo,
+} from "../_ui";
 import { fetchRetentionData } from "./data";
 import { resolveWindow, signedUpIn, type RetentionData } from "./metrics";
 import { sampleRetention } from "./sample";
@@ -76,20 +84,13 @@ export default async function RetentionPage({ searchParams }: { searchParams: Se
         }
       />
       {error ? (
-        <Card>
-          <EmptyState title="Couldn't load retention" hint={<code className="font-mono text-[12px]">{error}</code>} />
-        </Card>
+        <LoadError what="retention" error={error} />
       ) : !data ? (
-        <Card>
-          <EmptyState title="The app database isn't connected" hint="Add the app project's service-role key in Vercel and redeploy." />
-          <Details label="How to fix" bare>
-            <p className="text-[13px] text-ui-fg-2">
-              Retention reads accounts and activity from the xyra <strong>app</strong> Supabase project. Set{" "}
-              <code className="font-mono text-[12px]">APP_SUPABASE_SERVICE_ROLE_KEY</code> (the same key the Users tab uses) in{" "}
-              <code className="font-mono text-[12px]">.env.local</code> and Vercel → Production, then redeploy.
-            </p>
-          </Details>
-        </Card>
+        <NotConnected source="app">
+          Retention reads accounts and activity from the xyra <strong>app</strong> Supabase project. Set{" "}
+          <code className="font-mono text-[12px]">APP_SUPABASE_SERVICE_ROLE_KEY</code> (the same key the Users tab uses) in{" "}
+          <code className="font-mono text-[12px]">.env.local</code> and Vercel → Production, then redeploy.
+        </NotConnected>
       ) : (
         <RetentionView users={users} prevUsers={prevUsers} window={w} now={now} activationLive={data.activationLive} />
       )}

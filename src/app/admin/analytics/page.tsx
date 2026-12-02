@@ -3,7 +3,14 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
-import { Card, Details, EmptyState, Page, PageHeader, RangeControl, fmtAgo } from "../_ui";
+import {
+  LoadError,
+  NotConnected,
+  Page,
+  PageHeader,
+  RangeControl,
+  fmtAgo,
+} from "../_ui";
 import { fetchDashboardData, resolveWindow, type DashboardData } from "./data";
 import LoginForm from "./LoginForm";
 import AnalyticsView from "./AnalyticsView";
@@ -61,19 +68,12 @@ export default async function AnalyticsPage({
       />
 
       {error ? (
-        <Card>
-          <EmptyState title="Couldn't load analytics" hint={<code className="font-mono text-[12px]">{error}</code>} />
-        </Card>
+        <LoadError what="analytics" error={error} />
       ) : !data ? (
-        <Card>
-          <EmptyState title="Site database isn't connected" hint="Set SUPABASE_SERVICE_ROLE_KEY for this environment." />
-          <Details label="How to fix" bare>
-            <p className="text-[13px] text-ui-fg-2">
-              Analytics reads xyra.dev&apos;s own Supabase (analytics_events) with the service-role key, and accounts from the app project with
-              APP_SUPABASE_SERVICE_ROLE_KEY. Both are server-only.
-            </p>
-          </Details>
-        </Card>
+        <NotConnected source="site">
+          Analytics reads xyra.dev&apos;s own Supabase (analytics_events) with the service-role key, and accounts from the app project with
+          APP_SUPABASE_SERVICE_ROLE_KEY. Both are server-only.
+        </NotConnected>
       ) : (
         <AnalyticsView data={data} />
       )}

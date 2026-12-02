@@ -11,7 +11,7 @@ export { DataTable, CellStack, type Column, type Row, type Selection } from "./D
 export { Drawer, Fields } from "./Drawer";
 export { Tooltip, InfoTip } from "./Tooltip";
 export { Pill, SourceBadge, Swatch, DotLabel, sourceColor, sourceName, sourceLabel, SOURCE_SLOT, UNKNOWN_SOURCES, UNKNOWN_LABEL, type Tone } from "./Badge";
-export { EmptyState } from "./EmptyState";
+export { EmptyState, NotConnected, LoadError } from "./EmptyState";
 export { Skeleton, KpiSkeleton, TableSkeleton, PageSkeleton } from "./Skeleton";
 export { Button, ButtonLink, buttonClass, type ButtonProps, type ButtonVariant } from "./Button";
 export { ConfirmButton } from "./Confirm";
