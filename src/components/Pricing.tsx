@@ -220,7 +220,7 @@ export default function Pricing() {
   useEffect(() => setReduced(still()), []);
 
   return (
-    <section id="pricing" ref={sectionRef} className={`${SANS} scroll-mt-16 px-6 py-24 sm:px-12 md:py-32 lg:px-20`}>
+    <section id="pricing" ref={sectionRef} className={`${SANS} scroll-mt-16 px-6 pb-24 pt-4 sm:px-12 md:pb-32 md:pt-8 lg:px-20`}>
       <div className="mx-auto max-w-6xl">
         <h2 className="max-w-3xl text-[38px] font-medium leading-[1.02] tracking-[-0.035em] text-[#141414] sm:text-[56px] lg:text-[68px]" style={{ textWrap: "balance" }}>
           free to start.

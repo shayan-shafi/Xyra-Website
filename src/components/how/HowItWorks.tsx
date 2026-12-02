@@ -14,7 +14,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion, useInView } from "framer-motion";
 import { track } from "@/lib/analytics";
-import StartButton from "@/components/StartButton";
 import { useSectionView } from "@/lib/useSectionView";
 import { AgentMark, AGENT_NAMES, type AgentName } from "../hero/stickers";
 import { MEMORY_COUNT } from "../hero/heroWorld";
@@ -654,14 +653,7 @@ export default function HowItWorks() {
           </div>
         </div>
 
-        <div className="mt-10 flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:gap-5">
-          <StartButton
-            from="how"
-            location="how_it_works"
-            className="inline-flex items-center rounded-full bg-[#141414] px-7 py-3.5 text-[16px] font-medium text-white transition-colors hover:bg-black/80"
-          />
-          <span className="text-[15px] text-[#6b6a68]">free for your first 100 memories. no card.</span>
-        </div>
+        {/* no start button here: pricing follows straight on and carries it */}
       </div>
 
       <style>{`@keyframes how-fill { from { height: 0% } to { height: 100% } }`}</style>
