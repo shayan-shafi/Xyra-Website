@@ -17,7 +17,8 @@ export function StatusLine({ status, className }: { status: Status | null; class
         status?.tone === "good" && "text-ui-good",
         status?.tone === "bad" && "text-ui-bad",
         status?.tone === "info" && "text-ui-fg-2",
-        className,
+        // layout classes only apply when visible (w-full on an sr-only box would overflow the page)
+        status && className,
       )}
     >
       {status?.text ?? ""}

@@ -36,7 +36,14 @@ export function HourStrip({ hours, ageHours }: { hours: number[]; ageHours: numb
   const CELL = 4, GAP = 1, DAY_GAP = 5, H = 14;
   const x = (h: number) => h * (CELL + GAP) + Math.floor(h / 24) * DAY_GAP;
   return (
-    <svg width={x(71) + CELL} height={H} role="img" aria-label={`Active in ${hours.length} of the first 72 hours`} className="block">
+    <svg
+      viewBox={`0 0 ${x(71) + CELL} ${H}`}
+      preserveAspectRatio="none"
+      role="img"
+      aria-label={`Active in ${hours.length} of the first 72 hours`}
+      className="block w-full"
+      style={{ maxWidth: x(71) + CELL, minWidth: 180, height: H }}
+    >
       {Array.from({ length: 72 }, (_, h) => {
         const future = h > ageHours;
         return (

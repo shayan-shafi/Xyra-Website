@@ -358,7 +358,7 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search name, email, source"
                 aria-label="Search the roster"
-                className="w-auto flex-1 sm:max-w-[260px]"
+                className="w-auto min-w-[140px] flex-1 sm:max-w-[260px]"
               />
               <label className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-ui-fg-2" title="Team and test accounts (xyraconsult.com, test addresses, seeds) are hidden from every number on this page">
                 <input type="checkbox" checked={showTeam} onChange={(e) => setShowTeam(e.target.checked)} className="h-3.5 w-3.5" />

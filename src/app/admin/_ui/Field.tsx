@@ -22,11 +22,15 @@ export const selectCls = cx(BASE, "px-2 py-1 text-[13px] leading-5");
 
 type Size = keyof typeof SIZE;
 
+// cx doesn't merge Tailwind classes, so a caller's own width ("w-40") would
+// lose to the default w-full; the default only applies when none is given.
+const hasWidth = (c?: string) => !!c && /(^|\s)w-/.test(c);
+
 export const Input = forwardRef<HTMLInputElement, Omit<InputHTMLAttributes<HTMLInputElement>, "size"> & { size?: Size }>(function Input(
   { size = "md", className, ...rest },
   ref,
 ) {
-  return <input ref={ref} className={cx("w-full min-w-0", BASE, SIZE[size], className)} {...rest} />;
+  return <input ref={ref} className={cx(!hasWidth(className) && "w-full", "min-w-0", BASE, SIZE[size], className)} {...rest} />;
 });
 
 export const Select = forwardRef<HTMLSelectElement, Omit<SelectHTMLAttributes<HTMLSelectElement>, "size"> & { size?: Size }>(function Select(
@@ -37,7 +41,7 @@ export const Select = forwardRef<HTMLSelectElement, Omit<SelectHTMLAttributes<HT
 });
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaHTMLAttributes<HTMLTextAreaElement>>(function Textarea({ className, ...rest }, ref) {
-  return <textarea ref={ref} className={cx("w-full resize-y", BASE, SIZE.md, className)} {...rest} />;
+  return <textarea ref={ref} className={cx(!hasWidth(className) && "w-full", "resize-y", BASE, SIZE.md, className)} {...rest} />;
 });
 
 /** Label (+ optional ⓘ, required star and a right-aligned aside such as a character count) over one control. */

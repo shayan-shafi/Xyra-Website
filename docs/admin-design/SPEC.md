@@ -5,7 +5,7 @@ Scope: xyra.dev/admin/* (11 tabs). Readers: two founders. Goal: open a tab, know
 - Code: `src/app/admin/_ui/` (import from `@/app/admin/_ui`)
 - Live kit: `/admin/_kit` (all components, light + dark) · `/admin/_kit?view=revenue` (reference tab on sample data)
 - Reference tab: `src/app/admin/revenue/` (`page.tsx` + `RevenueView.tsx`)
-- Screenshots: `docs/admin-design/*.jpg`
+- Screenshots: `docs/admin-design/*.jpg` · Tab-by-tab summary and go-live steps: `docs/admin-design/OVERVIEW.md`
 - Kit route folder is `src/app/admin/%5Fkit/`: a plain `_kit` folder is a private folder in the App Router and is never routed; `%5F` is Next's documented escape for a URL segment that starts with `_`, so it serves `/admin/_kit`.
 - Merge note: this branch contains `cole/users-overview`. `cole/attribution-v2` was cut before it, so merging both will conflict only in `src/app/admin/users/data.ts` (keep the users-overview `Overview`/`weekly`/`active7Prev` additions and attribution-v2's source model).
 
@@ -137,7 +137,7 @@ Sequential (cohort heat): the accent at 8% → 90% opacity over the surface; tex
 | `Delta` | `Delta.tsx` | ↑/↓ + unsigned value + muted "vs …". `good: up/down/neutral`; grey when `base < SMALL_N` or 0; sr-only "up/down". Formats int · pct · pts · money. |
 | `ActionList`, `doThis()` | `ActionList.tsx` | "Do this" band. `doThis(...rules)` drops falsy rules, sorts bad → warn → good → info, keeps 3. Each row: tone dot · imperative text · metric chip · → link. Empty state says what's true ("Nothing needs you: …"). |
 | `Card`, `Section`, `Details`, `Grid`, `Stack` | `Card.tsx` | Section = title + ⓘ + aside, body, optional collapsed `details`. No subtitles. Details = native `<details>` (keyboard + SR for free). |
-| `DataTable`, `CellStack` | `DataTable.tsx` | Rows arrive pre-rendered (`cells`) with plain `sort` values, so server pages can build them. Sortable headers (`aria-sort`), sticky header in a capped scroll box, numeric right-aligned tabular, `hideBelow` for phones, `limit` + "Show all", `muted` rows, row with `detail` → Drawer (click/Enter). |
+| `DataTable`, `CellStack` | `DataTable.tsx` | Client options: `onRowClick`, `selection` (checkbox column + select-all); a click on a control inside a row never clicks the row. Rows arrive pre-rendered (`cells`) with plain `sort` values, so server pages can build them. Sortable headers (`aria-sort`), sticky header in a capped scroll box, numeric right-aligned tabular, `hideBelow` for phones, `limit` + "Show all", `muted` rows, row with `detail` → Drawer (click/Enter). |
 | `Drawer`, `Fields` | `Drawer.tsx` | Right (detail) or left (nav) modal panel: Esc, focus trap, focus return, scroll lock. `Fields` = label/value list for drawer bodies. |
 | `Tooltip`, `InfoTip` | `Tooltip.tsx` | Hover/focus/tap; Esc closes; flips to stay on screen. InfoTip = the ⓘ button. |
 | `Pill`, `SourceBadge`, `Swatch` | `Badge.tsx` | Pill tones neutral/good/bad/warn/accent. SourceBadge = channel dot + name in ink; Unknown bucket neutral. `sourceColor()` for charts. |
@@ -147,10 +147,17 @@ Sequential (cohort heat): the accent at 8% → 90% opacity over the surface; tex
 | `Notice` | `Notice.tsx` | One-line data-problem banner with icon; extra text behind "More". |
 | `Segmented` | `Segmented.tsx` | In-page radio group (arrow keys). For the page period use RangeControl. |
 | `Sparkline` | `charts/Sparkline.tsx` | No axes; accent line + 10% wash, optional dashed prev, dotted unfinished tail, end dot. `fluid` stretches with crisp strokes. |
-| `TrendChart` | `charts/TrendChart.tsx` | The one time chart: line/area/step and stacked bars on **one** y-axis; legend only for 2+ series; hover/keyboard crosshair (band for bars) with a tooltip of every series; `partialLast`. Bars ≤ 24px, 4px rounded tops, 2px gaps. |
+| `TrendChart` | `charts/TrendChart.tsx` | The one time chart: line/area/step and stacked bars on **one** y-axis; legend only for 2+ series; hover/keyboard crosshair (band for bars) with a tooltip of every series; `partialLast`; `markers` (release ticks); `kind: "tooltip"` series; colour `"unknown"` (hollow grey); whole-number ticks for counts. Bars ≤ 24px, 4px rounded tops, 2px gaps. |
 | `BarList` | `charts/BarList.tsx` | Ranked rows, label on the bar, value + secondary right; `limit` + Show all. For sources, pages, connectors, inviters. |
-| `FunnelChart` | `charts/FunnelChart.tsx` | Step · ghost (prev) + solid bar · people · "from prev" (% or "3 of 7"); biggest absolute drop flagged; `pending` steps dashed; `side` rows (e.g. Paying of all) below a dashed rule. |
+| `FunnelChart` | `charts/FunnelChart.tsx` | Step · ghost (prev) + solid bar · people · "from prev" (% or "3 of 7"); biggest absolute drop flagged; `pending` steps dashed ("not live yet"); `side` rows below a dashed rule, measured against `of`; `drop` / `flagFrom` choose the flagged drop. |
 | `CohortGrid` | `charts/CohortGrid.tsx` | Rows = cohorts with size column; cells `{kept, of, incomplete}` or null; weighted average row from complete cells; small cohorts show counts. |
+| `ConfirmButton` | `Confirm.tsx` | The one confirm. Two-step: button → one-line question + [confirm] [Cancel], focus on Cancel, Esc cancels. `phrase` = type-to-confirm (real sends). Every send/publish/delete/overwrite uses it. |
+| `Field`, `Input`, `Select`, `Textarea` | `Field.tsx` | One control look (no per-field focus overrides). `size="sm"` = 28px toolbar. Field = label (+ ⓘ, required star, right aside). |
+| `Popover` | `Popover.tsx` | Button + small panel (More filters, custom range). Outside click / Esc closes. |
+| `Step`, `StatusLine` | `Card.tsx`, `StatusLine.tsx` | Numbered step card for tool flows (Email Ops); one-line live result of the last action. |
+| `Chip`, `DotLabel`, `Approx` | `Chip.tsx`, `Badge.tsx`, `Approx.tsx` | Filter toggle (aria-pressed); category name + colour dot; "≈" for inferred values. |
+| `Timeline`, `DayStrip`, `HourStrip`, `SplitBar` | `Timeline.tsx`, `charts/` | Milestones (done / missed / pending); per-day and per-hour activity strips; one bar split into parts with a counted legend. |
+| `NotConnected`, `LoadError` | `EmptyState.tsx` | The one "source isn't connected" card (site / app / stripe) and the one read-failed card. |
 | formatters | `format.ts` | `fmtInt`, `fmtCompact` (1.2k), `fmtMoney` (cents), `fmtMoneyCompact`, `fmtPct` (ratio), `fmtOf`, `fmtSigned`, `fmtDuration`, `fmtDate`, `fmtDateTime`, `fmtDayKey`, `fmtAgo`, `count()`, `SMALL_N`. |
 
 Chart library: **none added.** `package.json` has no chart lib; the admin's datasets are tiny (≤ 365 points); hand-rolled SVG keeps tiles/lists server-rendered (zero JS), follows the mark spec exactly, and costs ~10 KB of client JS for TrendChart instead of ~100 KB for recharts. Revisit only if a tab needs zoom/brush.
