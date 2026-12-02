@@ -50,7 +50,7 @@ export async function fetchActivationView(): Promise<Map<string, ActivationRow> 
   for (let from = 0; ; from += PAGE) {
     let res: { data: unknown[] | null; error: { message: string; code?: string } | null };
     try {
-      res = (await app.from(VIEW).select(COLUMNS).range(from, from + PAGE - 1)) as typeof res;
+      res = (await app.from(VIEW).select(COLUMNS).order("user_id", { ascending: true }).range(from, from + PAGE - 1)) as typeof res;
     } catch (e) {
       console.error(`admin/${VIEW}:`, e instanceof Error ? e.message : String(e));
       return null;
@@ -76,7 +76,7 @@ export async function fetchAiConnectedFromTokens(): Promise<Map<string, string>>
   const m = new Map<string, string>();
   if (!app) return m;
   const tokens = await fetchAll<{ user_id: string; name: string | null; created_at: string }>(
-    (from, to) => app.from("agent_tokens").select("user_id, name, created_at").range(from, to),
+    (from, to) => app.from("agent_tokens").select("user_id, name, created_at").order("created_at", { ascending: true }).order("user_id", { ascending: true }).range(from, to),
     "activation/agent_tokens",
   );
   for (const t of tokens) {

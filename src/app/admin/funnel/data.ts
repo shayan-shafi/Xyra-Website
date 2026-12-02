@@ -1,6 +1,7 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
-import { fetchAll } from "@/lib/fetchAll";
+import { fetchAll, fetchAllParallel } from "@/lib/fetchAll";
+import { cached } from "@/lib/ttlCache";
 import type { ResolvedWindow } from "../analytics/data";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution, type AccountAttribution } from "@/lib/classifySource";
@@ -165,7 +166,8 @@ function eventSource(e: EventRow): string {
 // `fromIso` may reach back before the window (the previous period, for deltas).
 function siteEvents(w: ResolvedWindow, fromIso: string | null) {
   const db = supabaseAdmin!;
-  return fetchAll<EventRow>((from, to) => {
+  // Ordered by id (unique), so pages can be read in parallel.
+  return fetchAllParallel<EventRow>((from, to) => {
     let q = db
       .from("analytics_events")
       .select("visitor_id, event_name, utm_source, utm_campaign, utm_content, referrer, metadata, created_at")
@@ -224,7 +226,17 @@ function sourceOf(u: AuthUser): { source: Source; attr: Attribution; a: AccountA
   return { source: "unknown", attr, a };
 }
 
+// Read-only and fine a few minutes stale: each range is re-read at most every
+// 3 minutes per server instance (generatedAt says when it was read).
+const CACHE_MS = 3 * 60_000;
+
 export async function fetchFunnelData(w: ResolvedWindow, includeInternal: boolean): Promise<FunnelData | null> {
+  if (!supabaseAdmin) return null;
+  const key = `funnel:${w.preset}:${w.startDateCT ?? ""}:${w.endDateCT ?? ""}:${includeInternal ? 1 : 0}`;
+  return cached(key, CACHE_MS, () => readFunnelData(w, includeInternal));
+}
+
+async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Promise<FunnelData | null> {
   if (!supabaseAdmin) return null;
 
   const now = Date.now();

@@ -47,6 +47,7 @@ async function fetchViewsBySlug(now: number): Promise<Map<string, ViewCounts>> {
       .select("path, created_at")
       .eq("event_name", "pageview")
       .like("path", "/blog/%")
+      .order("id", { ascending: true }) // stable pages: no skipped or repeated rows
       .range(from, from + PAGE - 1);
     if (error) {
       console.error("blog views fetch:", error.message);

@@ -4,32 +4,11 @@ import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution, classifySource, referrerHost } from "@/lib/classifySource";
 import { fetchActivation } from "./activation";
 import { previousWindow } from "./metrics";
+import { chunk, fetchAll, fetchAllParallel, mapLimit } from "@/lib/fetchAll";
+import { cached } from "@/lib/ttlCache";
 
-// Supabase/PostgREST caps every single response at the project's max-rows
-// setting (commonly 1000) no matter what .limit() requests — once a table
-// crosses that many rows, a plain .limit(100000) silently truncates instead
-// of erroring. Paginate via .range() so growing tables don't quietly drop
-// data (this bit us once analytics_events passed 1000 rows: queries kept
-// "succeeding" but silently returned only the oldest page).
-const SUPABASE_PAGE_SIZE = 1000;
-
-async function fetchAllRows<T>(
-  buildQuery: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: { message: string } | null }>,
-  label: string
-): Promise<T[]> {
-  const all: T[] = [];
-  for (let from = 0; ; from += SUPABASE_PAGE_SIZE) {
-    const { data, error } = await buildQuery(from, from + SUPABASE_PAGE_SIZE - 1);
-    if (error) {
-      console.error(`${label} fetch:`, error.message);
-      break;
-    }
-    const rows = data ?? [];
-    all.push(...rows);
-    if (rows.length < SUPABASE_PAGE_SIZE) break;
-  }
-  return all;
-}
+// PostgREST caps every response at max-rows (1000): reads page through with
+// src/lib/fetchAll.ts (fetchAll / fetchAllParallel), never a bare .limit().
 
 // ── Row types ────────────────────────────────────────────────────────────────
 
@@ -686,7 +665,140 @@ async function accountRows(): Promise<AccountRow[]> {
   return rows.sort((a, b) => a.created_at.localeCompare(b.created_at));
 }
 
+// ── Event loading ──────────────────────────────────────────────────────────
+// Source attribution needs each visitor's true first-ever touch: if only the
+// selected window were read, a returning visitor's earliest event inside it
+// would pass for their first touch, and their source would change with the
+// range picked ("direct" in 7d, "instagram" in 30d). Reading the whole table
+// for that made this tab slow (the full history, every request), so:
+//   1. read the window + the previous period (deltas) only;
+//   2. for the visitors that matter before that (everyone seen in the window,
+//      and accounts joined to a visit), read just enough history:
+//      - admin_visitor_first_touch (supabase/migrations/2026-12-02-analytics-first-touch.sql)
+//        returns one first-touch row per visitor, when applied;
+//      - otherwise their own earlier events, by visitor id;
+//      - joined accounts always get their full earlier history: the button
+//        press that made the account (and its session's entry) can predate it.
+// The result feeds the same computation as before, so numbers don't change.
+
+const EVENT_COLS = "visitor_id,session_id,event_name,created_at,path,referrer,utm_source,utm_medium,utm_campaign,utm_content,metadata";
+const FIRST_TOUCH_RPC = "admin_visitor_first_touch";
+/** Synthetic event name for a first-touch row from the RPC (never matches a real event). */
+const FIRST_TOUCH_EVENT = "(first_touch)";
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const isAdminPath = (e: EventRow) => (e.path ?? "").startsWith("/admin");
+
+/** Events in [fromIso, toIso), oldest first; stable order so pages can load in parallel. */
+function eventsBetween(fromIso: string | null, toIso: string | null): Promise<EventRow[]> {
+  return fetchAllParallel<EventRow>((from, to) => {
+    let q = supabaseAdmin!.from("analytics_events").select(EVENT_COLS);
+    if (fromIso) q = q.gte("created_at", fromIso);
+    if (toIso) q = q.lt("created_at", toIso);
+    return q.order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to);
+  }, "analytics_events");
+}
+
+/** Every event of these visitors in [fromIso, beforeIso), by visitor-id chunks in parallel. */
+async function historyOf(visitorIds: string[], fromIso: string | null, beforeIso: string): Promise<EventRow[]> {
+  const ids = visitorIds.filter(v => UUID_RE.test(v));
+  const parts = await mapLimit(chunk(ids, 200), 10, part =>
+    fetchAll<EventRow>((from, to) => {
+      let q = supabaseAdmin!.from("analytics_events").select(EVENT_COLS).in("visitor_id", part).lt("created_at", beforeIso);
+      if (fromIso) q = q.gte("created_at", fromIso);
+      return q.order("created_at", { ascending: true }).order("id", { ascending: true }).range(from, to);
+    }, "analytics_events/history"),
+  );
+  return parts.flat();
+}
+
+type FirstTouchRow = {
+  visitor_id: string;
+  session_id: string;
+  created_at: string;
+  path: string | null;
+  referrer: string | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_content: string | null;
+  clid: string | null;
+  inapp: string | null;
+};
+
+const isMissingFunction = (e: { code?: string | null; message?: string | null } | null) =>
+  !!e && (e.code === "PGRST202" || e.code === "42883" || /could not find the function|function .* does not exist/i.test(e.message ?? ""));
+
+/** One first-touch row per visitor before `beforeIso`, via the RPC. Null when the RPC isn't applied (or fails). */
+async function firstTouches(visitorIds: string[], fromIso: string | null, beforeIso: string): Promise<EventRow[] | null> {
+  const ids = visitorIds.filter(v => UUID_RE.test(v));
+  if (ids.length === 0) return [];
+  // ≤ 1000 ids per call: one row per visitor stays under PostgREST's max-rows cap.
+  const parts = await mapLimit(chunk(ids, 1000), 4, async part => {
+    const { data, error } = await supabaseAdmin!.rpc(FIRST_TOUCH_RPC, { visitor_ids: part, after_ts: fromIso, before_ts: beforeIso });
+    if (error) {
+      if (!isMissingFunction(error)) console.error(`admin/${FIRST_TOUCH_RPC}:`, error.message);
+      return null;
+    }
+    return (data ?? []) as FirstTouchRow[];
+  });
+  if (parts.some(p => p === null)) return null;
+  return (parts as FirstTouchRow[][]).flat().map(r => ({
+    visitor_id: r.visitor_id,
+    session_id: r.session_id,
+    event_name: FIRST_TOUCH_EVENT,
+    created_at: r.created_at,
+    path: r.path,
+    referrer: r.referrer,
+    utm_source: r.utm_source,
+    utm_medium: r.utm_medium,
+    utm_campaign: r.utm_campaign,
+    utm_content: r.utm_content,
+    metadata: { clid: r.clid, inapp: r.inapp },
+  }));
+}
+
+/**
+ * The events the dashboard needs, oldest first: everything from `fetchFrom`
+ * (window + previous period) plus the earlier history described above.
+ * `fetchFrom` null = read from the tracking start (all time).
+ */
+async function loadEvents(
+  fetchFrom: string | null,
+  rangeStart: string | null,
+  rangeEnd: string | null,
+  trackingStart: string | null,
+  accountsPromise: Promise<AccountRow[]>,
+): Promise<EventRow[]> {
+  const from = fetchFrom && trackingStart && trackingStart > fetchFrom ? trackingStart : fetchFrom ?? trackingStart;
+  const [range, accounts] = await Promise.all([eventsBetween(from, rangeEnd), accountsPromise]);
+  if (!fetchFrom || from !== fetchFrom) return range; // nothing tracked before it
+
+  const inWin = (iso: string) => (!rangeStart || iso >= rangeStart) && (!rangeEnd || iso < rangeEnd);
+  const joined = new Set(accounts.filter(w => w.joined && w.visitor_id && inWin(w.created_at)).map(w => w.visitor_id!));
+  const need = new Set<string>();
+  for (const e of range) if (inWin(e.created_at) && !isAdminPath(e) && !joined.has(e.visitor_id)) need.add(e.visitor_id);
+
+  const [joinedHistory, touches] = await Promise.all([
+    historyOf([...joined], trackingStart, fetchFrom),
+    firstTouches([...need], trackingStart, fetchFrom),
+  ]);
+  const earlier = touches ?? (await historyOf([...need], trackingStart, fetchFrom));
+  const history = [...joinedHistory, ...earlier].sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return [...history, ...range];
+}
+
+// Analytics can be a few minutes stale: each range is re-read at most every
+// 3 minutes per server instance (generatedAt still says when it was read).
+const CACHE_MS = 3 * 60_000;
+
 export async function fetchDashboardData(window: ResolvedWindow): Promise<DashboardData | null> {
+  if (!supabaseAdmin) return null;
+  const key = `analytics:${window.preset}:${window.startDateCT ?? ""}:${window.endDateCT ?? ""}`;
+  return cached(key, CACHE_MS, () => readDashboardData(window));
+}
+
+/** Uncached read. `fullHistory` = the pre-2026-12 loader (whole table), kept to check the lean loader against. */
+export async function readDashboardData(window: ResolvedWindow, opts: { fullHistory?: boolean } = {}): Promise<DashboardData | null> {
   if (!supabaseAdmin) return null;
 
   // Inclusive start / exclusive end. Either may be null (open bound).
@@ -694,35 +806,22 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
   const rangeEnd = window.endIso;
   const trackingStart = getTrackingStartDate();
 
-  // Events are fetched from the tracking start, NOT the selected range start.
-  // Source attribution below needs each visitor's true first-ever touch — if we
-  // only fetched events inside the selected window, a returning visitor's
-  // earliest event inside that window would be mistaken for their first touch,
-  // and the same visitor could be attributed to a different source depending on
-  // which date range was picked (e.g. "direct" in 7d but "instagram" in 30d).
-  // Everything else is windowed in JS via `windowedEvents` below.
-  const eventsPromise = fetchAllRows<EventRow>((from, to) => {
-    let q = supabaseAdmin!
-      .from("analytics_events")
-      .select("visitor_id,session_id,event_name,created_at,path,referrer,utm_source,utm_medium,utm_campaign,utm_content,metadata")
-      .order("created_at", { ascending: true })
-      .range(from, to);
-    if (trackingStart) q = q.gte("created_at", trackingStart);
-    return q;
-  }, "analytics_events");
-
   // Signups = ACCOUNTS made on app.xyra.dev in the window (2026-11-30; this
   // used to read the old waitlist table). See accountRows().
   const now = Date.now();
   const prevWin = previousWindow(rangeStart, rangeEnd, now);
   const inRange = (iso: string, start: string | null, end: string | null) => (!start || iso >= start) && (!end || iso < end);
-  const [allEvents, allAccounts, activation] = await Promise.all([eventsPromise, accountRows(), fetchActivation()]);
+  const accountsPromise = accountRows();
+  const eventsPromise = opts.fullHistory
+    ? eventsBetween(trackingStart, null)
+    : loadEvents(prevWin?.startIso ?? rangeStart, rangeStart, rangeEnd, trackingStart, accountsPromise);
+  const [allEvents, allAccounts, activation] = await Promise.all([eventsPromise, accountsPromise, fetchActivation()]);
   const appConnected = !!supabaseAppAdmin;
   const waitlist = allAccounts.filter(w => inRange(w.created_at, rangeStart, rangeEnd));
   const isActivated = (w: AccountRow) => activation.aiAt.has(w.user_id);
   // The admin pages share the site layout, so the team's own /admin visits were
   // tracked until 2026-12. They are not traffic.
-  const events = allEvents.filter(e => !(e.path ?? "").startsWith("/admin"));
+  const events = allEvents.filter(e => !isAdminPath(e));
 
   // Events that actually fall inside the selected window (inclusive start,
   // exclusive end). Used for everything EXCEPT source attribution, which needs
@@ -818,7 +917,8 @@ export async function fetchDashboardData(window: ResolvedWindow): Promise<Dashbo
     const src = normalizeSource(e.utm_source, ref, { ...x, utmMedium: e.utm_medium });
     visitorFirstSource[e.visitor_id] = src;
     visitorFirstPaid[e.visitor_id] = classifySource({ utmSource: e.utm_source, utmMedium: e.utm_medium, referrer: ref, ...x }).paid;
-    (sourceRaw[src] ??= new Set()).add(rawLabelOf(e.utm_source, ref, x.inApp));
+    // Raw tags behind the visitors this window counts (not every visitor ever).
+    if (allVisitors.has(e.visitor_id)) (sourceRaw[src] ??= new Set()).add(rawLabelOf(e.utm_source, ref, x.inApp));
   }
   const sourceVisitors: Record<string, Set<string>> = {};
   const sourcePaid: Record<string, number> = {};
