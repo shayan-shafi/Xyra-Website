@@ -67,6 +67,9 @@ export function sampleUsers(): UsersData {
       subscription: plan === "paying" ? "active" : plan === "trial" ? "trialing" : plan === "lapsed" ? "canceled" : i === 12 ? "incomplete" : null,
       plan,
       internal: false,
+      hidden: false,
+      hiddenReason: null,
+      lastEmailed: null,
       mode30: mode,
       appDays30: mode === "ai" ? 0 : activeDays.length,
       aiDays30: ai ? Math.max(1, Math.round(activeDays.length / 2)) : 0,
@@ -162,6 +165,7 @@ export function sampleUsers(): UsersData {
     byStatus,
     overview,
     activationLive: false,
+    hiddenReady: false,
     generatedAt: new Date(now).toISOString(),
   };
 }

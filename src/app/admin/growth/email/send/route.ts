@@ -6,6 +6,8 @@ import { getGrowthTemplate, buildRecipientValues, cleanCode, missingRequiredGlob
 import { issueDryRunToken, verifyDryRunToken } from "@/lib/growthDryRunToken";
 import { isValidEmail } from "@/lib/emailValidation";
 import { resolveRecipients, isLiveInviteCode, type KnownRecipient } from "@/lib/emailRecipients";
+import { isExcluded } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
 
 // ── Guarded real send to SELECTED people (accounts or waitlist) ─────────────
 //
@@ -22,7 +24,9 @@ import { resolveRecipients, isLiveInviteCode, type KnownRecipient } from "@/lib/
 //  7. Per-recipient idempotency: a claim row is inserted in
 //     email_campaign_recipients (unique on campaign_key+email) BEFORE sending,
 //     so the same campaign can never email the same person twice.
-//  8. Per-recipient personalization (first_name, referral_link) is derived from
+//  8. Team, test and hidden people (isExcluded, src/lib/teamAccounts.ts) are
+//     never emailed for real; they get test sends instead.
+//  9. Per-recipient personalization (first_name, referral_link) is derived from
 //     their account / waitlist data here — never trusted from the client.
 
 const MAX_SEND = (() => {
@@ -139,7 +143,7 @@ export async function POST(request: Request) {
 
   // Authoritative recipient data: only people with a xyra account or a
   // waitlist row can be emailed (see lib/emailRecipients.ts).
-  const { known: byEmail, error: lookupErr } = await resolveRecipients(recipients);
+  const [{ known: byEmail, error: lookupErr }, hidden] = await Promise.all([resolveRecipients(recipients), loadHiddenPeople()]);
   if (lookupErr) {
     return NextResponse.json({ error: "Failed to look up recipients.", detail: lookupErr }, { status: 500 });
   }
@@ -155,9 +159,11 @@ export async function POST(request: Request) {
   }
   const alreadySent = new Set((sentRows ?? []).map(r => (r.email as string).toLowerCase()));
 
-  const skippedUnknown = recipients.filter(e => !byEmail.has(e));
-  const skippedDuplicate = recipients.filter(e => byEmail.has(e) && alreadySent.has(e));
-  const willSend = recipients.filter(e => byEmail.has(e) && !alreadySent.has(e));
+  const skippedExcluded = recipients.filter(e => isExcluded(e, hidden));
+  const excludedSet = new Set(skippedExcluded);
+  const skippedUnknown = recipients.filter(e => !excludedSet.has(e) && !byEmail.has(e));
+  const skippedDuplicate = recipients.filter(e => !excludedSet.has(e) && byEmail.has(e) && alreadySent.has(e));
+  const willSend = recipients.filter(e => !excludedSet.has(e) && byEmail.has(e) && !alreadySent.has(e));
 
   // Recipients who will receive a neutral greeting (no usable name) because
   // their name is blank or the import placeholder. Surfaced in the
@@ -208,12 +214,14 @@ export async function POST(request: Request) {
         skippedDuplicate: skippedDuplicate.length,
         skippedUnknown: skippedUnknown.length,
         skippedInvalid: skippedInvalid.length,
+        skippedExcluded: skippedExcluded.length,
         placeholderName: placeholderNameRecipients.length,
       },
       willSend,
       skippedDuplicate,
       skippedUnknown,
       skippedInvalid,
+      skippedExcluded,
       placeholderNameRecipients,
       dryRunToken: issueDryRunToken(fingerprintInput),
     });
@@ -242,7 +250,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "RESEND_API_KEY is not configured." }, { status: 500 });
   }
   if (willSend.length === 0) {
-    return NextResponse.json({ error: "Nothing to send — all recipients are unknown or already sent.", skippedDuplicate, skippedUnknown }, { status: 400 });
+    return NextResponse.json({ error: "Nothing to send — all recipients are unknown, team/test/hidden, or already sent.", skippedDuplicate, skippedUnknown, skippedExcluded }, { status: 400 });
   }
 
   // Growth emails send from GROWTH_EMAIL_FROM (separate from the analytics/
@@ -326,11 +334,13 @@ export async function POST(request: Request) {
       skippedDuplicate: skippedDuplicate.length,
       skippedUnknown: skippedUnknown.length,
       skippedInvalid: skippedInvalid.length,
+      skippedExcluded: skippedExcluded.length,
       placeholderName: placeholderNameRecipients.length,
     },
     failed,
     skippedDuplicate,
     skippedUnknown,
     skippedInvalid,
+    skippedExcluded,
   });
 }

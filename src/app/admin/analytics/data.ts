@@ -6,7 +6,8 @@ import { fetchActivation } from "./activation";
 import { previousWindow } from "./metrics";
 import { chunk, fetchAll, fetchAllParallel, mapLimit } from "@/lib/fetchAll";
 import { cached } from "@/lib/ttlCache";
-import { isTeamOrTest } from "@/lib/teamAccounts";
+import { isExcluded } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
 
 // PostgREST caps every response at max-rows (1000): reads page through with
 // src/lib/fetchAll.ts (fetchAll / fetchAllParallel), never a bare .limit().
@@ -612,7 +613,7 @@ function median(xs: number[]): number {
 // so it joins to its visits exactly; else a synthetic "acct:" id for accounts
 // that came through the site (tracked, counted in conversion); null for
 // accounts with no site attribution at all (phone app, invite, typed URL).
-// Team and test accounts (isTeamOrTest) are left out.
+// Team, test and hidden accounts (isExcluded) are left out.
 const ACCOUNT_VISITOR = "acct:";
 type AccountRow = WaitlistRow & {
   user_id: string;
@@ -630,6 +631,7 @@ type AccountRow = WaitlistRow & {
 async function accountRows(): Promise<AccountRow[]> {
   const app = supabaseAppAdmin;
   if (!app) return [];
+  const hidden = await loadHiddenPeople();
   const rows: AccountRow[] = [];
   for (let page = 1; ; page++) {
     const { data, error } = await app.auth.admin.listUsers({ page, perPage: 1000 });
@@ -639,7 +641,7 @@ async function accountRows(): Promise<AccountRow[]> {
     }
     for (const u of data.users) {
       const email = (u.email ?? "").toLowerCase();
-      if (isTeamOrTest(email)) continue;
+      if (isExcluded(email, hidden, u.id)) continue;
       const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
       const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
       const a = accountAttribution(meta, provider);

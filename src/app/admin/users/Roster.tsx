@@ -25,6 +25,7 @@ import type { AlphaUser, UserStatus } from "./data";
 import { SEGMENTS } from "./signups";
 import { AI_LABEL, ActivationTimeline, MODE_LABEL, PLAN_META, STATUS_META, Source } from "./ui";
 import { normalizeAiApp } from "./activation";
+import { HiddenList, PersonActions } from "./PersonActions";
 
 // The roster: every account and waitlist row, filterable, with the actions
 // Cole uses (email these, copy, CSV, save as a group). Collapsed by default;
@@ -45,13 +46,18 @@ function csvCell(val: unknown): string {
 
 // Checkbox inside a clickable row: don't let the click or Space open the drawer.
 
+const lastEmailedField = (u: AlphaUser) => ({
+  label: "Last emailed",
+  value: u.lastEmailed ? `${u.lastEmailed.subject} · ${fmtDate(u.lastEmailed.at)}` : "never (from Email Ops)",
+});
+
 function AccountDetail({ u, now }: { u: AlphaUser; now: number }) {
   return (
     <Stack>
       <div className="flex flex-wrap items-center gap-2">
         <Pill tone={STATUS_META[u.status].tone}>{STATUS_META[u.status].label}</Pill>
         {PLAN_META[u.plan].tone && <Pill tone={PLAN_META[u.plan].tone!}>{PLAN_META[u.plan].label}</Pill>}
-        {u.internal && <Pill>team / test</Pill>}
+        {u.hidden ? <Pill>hidden</Pill> : u.internal && <Pill>team / test</Pill>}
       </div>
       {u.act && <ActivationTimeline act={u.act} source={u.source} now={now} />}
       <Fields
@@ -66,10 +72,12 @@ function AccountDetail({ u, now }: { u: AlphaUser; now: number }) {
           { label: "Push", value: u.pushEnabled ? "on" : "off" },
           { label: "Subscription", value: u.subscription ?? "none" },
           { label: "Feedback tickets", value: fmtInt(u.feedback) },
-          ...(u.onWaitlist ? [{ label: "Waitlist", value: `${fmtDate(u.waitlistedAt)}${u.alphaStatus ? ` · ${u.alphaStatus}` : ""}` }] : []),
+          lastEmailedField(u),
+          ...(u.onWaitlist ? [{ label: "Waitlist", value: fmtDate(u.waitlistedAt) }] : []),
           ...(u.adminNotes ? [{ label: "Notes", value: u.adminNotes }] : []),
         ]}
       />
+      <PersonActions u={u} />
     </Stack>
   );
 }
@@ -79,16 +87,17 @@ function WaitlistDetail({ u }: { u: AlphaUser }) {
     <Stack>
       <div className="flex items-center gap-2">
         <Pill tone={STATUS_META[u.status].tone}>{STATUS_META[u.status].label}</Pill>
+        {u.hidden ? <Pill>hidden</Pill> : u.internal && <Pill>team / test</Pill>}
         <Source source={u.source} />
       </div>
       <Fields
         items={[
           { label: "Joined waitlist", value: fmtDate(u.waitlistedAt) },
-          { label: "Alpha status", value: u.alphaStatus ?? "—" },
-          { label: "Invited", value: u.alphaInvitedAt ? fmtDate(u.alphaInvitedAt) : "no" },
+          lastEmailedField(u),
           ...(u.adminNotes ? [{ label: "Notes", value: u.adminNotes }] : []),
         ]}
       />
+      <PersonActions u={u} />
     </Stack>
   );
 }
@@ -184,9 +193,9 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
   };
 
   const exportCsv = useCallback(() => {
-    const header = ["email", "name", "status", "signed_up", "last_active", "days_since_active", "active_days_30", "dashboards", "items", "chats", "dumps", "feedback", "web_opens_30", "phone_opens_30", "memories_stored", "stored_facts", "stored_board_rows", "stored_note_memories", "memories", "notes", "agent_actions_30", "agent_last_used", "agents", "push", "subscription", "alpha_status", "source", "tour", "first_action", "first_action_secs", "first_ai", "back_d1", "back_d7"];
+    const header = ["email", "name", "status", "signed_up", "last_active", "days_since_active", "active_days_30", "dashboards", "items", "chats", "dumps", "feedback", "web_opens_30", "phone_opens_30", "memories_stored", "stored_facts", "stored_board_rows", "stored_note_memories", "memories", "notes", "agent_actions_30", "agent_last_used", "agents", "push", "subscription", "last_emailed", "last_emailed_subject", "source", "tour", "first_action", "first_action_secs", "first_ai", "back_d1", "back_d7"];
     const rows = targets.map((u) =>
-      [u.email, u.name, u.status, u.signedUpAt?.slice(0, 10), u.lastActiveAt?.slice(0, 10), u.daysSinceActive, u.activeDays30, u.dashboards, u.items, u.chats, u.dumps, u.feedback, u.webOpens30, u.phoneOpens30, u.stored, u.storedFacts, u.storedRows, u.storedNoteMemories, u.memories, u.notes, u.agentActions30, u.agentLastUsedAt?.slice(0, 10), u.agentNames.join(" / "), u.pushEnabled ? "on" : "off", u.subscription, u.alphaStatus, u.source, u.act?.tour, u.act?.firstKind, u.act?.firstSecs == null ? "" : Math.round(u.act.firstSecs), u.act?.aiApp, u.act?.backD1, u.act?.backD7]
+      [u.email, u.name, u.status, u.signedUpAt?.slice(0, 10), u.lastActiveAt?.slice(0, 10), u.daysSinceActive, u.activeDays30, u.dashboards, u.items, u.chats, u.dumps, u.feedback, u.webOpens30, u.phoneOpens30, u.stored, u.storedFacts, u.storedRows, u.storedNoteMemories, u.memories, u.notes, u.agentActions30, u.agentLastUsedAt?.slice(0, 10), u.agentNames.join(" / "), u.pushEnabled ? "on" : "off", u.subscription, u.lastEmailed?.at.slice(0, 10), u.lastEmailed?.subject, u.source, u.act?.tour, u.act?.firstKind, u.act?.firstSecs == null ? "" : Math.round(u.act.firstSecs), u.act?.aiApp, u.act?.backD1, u.act?.backD7]
         .map(csvCell)
         .join(","),
     );
@@ -360,7 +369,7 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
                 aria-label="Search the roster"
                 className="w-auto min-w-[140px] flex-1 sm:max-w-[260px]"
               />
-              <label className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-ui-fg-2" title="Team and test accounts (xyraconsult.com, test addresses, seeds) are hidden from every number on this page">
+              <label className="ml-auto inline-flex items-center gap-1.5 text-[12px] text-ui-fg-2" title="Team, test and hidden people are left out of every number on this page">
                 <input type="checkbox" checked={showTeam} onChange={(e) => setShowTeam(e.target.checked)} className="h-3.5 w-3.5" />
                 Show team
               </label>
@@ -433,6 +442,7 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
             caption="Roster"
             selection={{ selected, onChange: setSelected }}
           />
+          <HiddenList users={all} />
         </div>
       )}
     </details>
