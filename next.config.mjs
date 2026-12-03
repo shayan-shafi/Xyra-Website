@@ -7,6 +7,9 @@ const nextConfig = {
       // (utm_*, twclid) is carried over by Next.
       { source: "/apply", destination: "/", permanent: true },
       { source: "/apply/:path*", destination: "/", permanent: true },
+      // The admin Growth tab is retired; its waitlist lives in the Users roster.
+      // Exact path only: Email Ops stays at /admin/growth/email.
+      { source: "/admin/growth", destination: "/admin/users?view=waitlist", permanent: false },
     ];
   },
   async rewrites() {
