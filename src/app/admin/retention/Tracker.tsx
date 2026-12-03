@@ -5,6 +5,9 @@ import {
   Button,
   CellStack,
   Chip,
+  DraftEmailButton,
+  TRACKER_PLAYBOOK,
+  emailDraft,
   DataTable,
   Fields,
   HourStrip,
@@ -79,6 +82,10 @@ export default function Tracker({ users, now }: { users: RetentionUser[]; now: n
     const s = SEGMENTS.find((x) => x.key === seg) ?? SEGMENTS[SEGMENTS.length - 1];
     return users.filter((u) => s.match(u, outcomes.get(u.id)!));
   }, [users, outcomes, seg]);
+
+  // A chip with a playbook (Not back yet → check-in…) can also open Email Ops with a written draft.
+  const segPlaybook = TRACKER_PLAYBOOK[seg];
+  const segDraft = useMemo(() => (segPlaybook ? emailDraft(segPlaybook, people) : undefined), [segPlaybook, people]);
 
   const emailThese = useCallback(() => {
     try {
@@ -183,6 +190,7 @@ export default function Tracker({ users, now }: { users: RetentionUser[]; now: n
           <Button size="sm" variant="primary" onClick={emailThese} disabled={people.length === 0}>
             Email these ({people.length})
           </Button>
+          {segDraft && <DraftEmailButton draft={segDraft} asButton label="Draft email" />}
           <Button size="sm" variant="secondary" onClick={copyEmails} disabled={people.length === 0}>
             Copy emails
           </Button>

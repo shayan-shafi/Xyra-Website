@@ -3,6 +3,7 @@
 // (type-only imports are erased), so `npm test` can run it.
 
 import type { Action } from "../_ui/ActionList";
+import type { EmailDraft, PlaybookKey } from "../_ui/emailDraft";
 import type { AlphaUser, Overview } from "./data";
 import type { ActionKind, AiApp, TourOutcome } from "./activation";
 
@@ -158,6 +159,20 @@ export function inSegment(users: AlphaUser[], key: string, now: number): AlphaUs
 const who = (u: AlphaUser) => u.name?.split(" ")[0] || u.email.split("@")[0];
 
 /**
+ * The "Draft email" hand-off for a rule: the same people its roster link
+ * shows (team, test and hidden left out), with the playbook that fits. Mirrors
+ * _ui/emailDraft.ts emailDraft() (kept local: a value import would need a
+ * file extension for `node --test`).
+ */
+export function usersDraft(key: PlaybookKey, people: AlphaUser[]): EmailDraft | undefined {
+  const seen = new Set<string>();
+  const recipients = people
+    .filter((u) => !u.internal && !u.hidden && u.email.includes("@") && !seen.has(u.email.toLowerCase()) && seen.add(u.email.toLowerCase()))
+    .map((u) => ({ name: u.name, email: u.email }));
+  return recipients.length ? { playbook: key, recipients } : undefined;
+}
+
+/**
  * Candidate "Do this" rows from Cole's needs-attention list plus the new-signup
  * rules (falsy = didn't fire). The page passes them to the kit's doThis(),
  * which sorts bad → warn → good → info and keeps 3. Each links to the roster
@@ -182,6 +197,7 @@ export function usersRules(users: AlphaUser[], o: Overview, now: number): (Actio
           : `Check in with ${payingQuiet.length} paying users quiet 7+ days`,
       metric: `${payingQuiet.length} of ${o.paying} paying`,
       href: "#roster-paying-quiet",
+      draft: usersDraft("paying-quiet", payingQuiet),
     },
     mismatch.length > 0 && {
       id: "plan-mismatch",
@@ -201,6 +217,7 @@ export function usersRules(users: AlphaUser[], o: Overview, now: number): (Actio
           text: skipped.length === 1 ? `Reach out to ${who(skipped[0])}: skipped the tour, did nothing` : `Reach out to ${skipped.length} new users who skipped the tour and did nothing`,
           metric: `${skipped.length} of ${newAll.length} new`,
           href: "#roster-new-skipped",
+          draft: usersDraft("new-skipped", skipped),
         }
       : stuck.length > 0 && {
           id: "new-stuck",
@@ -208,6 +225,7 @@ export function usersRules(users: AlphaUser[], o: Overview, now: number): (Actio
           text: stuck.length === 1 ? `Nudge ${who(stuck[0])}: new, hasn't made anything` : `Nudge ${stuck.length} new accounts that haven't made anything`,
           metric: `${stuck.length} of ${newAll.length} new`,
           href: "#roster-new-stuck",
+          draft: usersDraft("new-stuck", stuck),
         },
     checkout.length > 0 && {
       id: "checkout",
@@ -215,6 +233,7 @@ export function usersRules(users: AlphaUser[], o: Overview, now: number): (Actio
       text: checkout.length === 1 ? `Ask ${who(checkout[0])} what stopped their checkout` : `Ask the ${checkout.length} who started checkout what stopped them`,
       metric: `${checkout.length} unpaid`,
       href: "#roster-checkout-unfinished",
+      draft: usersDraft("checkout", checkout),
     },
     noAi.length > 0 && {
       id: "new-no-ai",
@@ -222,6 +241,7 @@ export function usersRules(users: AlphaUser[], o: Overview, now: number): (Actio
       text: noAi.length === 1 ? `Help ${who(noAi[0])} connect an AI` : `Help ${noAi.length} new users connect an AI`,
       metric: `${noAi.length} of ${newAll.length} new`,
       href: "#roster-new-no-ai",
+      draft: usersDraft("new-no-ai", noAi),
     },
     o.trial > 0 && {
       id: "trial",
@@ -229,6 +249,7 @@ export function usersRules(users: AlphaUser[], o: Overview, now: number): (Actio
       text: o.trial === 1 ? "Help your trial user build the habit" : `Help ${o.trial} trial users build the habit`,
       metric: `${o.trial} on trial`,
       href: "#roster-trial",
+      draft: usersDraft("trial", inSegment(users, "trial", now)),
     },
   ];
 }

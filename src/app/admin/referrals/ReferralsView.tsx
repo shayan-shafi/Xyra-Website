@@ -17,6 +17,7 @@ import {
   TrendChart,
   count,
   doThis,
+  emailDraft,
   fmtDate,
   fmtDateTime,
   fmtInt,
@@ -225,6 +226,8 @@ export default function ReferralsView({ data, range }: { data: ReferralsData; ra
   const fullCodes = data.codes.filter((c) => c.active && c.kind === "promo" && c.cap != null && c.cap > 0 && c.uses >= c.cap * 0.9).sort((a, b) => b.uses / b.cap! - a.uses / a.cap!);
   const topNow = new Map<string, { name: string; n: number }>();
   for (const j of inWindow) if (j.kind === "friend" && j.inviterId) topNow.set(j.inviterId, { name: j.via, n: (topNow.get(j.inviterId)?.n ?? 0) + 1 });
+  const starId = Array.from(topNow.entries()).sort((a, b) => b[1].n - a[1].n)[0]?.[0];
+  const starPerson = starId ? data.inviterRows.find((i) => i.person.id === starId)?.person ?? data.joins.find((j) => j.person.id === starId)?.person : undefined;
   const star = Array.from(topNow.values()).sort((a, b) => b.n - a.n)[0];
   const name = (p: Person) => (p.name || p.email).split(/[\s@]/)[0];
 
@@ -256,6 +259,7 @@ export default function ReferralsView({ data, range }: { data: ReferralsData; ra
       text: `Thank ${star.name.split(/[\s@]/)[0]} for bringing ${star.n} friends`,
       metric: `${star.n} in ${days ? `${days}d` : "total"}`,
       href: "#inviters",
+      draft: starPerson ? emailDraft("thank-inviter", [starPerson]) : undefined,
     },
   );
 

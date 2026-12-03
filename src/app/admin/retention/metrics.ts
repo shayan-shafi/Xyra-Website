@@ -6,6 +6,7 @@
 // That makes "the first 72 hours" exact and timezone-free.
 
 import type { Action } from "../_ui/ActionList";
+import type { EmailDraft, PlaybookKey } from "../_ui/emailDraft";
 import type { ActionKind, Activation, TourOutcome } from "../users/activation";
 
 export type RetentionUser = {
@@ -436,6 +437,19 @@ export function tourSplit(users: RetentionUser[]): TourSplit {
 
 const firstName = (u: { name: string | null; email: string }) => (u.name?.split(" ")[0] || u.email.split("@")[0]);
 
+/** "Draft email" hand-off: these people (team, test and hidden left out) with the playbook that fits. */
+export function retentionDraft(key: PlaybookKey, people: RetentionUser[]): EmailDraft | undefined {
+  const seen = new Set<string>();
+  const recipients: EmailDraft["recipients"] = [];
+  for (const u of people) {
+    const k = u.email.toLowerCase();
+    if (u.internal || !k.includes("@") || seen.has(k)) continue;
+    seen.add(k);
+    recipients.push({ name: u.name, email: u.email });
+  }
+  return recipients.length ? { playbook: key, recipients } : undefined;
+}
+
 /**
  * Candidate "Do this" rows (falsy = rule didn't fire). The page passes them
  * to the kit's doThis(), which sorts bad → warn → good → info and keeps 3.
@@ -464,6 +478,8 @@ export function retentionRules(input: {
           : `Nudge ${quiet.length} new people who haven't come back`,
     metric: `${quiet.length} in 72h`,
     href: "#tracker-quiet",
+    // Nothing made at all → one tip to start; otherwise a how's-it-going check-in.
+    draft: retentionDraft(quietIdle.length === quiet.length ? "new-stuck" : "new-not-back", quiet),
   };
 
   // 2. Next-day return fell ≥ 10 pts vs the previous window (both bases ≥ 10).
@@ -492,6 +508,11 @@ export function retentionRules(input: {
         text: `${latest.label} signups are ${Math.round((avg - r) * 100)} pts under a week later: ask why`,
         metric: `${Math.round(r * 100)}% vs ${Math.round(avg * 100)}%`,
         href: "#cohorts",
+        // "Ask why" goes to the ones in that cohort who didn't come back in week 2.
+        draft: retentionDraft(
+          "left-early",
+          users.filter((u) => cohortKey(u.signedUpAt, "week").key === latest.key && u.ageHours >= 14 * 24 && !activeInDays(u, 7, 14)),
+        ),
       };
   }
 
