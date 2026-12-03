@@ -74,12 +74,16 @@ export async function PATCH(request: Request, { params }: { params: { id: string
 
   // ── Add members (deduped against what's already in the group) ─────────────
   const toAdd = collectMembers(body.addEmailsText, body.addMembers);
+  let added = 0;
+  let alreadyIn = 0;
   if (toAdd.length > 0) {
     const { data: existing, error: exErr } = await supabaseAdmin
       .from("growth_recipient_group_members").select("email").eq("group_id", id);
     if (exErr && !isMissingTable(exErr)) return NextResponse.json({ error: "Failed to read existing members.", detail: exErr.message }, { status: 500 });
     const have = new Set((existing ?? []).map(r => (r.email as string).toLowerCase()));
     const fresh = toAdd.filter(m => !have.has(m.email));
+    added = fresh.length;
+    alreadyIn = toAdd.length - fresh.length;
     if (have.size + fresh.length > MAX_MEMBERS) {
       return NextResponse.json({ error: `Group would exceed the ${MAX_MEMBERS}-recipient limit.` }, { status: 400 });
     }
@@ -94,7 +98,7 @@ export async function PATCH(request: Request, { params }: { params: { id: string
   try {
     const detail = await loadGroupDetail(supabaseAdmin, id);
     if (!detail || "missing" in detail) return NextResponse.json({ error: "Group not found" }, { status: 404 });
-    return NextResponse.json({ group: detail });
+    return NextResponse.json({ group: detail, added, alreadyIn });
   } catch (e) {
     return NextResponse.json({ error: "Updated, but failed to reload.", detail: String(e) }, { status: 500 });
   }

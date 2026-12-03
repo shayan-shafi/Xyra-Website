@@ -43,13 +43,21 @@ function people(n: number) {
   return count(n, "person", "people");
 }
 
-/** Live valid / duplicate / invalid counts for a paste box. */
-function ParseCounts({ text }: { text: string }) {
+/** Live valid / duplicate / invalid counts for a paste box; with `have`, how many are already in the group. */
+function ParseCounts({ text, have }: { text: string; have?: Set<string> }) {
   const r = useMemo(() => parseRecipientText(text), [text]);
   if (!text.trim()) return null;
+  const already = have ? r.valid.filter((v) => have.has(v.email.trim().toLowerCase())).length : 0;
   return (
     <p className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-ui-muted" aria-live="polite">
-      <span className="font-medium text-ui-good">{r.validCount} valid</span>
+      {have ? (
+        <>
+          <span className="font-medium text-ui-good">{r.validCount - already} new</span>
+          {already > 0 && <span>{already} already in this group (skipped)</span>}
+        </>
+      ) : (
+        <span className="font-medium text-ui-good">{r.validCount} valid</span>
+      )}
       {r.duplicateCount > 0 && <span>{count(r.duplicateCount, "duplicate")} removed</span>}
       {r.invalidCount > 0 && (
         <span className="text-ui-bad">
@@ -102,7 +110,11 @@ function GroupEditor({ id, onChanged, onGone }: { id: number; onChanged: () => v
           return false;
         }
         if (json.group) setDetail(json.group as GroupDetail);
-        setFlash({ tone: "good", text: note });
+        const extra =
+          typeof json.added === "number" && (json.added > 0 || json.alreadyIn > 0)
+            ? ` · added ${people(json.added)}${json.alreadyIn ? `, ${json.alreadyIn} already in the group (skipped)` : ""}`
+            : "";
+        setFlash({ tone: "good", text: note + extra });
         onChanged();
         return true;
       } catch (e) {
@@ -179,7 +191,7 @@ function GroupEditor({ id, onChanged, onGone }: { id: number; onChanged: () => v
             onChange={(e) => setAddPaste(e.target.value)}
             placeholder="Paste emails to add…"
           />
-          <ParseCounts text={addPaste} />
+          <ParseCounts text={addPaste} have={new Set(detail.members.map((m) => m.email.toLowerCase()))} />
         </Field>
         <div>
           <Button
