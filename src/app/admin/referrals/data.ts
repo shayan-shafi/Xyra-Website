@@ -103,9 +103,10 @@ export type ReferralsData = {
   funnels: InviteFunnel[];
 };
 
-type AuthUser = { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown> };
+export type AuthUser = { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown> };
 
-async function authUsers(): Promise<AuthUser[]> {
+/** Every account in the app (auth admin API, 1000 a page). Also read by /admin/codes. */
+export async function authUsers(): Promise<AuthUser[]> {
   const app = supabaseAppAdmin!;
   const all: AuthUser[] = [];
   for (let page = 1; ; page++) {
@@ -118,6 +119,35 @@ async function authUsers(): Promise<AuthUser[]> {
     if (data.users.length < 1000) break;
   }
   return all;
+}
+
+// Shared promo codes and who used them: one query each, also read by /admin/codes.
+export type PromoCodeRow = {
+  code: string;
+  label: string;
+  bonus_memories: number;
+  max_uses: number | null;
+  active: boolean;
+  sponsor?: boolean;
+  club?: boolean;
+  created_at: string | null;
+};
+export type PromoRedemptionRow = { user_id: string; code: string; redeemed_at: string };
+
+export function fetchPromoCodes(): Promise<PromoCodeRow[]> {
+  const app = supabaseAppAdmin!;
+  return fetchAll<PromoCodeRow>(
+    (f, t) => app.from("promo_codes").select("code, label, bonus_memories, max_uses, active, sponsor, club, created_at").order("code").range(f, t),
+    "referrals/promo_codes",
+  );
+}
+
+export function fetchPromoRedemptions(): Promise<PromoRedemptionRow[]> {
+  const app = supabaseAppAdmin!;
+  return fetchAll<PromoRedemptionRow>(
+    (f, t) => app.from("promo_redemptions").select("user_id, code, redeemed_at").order("user_id").range(f, t),
+    "referrals/promo_redemptions",
+  );
 }
 
 const maxStr = (a: string | null, b: string) => (!a || b > a ? b : a);
@@ -133,10 +163,8 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     fetchAll<{ user_id: string; code: string; max_uses: number }>((f, t) => app.from("invite_codes").select("user_id, code, max_uses").range(f, t), "referrals/invite_codes"),
     fetchAll<{ invitee_id: string; inviter_id: string | null; code: string; redeemed_at: string }>((f, t) =>
       app.from("invite_redemptions").select("invitee_id, inviter_id, code, redeemed_at").range(f, t), "referrals/invite_redemptions"),
-    fetchAll<{ code: string; label: string; bonus_memories: number; max_uses: number | null; active: boolean; sponsor?: boolean }>((f, t) =>
-      app.from("promo_codes").select("code, label, bonus_memories, max_uses, active, sponsor").range(f, t), "referrals/promo_codes"),
-    fetchAll<{ user_id: string; code: string; redeemed_at: string }>((f, t) =>
-      app.from("promo_redemptions").select("user_id, code, redeemed_at").range(f, t), "referrals/promo_redemptions"),
+    fetchPromoCodes(),
+    fetchPromoRedemptions(),
     fetchAll<{ code: string; days: number; active: boolean }>((f, t) => app.from("trial_codes").select("code, days, active").range(f, t), "referrals/trial_codes"),
     fetchAll<{ user_id: string; code: string; days: number; redeemed_at: string }>((f, t) =>
       app.from("trial_redemptions").select("user_id, code, days, redeemed_at").range(f, t), "referrals/trial_redemptions"),

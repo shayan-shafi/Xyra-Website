@@ -130,7 +130,7 @@ Sequential (cohort heat): the accent at 8% → 90% opacity over the surface; tex
 
 | Component | File | Anatomy / contract |
 |---|---|---|
-| `AdminShell` | `AdminShell.tsx` | Sidebar nav grouped **Grow** (Analytics, Funnel, Referrals) · **Users** (Users, Retention, Feedback) · **Money** (Revenue) · **Tools** (Email Ops, Changelog, Blog); theme toggle + log out at the bottom; < lg: top bar + left Drawer. Skip link. Drawn by `admin/layout.tsx` only for a valid cookie. |
+| `AdminShell` | `AdminShell.tsx` | Sidebar nav grouped **Grow** (Analytics, Funnel, Referrals, Codes) · **Users** (Users, Retention, Feedback) · **Money** (Revenue) · **Tools** (Email Ops, Changelog, Blog); theme toggle + log out at the bottom; < lg: top bar + left Drawer. Skip link. Drawn by `admin/layout.tsx` only for a valid cookie. |
 | `Page`, `PageHeader`, `Overview` | `Page.tsx` | Header = title · one-line `meta` · `actions` (RangeControl + ≤ 1 button). `Overview` = KPI row then Do this band. |
 | `RangeControl` | `RangeControl.tsx` | Segmented links writing `?range=` (keeps other params); optional custom From/To popover writing `?start=&end=` (Chicago, end exclusive). Short labels: 7d · 30d · 90d · 12m · All. |
 | `KpiTile`, `KpiRow` | `KpiTile.tsx` | label ⓘ → value (28px) + fluid sparkline → Delta + one-line foot. `href` makes it a link; `attention` gives a warn border; `pending` = "— / Coming soon" placeholder for data not wired yet. Row: 2 cols on phones, 4 on desktop. |
