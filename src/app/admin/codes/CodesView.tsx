@@ -35,7 +35,7 @@ const Mono = ({ children }: { children: string }) => <span className="font-mono 
 
 function state(c: CodeItem): { label: string; tone: "neutral" | "good" | "warn"; rank: number } {
   if (!c.active) return { label: "off", tone: "neutral", rank: 2 };
-  if (c.maxUses != null && c.uses >= c.maxUses) return { label: "full", tone: "warn", rank: 0 };
+  if (c.maxUses != null && (c.capUsed ?? c.uses) >= c.maxUses) return { label: "full", tone: "warn", rank: 0 };
   return { label: "on", tone: "good", rank: 1 };
 }
 
@@ -207,7 +207,7 @@ export default function CodesView({
         <Section
           id="codes"
           title="Promo codes"
-          info="Every promo code in the app, newest first. Uses count everyone (what max uses counts); signups leave out team and test accounts. Codes are turned off, never deleted."
+          info="Every promo code in the app, newest first. Uses count everyone but hidden people; signups also leave out team and test accounts. Codes are turned off, never deleted."
           aside={`${on} on · ${data.codes.length - on} off`}
           flush
         >

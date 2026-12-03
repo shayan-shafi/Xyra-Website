@@ -1,5 +1,7 @@
 import { isStripeConfigured, stripeDashboardBase, stripeListAll } from "@/lib/stripeAdmin";
 import { cached } from "@/lib/ttlCache";
+import { isHidden } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
 
 // Data layer for the admin Revenue tab. Reads Stripe directly (read-only key).
 //
@@ -203,10 +205,21 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
   const now = Date.now();
   const warnings: string[] = [];
 
-  const [charges, subscriptions] = await Promise.all([
+  const [charges, subscriptions, hidden] = await Promise.all([
     stripeListAll<any>("/charges", { expand: ["data.balance_transaction", "data.customer"] }),
     stripeListAll<any>("/subscriptions", { status: "all", expand: ["data.customer", "data.discounts"] }),
+    loadHiddenPeople(),
   ]);
+  // Hidden people (Users → Hide from stats) are in no number here: their
+  // charges and subscriptions are dropped before anything is added up, so MRR,
+  // revenue, counts and the trend are all without them. Matched by the app
+  // user id the app stamps on the Stripe customer, or by the customer's email.
+  const hiddenSub = (s: any) => isHidden(emailOf(s.customer), hidden, userIdOf(s));
+  const hiddenCharge = (c: any) =>
+    isHidden(emailOf(c.customer, c.billing_details?.email ?? c.receipt_email ?? null), hidden, userIdOf(c)) ||
+    isHidden(c.billing_details?.email ?? c.receipt_email ?? null, hidden);
+  charges.rows = charges.rows.filter((c) => !hiddenCharge(c));
+  subscriptions.rows = subscriptions.rows.filter((s) => !hiddenSub(s));
   if (charges.truncated) warnings.push("More than 3,000 charges: only the newest 3,000 are counted.");
   if (subscriptions.truncated) warnings.push("More than 3,000 subscriptions: only the newest 3,000 are counted.");
 

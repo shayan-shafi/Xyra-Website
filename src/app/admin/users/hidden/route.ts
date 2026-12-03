@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isAdminRequest } from "@/lib/adminApiAuth";
 import { isValidEmail } from "@/lib/emailValidation";
+import { clearCached } from "@/lib/ttlCache";
 import { HIDDEN_TABLE, isMissingTableError, loadHiddenPeople } from "@/lib/hiddenPeople";
 
 // Hide / unhide a person from every admin number (and from real email sends).
@@ -12,6 +13,14 @@ import { HIDDEN_TABLE, isMissingTableError, loadHiddenPeople } from "@/lib/hidde
 // never touches the person's account or waitlist row.
 
 export const dynamic = "force-dynamic";
+
+// Analytics and Funnel keep each range for 3 minutes (ttlCache); drop them so
+// a hide/unhide shows on the next load (this server instance; others catch up
+// within the 3 minutes).
+function forgetCachedStats() {
+  clearCached("analytics:");
+  clearCached("funnel:");
+}
 
 const SETUP = "Hiding needs a one-time setup: run supabase/migrations/2026-12-03-admin-hidden-people.sql in the site Supabase project.";
 
@@ -44,6 +53,7 @@ export async function POST(request: Request) {
     if (isMissingTableError(error)) return NextResponse.json({ error: SETUP, setupNeeded: true }, { status: 503 });
     return NextResponse.json({ error: `Couldn't hide: ${error.message}` }, { status: 500 });
   }
+  forgetCachedStats();
   return NextResponse.json({ hidden: true, email, validAddress: isValidEmail(email) });
 }
 
@@ -59,5 +69,6 @@ export async function DELETE(request: Request) {
     if (isMissingTableError(error)) return NextResponse.json({ error: SETUP, setupNeeded: true }, { status: 503 });
     return NextResponse.json({ error: `Couldn't unhide: ${error.message}` }, { status: 500 });
   }
+  forgetCachedStats();
   return NextResponse.json({ hidden: false, email });
 }

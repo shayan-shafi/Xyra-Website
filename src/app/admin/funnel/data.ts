@@ -10,8 +10,8 @@ import { fetchActivation, type ActivationRow } from "../analytics/activation";
 import { previousWindow } from "../analytics/metrics";
 import { accountSourceKey } from "../analytics/sources";
 import { buildPath, type AccountFlags, type PathFunnel, type PathKey } from "./steps";
-import { isExcluded } from "@/lib/teamAccounts";
-import { loadHiddenPeople } from "@/lib/hiddenPeople";
+import { isExcluded, isHidden, isHiddenVisitor } from "@/lib/teamAccounts";
+import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
 
 // Data layer for /admin/funnel (Brain/01-xyra/funnel-optimization-plan.md, stage 2).
 //
@@ -136,6 +136,8 @@ type HandoffRow = {
   first_utm_source: string | null;
   first_utm_campaign: string | null;
   first_utm_content: string | null;
+  email: string | null; // only until claimed; read to leave hidden people out
+  token: string | null;
 };
 
 type AuthUser = { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown>; app_metadata?: Record<string, unknown> };
@@ -181,7 +183,7 @@ function handoffRows(w: ResolvedWindow) {
   return fetchAll<HandoffRow>((from, to) => {
     let q = db
       .from("handoff_requests")
-      .select("visitor_id, first_referrer, created_at, opened_at, laptop_opened_at, claimed_at, first_utm_source, first_utm_campaign, first_utm_content");
+      .select("visitor_id, first_referrer, created_at, opened_at, laptop_opened_at, claimed_at, first_utm_source, first_utm_campaign, first_utm_content, email, token");
     if (w.startIso) q = q.gte("created_at", w.startIso);
     if (w.endIso) q = q.lt("created_at", w.endIso);
     return q.order("id", { ascending: true }).range(from, to);
@@ -239,11 +241,21 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
 
   const now = Date.now();
   const prevWin = previousWindow(w.startIso, w.endIso, now);
-  const [fetched, handoffs, activation] = await Promise.all([
+  const [allFetched, allHandoffs, activation, hiddenList, users] = await Promise.all([
     siteEvents(w, prevWin?.startIso ?? w.startIso),
     handoffRows(w),
     supabaseAppAdmin ? fetchActivation() : Promise.resolve(null),
+    loadHiddenPeople(),
+    supabaseAppAdmin ? authUsers() : Promise.resolve([] as AuthUser[]),
   ]);
+  // Hidden people are in no step, even with "Show team" on: their accounts,
+  // their visits (visitor ids joined through sign-up attribution and handoff
+  // rows) and their phone-link requests are dropped here.
+  const hidden = await hiddenScope(hiddenList, users, { visitors: true });
+  const fetched = allFetched.filter((e) => !isHiddenVisitor(hidden, e.visitor_id));
+  const handoffs = allHandoffs.filter(
+    (h) => !isHiddenVisitor(hidden, h.visitor_id) && !isHidden(h.email, hidden) && !(h.token && hidden.handoffTokens.has(h.token)),
+  );
   const events = fetched.filter((e) => inWindow(e.created_at, w));
   const view = activation?.view ?? null;
 
@@ -302,9 +314,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
 
   if (supabaseAppAdmin) {
     const app = supabaseAppAdmin;
-    const [hidden, users, integrations, pevents, subs] = await Promise.all([
-      loadHiddenPeople(),
-      authUsers(),
+    const [integrations, pevents, subs] = await Promise.all([
       fetchAll<{ user_id: string; created_at: string }>(
         (from, to) => app.from("user_integrations").select("user_id, created_at").range(from, to),
         "funnel/user_integrations",
@@ -325,7 +335,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     ]);
 
     accounts = users
-      .filter((u) => inWindow(u.created_at, w))
+      .filter((u) => inWindow(u.created_at, w) && !isHidden(u.email, hidden, u.id))
       .map((u) => {
         return { ...u, ...sourceOf(u), internal: isExcluded(u.email, hidden, u.id) };
       })
@@ -334,7 +344,11 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
 
     if (prevWin) {
       prevAccounts = users.filter(
-        (u) => u.created_at >= prevWin.startIso && u.created_at < prevWin.endIso && (includeInternal || !isExcluded(u.email, hidden, u.id)),
+        (u) =>
+          u.created_at >= prevWin.startIso &&
+          u.created_at < prevWin.endIso &&
+          !isHidden(u.email, hidden, u.id) &&
+          (includeInternal || !isExcluded(u.email, hidden, u.id)),
       );
     }
     integrationAt = firstBy(integrations);

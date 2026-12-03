@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import type { HiddenSet } from "@/lib/teamAccounts";
+import { hidesNobody, widenHidden, withHandoffVisitors, type HiddenScope, type HiddenSet } from "@/lib/teamAccounts";
 
 // Server-only: the "hidden from stats" list (site table admin_hidden_people,
 // supabase/migrations/2026-12-03-admin-hidden-people.sql). Every admin tab
@@ -55,5 +55,41 @@ export async function loadHiddenPeople(): Promise<HiddenPeople> {
       console.warn(`admin/${HIDDEN_TABLE}:`, e);
     }
     return empty;
+  }
+}
+
+/**
+ * The hidden list widened to everything that leads back to a hidden person
+ * (widenHidden in src/lib/teamAccounts.ts): their app user ids and emails via
+ * `accounts`, and, with `visitors`, their site visitor ids from their sign-up
+ * attribution and from the handoff_requests rows that are theirs (one small
+ * read, skipped when nobody is hidden).
+ */
+export async function hiddenScope(
+  hidden: HiddenSet,
+  accounts: Parameters<typeof widenHidden>[1],
+  opts: { visitors?: boolean } = {},
+): Promise<HiddenScope> {
+  const scope = widenHidden(hidden, accounts);
+  if (!opts.visitors || hidesNobody(scope) || !supabaseAdmin) return scope;
+  const db = supabaseAdmin;
+  const emails = Array.from(scope.emails);
+  const tokens = Array.from(scope.handoffTokens);
+  type Row = { email: string | null; token: string | null; visitor_id: string | null };
+  try {
+    const reads = await Promise.all([
+      emails.length ? db.from("handoff_requests").select("email, token, visitor_id").in("email", emails).limit(1000) : null,
+      tokens.length ? db.from("handoff_requests").select("email, token, visitor_id").in("token", tokens).limit(1000) : null,
+    ]);
+    const rows: Row[] = [];
+    for (const r of reads) {
+      if (!r) continue;
+      if (r.error) console.error("admin/hidden handoff_requests:", r.error.message);
+      else rows.push(...((r.data ?? []) as Row[]));
+    }
+    return withHandoffVisitors(scope, rows);
+  } catch (e) {
+    console.error("admin/hidden handoff_requests:", e);
+    return scope;
   }
 }

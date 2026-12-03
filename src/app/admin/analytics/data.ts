@@ -7,8 +7,9 @@ import { fetchActivation } from "./activation";
 import { previousWindow } from "./metrics";
 import { chunk, fetchAll, fetchAllParallel, mapLimit } from "@/lib/fetchAll";
 import { cached } from "@/lib/ttlCache";
-import { isExcluded } from "@/lib/teamAccounts";
-import { loadHiddenPeople } from "@/lib/hiddenPeople";
+import { hidesNobody, isExcluded, isHiddenVisitor, type HiddenScope } from "@/lib/teamAccounts";
+import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
+import type { User } from "@supabase/supabase-js";
 
 // PostgREST caps every response at max-rows (1000): reads page through with
 // src/lib/fetchAll.ts (fetchAll / fetchAllParallel), never a bare .limit().
@@ -633,20 +634,28 @@ type AccountRow = WaitlistRow & {
 
 // Every account (not just the window): the caller splits them into the window
 // and the previous window.
-async function accountRows(): Promise<AccountRow[]> {
+// Also returns the hidden people widened to their site visitor ids, so their
+// own visits leave the traffic numbers too (hiddenScope, src/lib/hiddenPeople.ts).
+async function accountRows(): Promise<{ rows: AccountRow[]; hidden: HiddenScope }> {
   const app = supabaseAppAdmin;
-  if (!app) return [];
-  const hidden = await loadHiddenPeople();
-  const rows: AccountRow[] = [];
+  const hiddenList = await loadHiddenPeople();
+  if (!app) return { rows: [], hidden: await hiddenScope(hiddenList, [], { visitors: true }) };
+  const users: User[] = [];
   for (let page = 1; ; page++) {
     const { data, error } = await app.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) {
       console.error("admin/analytics/listUsers:", error.message);
       break;
     }
-    for (const u of data.users) {
+    users.push(...data.users);
+    if (data.users.length < 1000) break;
+  }
+  const hidden = await hiddenScope(hiddenList, users, { visitors: true });
+  const rows: AccountRow[] = [];
+  {
+    for (const u of users) {
       const email = (u.email ?? "").toLowerCase();
-      if (isExcluded(email, hidden, u.id)) continue;
+      if (isExcluded(email, hidden, u.id)) continue; // team, test, hidden
       const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
       const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
       const a = accountAttribution(meta, provider);
@@ -668,9 +677,8 @@ async function accountRows(): Promise<AccountRow[]> {
         unknownReason: a.unknownReason,
       });
     }
-    if (data.users.length < 1000) break;
   }
-  return rows.sort((a, b) => a.created_at.localeCompare(b.created_at));
+  return { rows: rows.sort((a, b) => a.created_at.localeCompare(b.created_at)), hidden };
 }
 
 // ── Event loading ──────────────────────────────────────────────────────────
@@ -819,11 +827,14 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   const now = Date.now();
   const prevWin = previousWindow(rangeStart, rangeEnd, now);
   const inRange = (iso: string, start: string | null, end: string | null) => (!start || iso >= start) && (!end || iso < end);
-  const accountsPromise = accountRows();
+  const accountsAndHidden = accountRows();
+  const accountsPromise = accountsAndHidden.then((a) => a.rows);
   const eventsPromise = opts.fullHistory
     ? eventsBetween(trackingStart, null)
     : loadEvents(prevWin?.startIso ?? rangeStart, rangeStart, rangeEnd, trackingStart, accountsPromise);
-  const [allEvents, allAccounts, activation] = await Promise.all([eventsPromise, accountsPromise, fetchActivation()]);
+  const [loadedEvents, { rows: allAccounts, hidden }, activation] = await Promise.all([eventsPromise, accountsAndHidden, fetchActivation()]);
+  // A hidden person's own visits are not traffic either (their accounts are already out).
+  const allEvents = hidesNobody(hidden) ? loadedEvents : loadedEvents.filter((e) => !isHiddenVisitor(hidden, e.visitor_id));
   const appConnected = !!supabaseAppAdmin;
   const waitlist = allAccounts.filter(w => inRange(w.created_at, rangeStart, rangeEnd));
   const isActivated = (w: AccountRow) => activation.aiAt.has(w.user_id);

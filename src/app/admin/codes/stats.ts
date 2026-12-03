@@ -26,8 +26,10 @@ export type CodeItem = {
   createdAt: string | null;
   /** From the site table admin_promo_code_notes, when the code was made here. */
   video: { slug: string | null; title: string | null } | null;
-  /** Every redemption, team included (it's what max_uses counts). */
+  /** Every redemption, team included; hidden people are never in it (they're dropped in data.ts). */
   uses: number;
+  /** Raw redemptions, hidden people included: what the app's max_uses counts. Only for the "full" check, never shown. */
+  capUsed?: number;
   redemptions: Redemption[];
   lastUsedAt: string | null;
 };
