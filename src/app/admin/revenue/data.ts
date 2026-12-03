@@ -1,4 +1,5 @@
 import { isStripeConfigured, stripeDashboardBase, stripeListAll } from "@/lib/stripeAdmin";
+import { cached } from "@/lib/ttlCache";
 
 // Data layer for the admin Revenue tab. Reads Stripe directly (read-only key).
 //
@@ -46,6 +47,8 @@ export type RevenueTxn = {
 export type RevenueSub = {
   id: string;
   email: string | null;
+  /** App auth user id from the customer's (or subscription's) metadata.user_id, set by the app at checkout. */
+  userId: string | null;
   status: string;
   listMonthly: number; // cents, before coupons
   monthly: number; // cents, what counts toward MRR
@@ -120,6 +123,79 @@ function addTxn(t: Totals, x: RevenueTxn) {
   t.paidCount++;
 }
 
+const userIdOf = (s: any): string | null => {
+  const c = s.customer && typeof s.customer === "object" && !s.customer.deleted ? s.customer : null;
+  const id = c?.metadata?.user_id ?? s.metadata?.user_id;
+  return typeof id === "string" && id ? id : null;
+};
+
+/** One Stripe subscription (customer + discounts expanded) → RevenueSub. Also used by the Users tab. */
+export function revenueSubOf(s: any, now: number, warnings: string[]): RevenueSub {
+  const items: any[] = s.items?.data ?? [];
+  let listMonthly = 0;
+  for (const it of items) {
+    const p = it.price ?? it.plan;
+    const unit = typeof p?.unit_amount === "number" ? p.unit_amount : Number(p?.unit_amount_decimal ?? NaN);
+    if (!Number.isFinite(unit)) { warnings.push(`${s.id}: tiered/metered price, left out of MRR.`); continue; }
+    listMonthly += unit * (it.quantity ?? 1) * monthlyFactor(p?.recurring?.interval ?? p?.interval, p?.recurring?.interval_count ?? p?.interval_count);
+  }
+  const first = items[0]?.price ?? items[0]?.plan;
+  const interval = first?.recurring?.interval ?? first?.interval;
+  const intervalCount = first?.recurring?.interval_count ?? first?.interval_count;
+
+  const discounts = [s.discount, ...(Array.isArray(s.discounts) ? s.discounts : [])].filter(
+    (d) => d && typeof d === "object" && !(typeof d.end === "number" && d.end * 1000 < now),
+  );
+  let monthly = listMonthly;
+  const labels: string[] = [];
+  const seen = new Set<string>();
+  for (const d of discounts) {
+    const c = couponOf(d);
+    if (!c || seen.has(c.id)) continue;
+    seen.add(c.id);
+    if (typeof c.percent_off === "number") {
+      monthly *= 1 - c.percent_off / 100;
+      labels.push(`${c.name ?? c.id} · ${c.percent_off}% off`);
+    } else if (typeof c.amount_off === "number") {
+      monthly -= c.amount_off * monthlyFactor(interval, intervalCount);
+      labels.push(`${c.name ?? c.id} · ${(c.amount_off / 100).toFixed(2)} off`);
+    }
+  }
+  if (discounts.length > 0 && seen.size === 0) warnings.push(`${s.id}: coupon not readable (add Coupons: Read to the key).`);
+  monthly = Math.max(0, Math.round(monthly));
+
+  const periodEnd = sec(s.current_period_end) ?? sec(items[0]?.current_period_end);
+  return {
+    id: s.id,
+    email: emailOf(s.customer),
+    userId: userIdOf(s),
+    status: s.status,
+    listMonthly: Math.round(listMonthly),
+    monthly,
+    coupon: labels.length ? labels.join(", ") : null,
+    started: s.start_date * 1000,
+    trialEnd: sec(s.trial_end),
+    endedAt: sec(s.ended_at) ?? (s.status === "canceled" ? sec(s.canceled_at) : null),
+    renewsAt: s.status === "canceled" ? null : periodEnd,
+    cancelAtPeriodEnd: !!s.cancel_at_period_end || typeof s.cancel_at === "number",
+    url: `${stripeDashboardBase}/subscriptions/${s.id}`,
+  };
+}
+
+/**
+ * Every subscription, any status, mapped like Revenue maps them. Cached for
+ * 5 minutes per server instance (the Users tab reads it on every load).
+ * Null when Stripe isn't configured.
+ */
+export async function fetchStripeSubs(): Promise<RevenueSub[] | null> {
+  if (!isStripeConfigured) return null;
+  return cached("stripe:subs", 5 * 60_000, async () => {
+    const res = await stripeListAll<any>("/subscriptions", { status: "all", expand: ["data.customer", "data.discounts"] });
+    const now = Date.now();
+    return res.rows.map((s) => revenueSubOf(s, now, []));
+  });
+}
+
 // ── fetch + reduce ─────────────────────────────────────────────────────────
 
 export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | null> {
@@ -191,56 +267,7 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
   // ── subscriptions
   const subs: RevenueSub[] = subscriptions.rows
     .filter((s) => s.status !== "incomplete" && s.status !== "incomplete_expired")
-    .map((s) => {
-      const items: any[] = s.items?.data ?? [];
-      let listMonthly = 0;
-      for (const it of items) {
-        const p = it.price ?? it.plan;
-        const unit = typeof p?.unit_amount === "number" ? p.unit_amount : Number(p?.unit_amount_decimal ?? NaN);
-        if (!Number.isFinite(unit)) { warnings.push(`${s.id}: tiered/metered price, left out of MRR.`); continue; }
-        listMonthly += unit * (it.quantity ?? 1) * monthlyFactor(p?.recurring?.interval ?? p?.interval, p?.recurring?.interval_count ?? p?.interval_count);
-      }
-      const first = items[0]?.price ?? items[0]?.plan;
-      const interval = first?.recurring?.interval ?? first?.interval;
-      const intervalCount = first?.recurring?.interval_count ?? first?.interval_count;
-
-      const discounts = [s.discount, ...(Array.isArray(s.discounts) ? s.discounts : [])].filter(
-        (d) => d && typeof d === "object" && !(typeof d.end === "number" && d.end * 1000 < now),
-      );
-      let monthly = listMonthly;
-      const labels: string[] = [];
-      const seen = new Set<string>();
-      for (const d of discounts) {
-        const c = couponOf(d);
-        if (!c || seen.has(c.id)) continue;
-        seen.add(c.id);
-        if (typeof c.percent_off === "number") {
-          monthly *= 1 - c.percent_off / 100;
-          labels.push(`${c.name ?? c.id} · ${c.percent_off}% off`);
-        } else if (typeof c.amount_off === "number") {
-          monthly -= c.amount_off * monthlyFactor(interval, intervalCount);
-          labels.push(`${c.name ?? c.id} · ${(c.amount_off / 100).toFixed(2)} off`);
-        }
-      }
-      if (discounts.length > 0 && seen.size === 0) warnings.push(`${s.id}: coupon not readable (add Coupons: Read to the key).`);
-      monthly = Math.max(0, Math.round(monthly));
-
-      const periodEnd = sec(s.current_period_end) ?? sec(items[0]?.current_period_end);
-      return {
-        id: s.id,
-        email: emailOf(s.customer),
-        status: s.status,
-        listMonthly: Math.round(listMonthly),
-        monthly,
-        coupon: labels.length ? labels.join(", ") : null,
-        started: s.start_date * 1000,
-        trialEnd: sec(s.trial_end),
-        endedAt: sec(s.ended_at) ?? (s.status === "canceled" ? sec(s.canceled_at) : null),
-        renewsAt: s.status === "canceled" ? null : periodEnd,
-        cancelAtPeriodEnd: !!s.cancel_at_period_end || typeof s.cancel_at === "number",
-        url: `${stripeDashboardBase}/subscriptions/${s.id}`,
-      };
-    })
+    .map((s) => revenueSubOf(s, now, warnings))
     .sort((a, b) => b.started - a.started);
 
   const counting = (s: RevenueSub) => s.status === "active" || s.status === "past_due";

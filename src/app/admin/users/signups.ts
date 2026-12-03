@@ -119,17 +119,21 @@ const isNew = (u: AlphaUser, now: number, minDays: number) => {
   return u.hasAccount && d !== null && d >= minDays && d < 14;
 };
 const quiet = (u: AlphaUser) => u.daysSinceActive === null || u.daysSinceActive > 7;
+// Mirrors plans.ts isPaying (kept local: a value import would need a file extension for `node --test`).
+const paid = (u: AlphaUser) => u.plan === "paying" || u.plan === "canceling";
 
 export const SEGMENTS: Seg[] = [
-  { key: "paying", label: "Paying", hint: "active subscription", match: (u) => u.plan === "paying" },
+  { key: "paying", label: "Paying", hint: "paying now in Stripe, canceling included", match: paid },
+  { key: "canceling", label: "Canceling", hint: "paying, set to end at the period's close", match: (u) => u.plan === "canceling" },
+  { key: "plan-mismatch", label: "App says paid", hint: "the app gives them paid features, Stripe has no paying subscription", match: (u) => u.planMismatch },
   { key: "trial", label: "On trial", hint: "Stripe trial running", match: (u) => u.plan === "trial" },
   { key: "checkout-unfinished", label: "Unfinished checkout", hint: "started Stripe checkout, never paid", match: (u) => u.subscription === "incomplete" },
-  { key: "paying-quiet", label: "Paying, gone quiet", hint: "paying, nothing in 8+ days: churn risk", match: (u) => u.plan === "paying" && quiet(u) },
+  { key: "paying-quiet", label: "Paying, gone quiet", hint: "paying, nothing in 8+ days: churn risk", match: (u) => paid(u) && quiet(u) },
   { key: "new-skipped", label: "Skipped tour, did nothing", hint: "new in 14 days, a day+ old, skipped the tour and made nothing", match: (u, now) => isNew(u, now, 1) && !u.activated && (u.act?.tour === "skipped" || u.act?.tour === "timed_out") },
   { key: "new-stuck", label: "New, nothing saved", hint: "signed up in the last 14 days, nothing in the brain yet", match: (u, now) => isNew(u, now, 0) && !u.activated },
   { key: "new-no-ai", label: "New, no AI yet", hint: "new in 14 days, 2+ days old, made something but connected no AI", match: (u, now) => isNew(u, now, 2) && u.activated && !u.act?.aiApp },
-  { key: "ai-users", label: "Uses another AI", hint: "an outside AI used their brain in the last 30 days", match: (u) => u.aiDays30 > 0 },
-  { key: "app-only", label: "App only", hint: "used the app in the last 30 days, no outside AI", match: (u) => u.mode30 === "app" },
+  { key: "ai-users", label: "Their AI adds", hint: "an outside AI (Claude, ChatGPT…) used their brain in the last 30 days", match: (u) => u.aiDays30 > 0 },
+  { key: "app-only", label: "Adds in xyra only", hint: "used the xyra app themselves in the last 30 days, no outside AI", match: (u) => u.mode30 === "app" },
   { key: "power", label: "Power users", hint: "5+ active days in the last 30", match: (u) => u.activeDays30 >= 5 },
   { key: "winback", label: "Win-back", hint: "were active, now quiet 8+ days", match: (u) => u.status === "cooling" || u.status === "dormant" },
   { key: "stuck", label: "Stuck at signup", hint: "account but never created anything", match: (u) => u.status === "idle" },
@@ -159,6 +163,7 @@ const who = (u: AlphaUser) => u.name?.split(" ")[0] || u.email.split("@")[0];
 export function usersRules(users: AlphaUser[], o: Overview, now: number): (Action | false)[] {
   const payingQuiet = inSegment(users, "paying-quiet", now);
   const checkout = inSegment(users, "checkout-unfinished", now);
+  const mismatch = inSegment(users, "plan-mismatch", now);
   const skipped = inSegment(users, "new-skipped", now);
   const stuck = inSegment(users, "new-stuck", now);
   const noAi = inSegment(users, "new-no-ai", now);
@@ -174,6 +179,16 @@ export function usersRules(users: AlphaUser[], o: Overview, now: number): (Actio
           : `Check in with ${payingQuiet.length} paying users quiet 7+ days`,
       metric: `${payingQuiet.length} of ${o.paying} paying`,
       href: "#roster-paying-quiet",
+    },
+    mismatch.length > 0 && {
+      id: "plan-mismatch",
+      tone: "warn",
+      text:
+        mismatch.length <= 2
+          ? `Fix app billing for ${mismatch.map(who).join(" and ")}: paid in app, not Stripe`
+          : `Fix app billing: ${mismatch.length} paid in the app, not in Stripe`,
+      metric: `${mismatch.length} not in Stripe`,
+      href: "#roster-plan-mismatch",
     },
     // The sharper new-signup rule wins when the tour data can say why.
     skipped.length > 0

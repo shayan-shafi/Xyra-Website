@@ -5,6 +5,7 @@ import {
   DotLabel,
   Pill,
   SourceBadge,
+  SplitBar,
   SPLIT_NONE,
   Timeline,
   count,
@@ -15,6 +16,7 @@ import {
 } from "../_ui";
 import type { Plan, UseMode, UserStatus } from "./data";
 import { fmtWait, type ActionKind, type Activation, type AiApp, type TourOutcome } from "./activation";
+import { AREA_LABEL, WRITER_LABEL, topAreas, type AreaKey, type Usage, type Writer } from "./usage";
 
 // The Users / Retention vocabulary (labels, colours, status meta) and the
 // cells built on it. No hooks, so they render in server and client components
@@ -71,12 +73,17 @@ export const STATUS_META: Record<UserStatus, { label: string; hint: string; tone
 };
 export const PLAN_META: Record<Plan, { label: string; tone: Tone | null }> = {
   paying: { label: "Paying", tone: "good" },
+  canceling: { label: "Canceling", tone: "warn" },
   trial: { label: "Trial", tone: "accent" },
   comped: { label: "Comped", tone: "neutral" },
   lapsed: { label: "Lapsed", tone: "bad" },
   free: { label: "Free", tone: null },
 };
-export const MODE_LABEL: Record<UseMode, string> = { app: "App only", both: "App + AI", ai: "AI only", none: "Not used" };
+// Who does the adding (last 30 days): the person, in the xyra app, or an
+// outside AI (Claude, ChatGPT…) connected to their brain over MCP.
+export const MODE_LABEL: Record<UseMode, string> = { app: "Adds in xyra", both: "Both", ai: "Their AI adds", none: "Not used" };
+export const MODE_HINT =
+  "Last 30 days. Adds in xyra = they use the xyra app themselves. Their AI adds = an outside AI (Claude, ChatGPT…) connected to their brain saves and reads for them. Both = some of each.";
 
 /**
  * Mark a value "≈" only when the app's view is live for this person and says
@@ -222,5 +229,63 @@ export function ActivationTimeline({ act, source, now }: { act: Activation; sour
         {!act.tracked ? " · inferred from activity" : act.derived.length > 0 ? " · ≈ inferred" : ""}
       </p>
     </Timeline>
+  );
+}
+
+// ── What people use xyra for (usage.ts) ─────────────────────────────────────
+
+export const AREA_COLOR: Record<AreaKey, string> = {
+  work: "rgb(var(--ui-series-1))",
+  learning: "rgb(var(--ui-series-5))",
+  health: "rgb(var(--ui-series-3))",
+  finance: "rgb(var(--ui-series-4))",
+  social: "rgb(var(--ui-series-6))",
+  personal: "rgb(var(--ui-series-2))",
+  goals: "rgb(var(--ui-series-other))",
+  other: SPLIT_NONE,
+};
+export const WRITER_COLOR: Record<Writer, string> = {
+  hand: "rgb(var(--ui-series-1))",
+  ai: "rgb(var(--ui-series-3))",
+  connector: "rgb(var(--ui-series-other))",
+};
+export const WRITER_HINT =
+  "Who put their memories in: In xyra = they did, in the app (typing, chat, brain dumps). Their AI = an outside AI over their brain connection. Connected apps = synced in (calendar, Granola…).";
+
+/** "Work · Health": the 1–2 areas someone mostly uses xyra for. */
+export function AreasCell({ usage }: { usage: Usage }) {
+  const top = topAreas(usage);
+  if (!top.length) return <span className="text-ui-muted">—</span>;
+  const title = usage.areas.map((a) => `${AREA_LABEL[a.key]}: ${a.memories} memories, ${a.boards} boards`).join("\n");
+  return (
+    <span className="flex max-w-[112px] flex-col gap-0.5 whitespace-nowrap" title={title}>
+      {top.map((k) => (
+        <DotLabel key={k} color={AREA_COLOR[k]}>
+          {AREA_LABEL[k]}
+        </DotLabel>
+      ))}
+    </span>
+  );
+}
+
+/** One person's areas and who wrote their memories, for the roster drawer. Counts only. */
+export function UsageDetail({ usage, ais }: { usage: Usage; ais: AiApp[] }) {
+  const w = usage.written;
+  return (
+    <div className="flex flex-col gap-3 rounded-md bg-ui-sunken px-3 py-2.5">
+      <SplitBar
+        title="Uses it for (memories + boards)"
+        parts={usage.areas.map((a) => ({ key: a.key, label: AREA_LABEL[a.key], n: a.memories + a.boards, color: AREA_COLOR[a.key] }))}
+        empty="Nothing filed yet"
+      />
+      <SplitBar
+        title="Who wrote their memories"
+        parts={(["hand", "ai", "connector"] as const).map((k) => ({ key: k, label: WRITER_LABEL[k], n: w[k], color: WRITER_COLOR[k] }))}
+        empty="No memories yet"
+      />
+      <p className="text-[12px] text-ui-fg-2">
+        AIs connected: {ais.length ? ais.map((a) => AI_LABEL[a]).join(", ") : <span className="text-ui-muted">none</span>}
+      </p>
+    </div>
   );
 }
