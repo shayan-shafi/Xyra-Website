@@ -31,6 +31,7 @@ import { normalizeAiApp } from "./activation";
 import { HiddenList, PersonActions } from "./PersonActions";
 import { fmtLastActive, lastDayKeys } from "./recent";
 import { ActivityChart } from "./ActivityChart";
+import GroupTools, { type GroupFilter } from "./GroupTools";
 
 // The roster: every account and waitlist row, filterable, with the actions
 // Cole uses (email these, copy, CSV, save as a group). The main view of the
@@ -186,6 +187,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [groupName, setGroupName] = useState("");
+  const [groupFilter, setGroupFilter] = useState<GroupFilter>(null);
   const box = useRef<HTMLDetailsElement>(null);
 
   // "#roster-paying-quiet" (from Do this) → open, real accounts, that segment.
@@ -251,8 +253,15 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
   }, [users, matchesSearch, statusFilter, viewSegments, now]);
 
   const filtered = useMemo(
-    () => users.filter((u) => matchesSearch(u) && (!statusFilter || u.status === statusFilter) && (!seg || seg.match(u, now))),
-    [users, matchesSearch, statusFilter, seg, now],
+    () =>
+      users.filter(
+        (u) =>
+          matchesSearch(u) &&
+          (!statusFilter || u.status === statusFilter) &&
+          (!seg || seg.match(u, now)) &&
+          (!groupFilter || groupFilter.emails.has(u.email.toLowerCase())),
+      ),
+    [users, matchesSearch, statusFilter, seg, now, groupFilter],
   );
   const targets = useMemo(() => (selected.size > 0 ? filtered.filter((u) => selected.has(u.key)) : filtered), [filtered, selected]);
 
@@ -261,8 +270,10 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
     statusFilter ? { key: "status", label: STATUS_META[statusFilter].label, clear: () => setStatusFilter("") } : null,
     seg ? { key: "segment", label: seg.label, clear: () => setSegKey("") } : null,
     q ? { key: "search", label: `“${search.trim()}”`, clear: () => setSearch("") } : null,
+    groupFilter ? { key: "group", label: `Group: ${groupFilter.name}`, clear: () => setGroupFilter(null) } : null,
   ].filter((f): f is { key: string; label: string; clear: () => void } => f !== null);
   const clearAll = () => {
+    setGroupFilter(null);
     setFromAction(false);
     setStatusFilter("");
     setSegKey("");
@@ -568,8 +579,18 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
                   className="w-40"
                 />
                 <Button size="sm" variant="secondary" onClick={saveGroup} disabled={busy || targets.length === 0}>
-                  {busy ? "Saving…" : "Save as group"}
+                  {busy ? "Saving…" : "Save as new group"}
                 </Button>
+                <GroupTools
+                  targets={targets.map((u) => ({ email: u.email, name: u.name }))}
+                  selectedCount={selected.size}
+                  filter={groupFilter}
+                  onFilter={(f) => {
+                    setGroupFilter(f);
+                    setSelected(new Set());
+                  }}
+                  onMsg={setMsg}
+                />
               </div>
             </div>
             <StatusLine status={msg ? { tone: "info", text: msg } : null} />
