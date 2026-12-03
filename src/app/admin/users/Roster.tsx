@@ -30,12 +30,11 @@ import { normalizeAiApp } from "./activation";
 // Cole uses (email these, copy, CSV, save as a group). Collapsed by default;
 // a "Do this" link (#roster-<segment>) opens it filtered to those people.
 
-// sessionStorage key the Email Ops page reads to prefill recipients (same
-// contract as the Growth tab's "Email selected").
+// sessionStorage key the Email Ops page reads to prefill recipients.
 const RECIPIENTS_KEY = "xyra_growth_recipients";
 const GROUPS_API = "/admin/growth/email/recipient-groups";
 
-type View = "accounts" | "waitlist";
+export type View = "accounts" | "waitlist";
 const VIEW_STATUSES: Record<View, UserStatus[]> = { accounts: ["active", "cooling", "dormant", "idle"], waitlist: ["invited", "waitlist"] };
 
 function csvCell(val: unknown): string {
@@ -93,9 +92,10 @@ function WaitlistDetail({ u }: { u: AlphaUser }) {
   );
 }
 
-export default function Roster({ users: all, now }: { users: AlphaUser[]; now: number }) {
-  const [open, setOpen] = useState(false);
-  const [view, setView] = useState<View>("accounts");
+export default function Roster({ users: all, now, initialView }: { users: AlphaUser[]; now: number; initialView?: View }) {
+  // ?view=waitlist (where the retired /admin/growth lands) opens the roster on the waitlist.
+  const [open, setOpen] = useState(!!initialView);
+  const [view, setView] = useState<View>(initialView ?? "accounts");
   const [showTeam, setShowTeam] = useState(false);
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<UserStatus | "">("");
@@ -124,9 +124,10 @@ export default function Roster({ users: all, now }: { users: AlphaUser[]; now: n
       requestAnimationFrame(() => box.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     }
     fromHash();
+    if (initialView) requestAnimationFrame(() => box.current?.scrollIntoView({ block: "start" }));
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
-  }, []);
+  }, [initialView]);
 
   const users = useMemo(
     () => all.filter((u) => (view === "accounts" ? u.hasAccount : !u.hasAccount) && (showTeam || !u.internal)),

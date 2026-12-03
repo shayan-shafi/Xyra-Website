@@ -1,6 +1,7 @@
-// Admin navigation. Grouped by the job you came to do. `match` is the URL
-// prefix that marks the item current (longest match wins, so Email Ops at
-// /admin/growth/email beats Growth at /admin/growth).
+// Admin navigation. Grouped by the job you came to do. An item is current when
+// the URL is its href or under it (longest match wins). Email Ops keeps its
+// /admin/growth/email URL; /admin/growth itself (the retired Growth tab)
+// redirects to the Users roster's waitlist view.
 
 export type NavItem = { key: string; label: string; href: string };
 export type NavGroup = { label: string; items: NavItem[] };
@@ -11,7 +12,6 @@ export const NAV: NavGroup[] = [
     items: [
       { key: "analytics", label: "Analytics", href: "/admin/analytics" },
       { key: "funnel", label: "Funnel", href: "/admin/funnel" },
-      { key: "growth", label: "Growth", href: "/admin/growth" },
       { key: "referrals", label: "Referrals", href: "/admin/referrals" },
     ],
   },

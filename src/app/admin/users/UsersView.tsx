@@ -30,7 +30,7 @@ import type { UseMode, UsersData } from "./data";
 import { fmtWait, type ActionKind, type AiApp } from "./activation";
 import { USER_RANGES, ageDays, signedUpBetween, signupSeries, signupStats, usersRules, type Ratio, type UserRangeKey } from "./signups";
 import { AI_COLOR, AI_LABEL, MODE_LABEL, ActivationTimeline, AiCell, FirstActionCell, KIND_COLOR, KIND_LABEL, NONE_COLOR, Platform, Source, TOUR_META, TourCell } from "./ui";
-import Roster from "./Roster";
+import Roster, { type View as RosterView } from "./Roster";
 
 // Users: who signed up, how their first days went, who's using xyra, and who
 // needs a nudge. Server component; the kit's client pieces (table sorting,
@@ -51,7 +51,7 @@ const MODE_COLOR: Record<UseMode, string> = {
   none: NONE_COLOR,
 };
 
-export default function UsersView({ data, range }: { data: UsersData; range: UserRangeKey }) {
+export default function UsersView({ data, range, rosterView }: { data: UsersData; range: UserRangeKey; rosterView?: RosterView }) {
   const now = new Date(data.generatedAt).getTime();
   const o = data.overview;
   const r = USER_RANGES.find((x) => x.key === range)!;
@@ -243,7 +243,7 @@ export default function UsersView({ data, range }: { data: UsersData; range: Use
           </Section>
         </Grid>
 
-        <Roster users={data.users} now={now} />
+        <Roster users={data.users} now={now} initialView={rosterView} />
 
         <Details label="How people use xyra" hint="last 30 days">
           <div className="grid gap-5 sm:grid-cols-2">

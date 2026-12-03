@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Users" };
 
 const RANGE_OPTIONS = USER_RANGES.map((r) => ({ key: r.key, label: r.label, title: `Signups in the last ${r.days} days` }));
 
-export default async function UsersPage({ searchParams }: { searchParams: { range?: string; demo?: string } }) {
+export default async function UsersPage({ searchParams }: { searchParams: { range?: string; demo?: string; view?: string } }) {
   const token = cookies().get(ADMIN_COOKIE)?.value;
   if (!token || !isValidAdminToken(token)) {
     return <LoginForm />;
@@ -60,7 +60,7 @@ export default async function UsersPage({ searchParams }: { searchParams: { rang
           differs) in <code className="font-mono text-[12px]">.env.local</code> and Vercel → Production. Server-only: never expose it to the browser.
         </NotConnected>
       ) : (
-        <UsersView data={data} range={range} />
+        <UsersView data={data} range={range} rosterView={searchParams.view === "waitlist" ? "waitlist" : undefined} />
       )}
     </Page>
   );

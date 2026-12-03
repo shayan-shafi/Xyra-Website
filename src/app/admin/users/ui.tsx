@@ -66,8 +66,8 @@ export const STATUS_META: Record<UserStatus, { label: string; hint: string; tone
   cooling: { label: "Cooling", hint: "8–30 days since last activity", tone: "warn" },
   dormant: { label: "Dormant", hint: "30+ days since last activity", tone: "bad" },
   idle: { label: "Never used", hint: "has an account, created nothing yet", tone: "neutral" },
-  invited: { label: "Invited", hint: "invited to the alpha, no account yet", tone: "accent" },
-  waitlist: { label: "Waitlist", hint: "on the waitlist, not invited", tone: "neutral" },
+  invited: { label: "Invited", hint: "invited, no account yet", tone: "accent" },
+  waitlist: { label: "Waitlist", hint: "on the old waitlist, no account", tone: "neutral" },
 };
 export const PLAN_META: Record<Plan, { label: string; tone: Tone | null }> = {
   paying: { label: "Paying", tone: "good" },

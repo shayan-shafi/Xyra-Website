@@ -1,62 +1,8 @@
-export const dynamic = "force-dynamic";
+import { redirect } from "next/navigation";
 
-import type { Metadata } from "next";
-import { cookies } from "next/headers";
-import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
-import LoginForm from "../analytics/LoginForm";
-import {
-  ButtonLink,
-  Card,
-  EmptyState,
-  NotConnected,
-  Page,
-  PageHeader,
-  fmtAgo,
-  fmtInt,
-} from "../_ui";
-import { fetchGrowthData } from "./data";
-import GrowthView from "./GrowthView";
-
-// /admin/growth: the site waitlist as an alpha candidate list (who to invite
-// next). Email Ops lives at /admin/growth/email and reads the recipients this
-// page stages.
-
-export const metadata: Metadata = { title: "Growth" };
-
-export default async function GrowthPage({ searchParams }: { searchParams: { view?: string } }) {
-  const token = cookies().get(ADMIN_COOKIE)?.value;
-  if (!token || !isValidAdminToken(token)) {
-    return <LoginForm />;
-  }
-
-  let data: Awaited<ReturnType<typeof fetchGrowthData>> = null;
-  let error: string | null = null;
-  try {
-    data = await fetchGrowthData();
-  } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
-  }
-
-  return (
-    <Page>
-      <PageHeader
-        title="Growth"
-        meta={data ? `Waitlist · ${fmtInt(data.total)} people · ${fmtAgo(data.generatedAt)}` : "Waitlist"}
-        actions={
-          <ButtonLink href="/admin/growth/email" size="sm">
-            Email Ops →
-          </ButtonLink>
-        }
-      />
-      {error ? (
-        <Card>
-          <EmptyState title="Couldn't read the waitlist" hint={<code className="font-mono text-[12px]">{error}</code>} />
-        </Card>
-      ) : !data ? (
-        <NotConnected source="site" />
-      ) : (
-        <GrowthView data={data} view={searchParams.view} />
-      )}
-    </Page>
-  );
+// The Growth tab (the alpha waitlist as an invite queue) is retired: there is
+// no application anymore. Old links land on the Users roster's waitlist view.
+// Email Ops still lives at /admin/growth/email (its own nav entry).
+export default function GrowthPage() {
+  redirect("/admin/users?view=waitlist");
 }
