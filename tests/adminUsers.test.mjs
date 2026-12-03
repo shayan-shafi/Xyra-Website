@@ -53,6 +53,26 @@ test("isTeamOrTest matches the shared rule", () => {
   assert.ok(!isTeamOrTest("maya@gmail.com"));
 });
 
+test("isTeamOrTest catches Shayan's test inboxes", () => {
+  for (const e of [
+    "admin@puppy.tools",
+    "shiffed@puppy.tools",
+    "shiffed@xyra.now",
+    "info@xyra.now",
+    "xyraa@xyra.now",
+    "security@xyra.now",
+    "info@xrpdomains.xyz",
+    "hello@xrplre.quest",
+    "puppygamingdev@gmail.com",
+    "ShayanShafi@gmail.com ",
+  ])
+    assert.ok(isTeamOrTest(e), e);
+  // Only those exact gmail inboxes, and only those domains as the whole domain.
+  assert.ok(!isTeamOrTest("shayanshafi2@gmail.com"));
+  assert.ok(!isTeamOrTest("me@xyra.nowhere.com"));
+  assert.ok(!isTeamOrTest("jo@puppy.toolsmith.io"));
+});
+
 test("signupStats: tour, first action, AI, activation over day-old people, D1", () => {
   const list = [
     user({ age: 3, activated: true, act: { tour: "completed", firstKind: "board", firstSecs: 120, aiApp: "claude", activated: true, backD1: true } }),
