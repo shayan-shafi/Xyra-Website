@@ -1,4 +1,5 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
+import { aiTokensOnly, isWidgetToken } from "@/lib/agentTokens";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { fetchAll, fetchAllParallel, mapLimit } from "@/lib/fetchAll";
@@ -356,14 +357,14 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     factRows,
     noteRows,
     agentEventRows,
-    agentTokenRows,
+    allAgentTokenRows,
     meterRows,
     pushRows,
     subRows,
     waitlistRows,
     reminderRows,
     triggerRows,
-    tokenCreatedRows,
+    allTokenCreatedRows,
     activationView,
     boardFilingRows,
     stripeSubs,
@@ -457,6 +458,9 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       return null;
     }),
   ]);
+  // The iPhone widget key lives in agent_tokens too; it is not an AI and its refreshes are not use.
+  const agentTokenRows = aiTokensOnly(allAgentTokenRows);
+  const tokenCreatedRows = aiTokensOnly(allTokenCreatedRows);
 
   // Connected apps (apps.ts): connector rows, plus the two the phone syncs
   // without one. Provider, status and dates only, never tokens. And the OAuth
@@ -522,6 +526,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     s.add(n);
   };
   for (const r of agentEventRows) {
+    if (isWidgetToken(r.agent_name)) continue; // widget to-do ticks are phone use, not their AI
     agentWrites.add(r);
     if (new Date(r.created_at).getTime() < cutoff30) continue;
     agentWrites30.set(r.user_id, (agentWrites30.get(r.user_id) ?? 0) + 1);
