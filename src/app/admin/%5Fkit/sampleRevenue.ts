@@ -88,6 +88,7 @@ export function sampleRevenue(): RevenueData {
     generatedAt: now,
     range: "30",
     windowStart,
+    windowEnd: now,
     currency: "usd",
     mrr,
     arr: mrr * 12,

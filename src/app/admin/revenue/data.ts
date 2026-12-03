@@ -22,6 +22,8 @@ import { loadHiddenPeople } from "@/lib/hiddenPeople";
 const DAY = 86_400_000;
 
 export const RANGES = [
+  { key: "mtd", label: "This month", days: null },
+  { key: "lastmonth", label: "Last month", days: null },
   { key: "30", label: "30 days", days: 30 },
   { key: "90", label: "90 days", days: 90 },
   { key: "365", label: "12 months", days: 365 },
@@ -69,6 +71,8 @@ export type RevenueData = {
   generatedAt: number;
   range: RangeKey;
   windowStart: number;
+  /** End of the period: now, or the start of this month for "Last month". */
+  windowEnd: number;
   currency: string;
   mrr: number;
   arr: number;
@@ -88,6 +92,23 @@ export type RevenueData = {
 // ── helpers ────────────────────────────────────────────────────────────────
 
 import { dayKey } from "../_ui/format"; // YYYY-MM-DD, Chicago
+
+/** "2026-12" → "2026-11". */
+function prevMonthKey(key: string): string {
+  const [y, m] = key.split("-").map(Number);
+  return m === 1 ? `${y - 1}-12` : `${y}-${String(m - 1).padStart(2, "0")}`;
+}
+
+/** Epoch ms of 00:00 America/Chicago on YYYY-MM-DD. */
+function chicagoMidnight(day: string): number {
+  const utc = Date.parse(`${day}T00:00:00Z`);
+  // Chicago is UTC-5 or UTC-6; pick the offset whose local date is `day` at 00:00.
+  for (const h of [5, 6]) {
+    const t = utc + h * 3_600_000;
+    if (dayKey(t) === day && dayKey(t - 1) !== day) return t;
+  }
+  return utc + 6 * 3_600_000;
+}
 export { dayKey };
 const sec = (v: unknown) => (typeof v === "number" ? v * 1000 : null);
 
@@ -264,17 +285,36 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
     ...txns.map((t) => t.created),
     ...subscriptions.rows.map((s) => s.start_date * 1000),
   );
-  const windowStart = windowDays ? now - windowDays * DAY : earliest;
+  // Calendar months are Chicago months (dayKey). "This month" runs to now and
+  // compares with the same days of last month; "Last month" is the whole month.
+  const monthStart = (key: string) => chicagoMidnight(`${key}-01`);
+  const thisMonth = dayKey(now).slice(0, 7);
+  const lastMonth = prevMonthKey(thisMonth);
+  let windowStart = windowDays ? now - windowDays * DAY : earliest;
+  let windowEnd = now;
+  let prevStartM: number | null = null;
+  let prevEndM: number | null = null;
+  if (range === "mtd") {
+    windowStart = monthStart(thisMonth);
+    prevStartM = monthStart(lastMonth);
+    prevEndM = Math.min(prevStartM + (now - windowStart), windowStart);
+  } else if (range === "lastmonth") {
+    windowStart = monthStart(lastMonth);
+    windowEnd = monthStart(thisMonth);
+    prevStartM = monthStart(prevMonthKey(lastMonth));
+    prevEndM = windowStart;
+  }
 
   const allTime = emptyTotals();
   const win = { ...emptyTotals(), newSubs: 0, newMrr: 0, churned: 0, churnedMrr: 0 };
-  const prevStart = windowDays ? windowStart - windowDays * DAY : null;
+  const prevStart = windowDays ? windowStart - windowDays * DAY : prevStartM;
+  const prevEnd = windowDays ? windowStart : prevEndM;
   const prevWindow = prevStart !== null ? emptyTotals() : null;
   for (const t of txns) {
     if (t.currency !== currency) continue;
     addTxn(allTime, t);
-    if (t.created >= windowStart) addTxn(win, t);
-    else if (prevWindow && prevStart !== null && t.created >= prevStart) addTxn(prevWindow, t);
+    if (t.created >= windowStart && t.created < windowEnd) addTxn(win, t);
+    else if (prevWindow && prevStart !== null && prevEnd !== null && t.created >= prevStart && t.created < prevEnd) addTxn(prevWindow, t);
   }
 
   // ── subscriptions
@@ -301,15 +341,15 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
     if (s.monthly === 0) continue;
     const from = payingFrom(s);
     const converted = s.endedAt === null || s.endedAt > from;
-    if (converted && from >= windowStart && from <= now) { win.newSubs++; win.newMrr += s.monthly; }
-    if (s.endedAt !== null && s.endedAt >= windowStart && converted) { win.churned++; win.churnedMrr += s.monthly; }
+    if (converted && from >= windowStart && from <= windowEnd) { win.newSubs++; win.newMrr += s.monthly; }
+    if (s.endedAt !== null && s.endedAt >= windowStart && s.endedAt <= windowEnd && converted) { win.churned++; win.churnedMrr += s.monthly; }
   }
 
   // ── MRR trend (daily, reconstructed)
   const mrrSeries: { date: string; mrr: number }[] = [];
-  const step = (now - windowStart) / DAY > 400 ? 7 * DAY : DAY; // weekly points past ~13 months
-  for (let t = windowStart; t <= now + 1; t += step) {
-    const end = Math.min(t + step - 1, now);
+  const step = (windowEnd - windowStart) / DAY > 400 ? 7 * DAY : DAY; // weekly points past ~13 months
+  for (let t = windowStart; t <= windowEnd + 1; t += step) {
+    const end = Math.min(t + step - 1, windowEnd);
     let v = 0;
     for (const s of subs) {
       if (s.monthly === 0) continue;
@@ -339,6 +379,7 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
     generatedAt: now,
     range,
     windowStart,
+    windowEnd,
     currency,
     mrr,
     arr: mrr * 12,
@@ -349,7 +390,7 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
     allTime,
     mrrSeries,
     monthly: Array.from(monthMap.values()),
-    txns: txns.filter((t) => t.created >= windowStart).sort((a, b) => b.created - a.created),
+    txns: txns.filter((t) => t.created >= windowStart && t.created < windowEnd).sort((a, b) => b.created - a.created),
     subs,
     warnings: Array.from(new Set(warnings)),
   };
