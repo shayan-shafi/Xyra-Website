@@ -12,6 +12,7 @@ import { fetchActivationView } from "./activationFetch";
 import { chicagoDay, recentDays } from "./recent";
 import { fetchStripeSubs, type RevenueSub } from "../revenue/data";
 import { isPaying, resolvePlan, stripePlan, type Plan } from "./plans";
+import type { ActivityDays } from "./actives";
 import { UsageTally, emptyUsage, usageOverview, writtenByWindow, type Usage, type UsageOverview, type Writer, type WriterWindow } from "./usage";
 
 // Acquisition source, one model for every admin tab (src/lib/classifySource.ts):
@@ -190,6 +191,8 @@ export type Overview = {
   /** Real accounts the app treats as paid while Stripe doesn't (planMismatch). */
   planMismatch: { key: string; name: string }[];
   weekly: { label: string; app: number; ai: number; both: number; signups: number }[]; // 8 rolling weeks, oldest first
+  /** Every real account's active days (2 years) for the any-range actives chart. */
+  activity: ActivityDays;
 };
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -253,7 +256,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   const now = Date.now();
   const cutoff30 = now - 30 * DAY;
   const day30 = isoDay(cutoff30);
-  const cutoffTrend = now - 56 * DAY; // 8 weeks for the trend
+  const cutoffTrend = now - 730 * DAY; // two years of active days for the trend chart
   // Site DB: the hidden list and the send log (for "Last emailed").
   const sitePending = Promise.all([loadHiddenPeople(), loadRuns(), loadSendRows()]);
 
@@ -814,6 +817,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     writtenWindows: writtenByWindow([...factRows, ...noteRows], new Set(real.map((u) => u.key)), now),
     planMismatch: real.filter((u) => u.planMismatch).map((u) => ({ key: u.key, name: u.name ?? u.email })),
     weekly,
+    activity: activityDays(real, appDaysById, aiDaysById, now),
   };
 
   return {
@@ -832,5 +836,27 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     hiddenReady: hidden.ready,
     planSource: stripeOn ? "stripe" : "app",
     generatedAt: new Date(now).toISOString(),
+  };
+}
+
+/** Active days per real account as day numbers from two years ago (see actives.ts). */
+function activityDays(
+  real: { key: string; signedUpAt: string | null }[],
+  appDays: Map<string, Set<string>>,
+  aiDays: Map<string, Set<string>>,
+  now: number,
+): ActivityDays {
+  const start = isoDay(now - 729 * DAY);
+  const base = Date.parse(`${start}T00:00:00Z`);
+  const num = (iso: string) => Math.round((Date.parse(`${iso.slice(0, 10)}T00:00:00Z`) - base) / DAY);
+  const today = num(isoDay(now));
+  const days = (set?: Set<string>) => [...(set ?? [])].map(num).filter((d) => d >= 0 && d <= today).sort((a, b) => a - b);
+  return {
+    start,
+    today,
+    users: real.map((u) => {
+      const s = u.signedUpAt ? num(u.signedUpAt) : null;
+      return { a: days(appDays.get(u.key)), i: days(aiDays.get(u.key)), s: s !== null && s >= 0 && s <= today ? s : null };
+    }),
   };
 }
