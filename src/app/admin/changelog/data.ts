@@ -2,7 +2,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
 import type { ShipEvent, ShipKind } from "@/lib/changelog";
-import { isTeamOrTest } from "@/lib/teamAccounts";
+import { isExcluded } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
 import { dayKey } from "../_ui/format";
 
 // Data layer for the admin Changelog tab.
@@ -14,7 +15,7 @@ import { dayKey } from "../_ui/format";
 //              or sent a message (chat_messages, role=user, not synthetic)
 //   signups  = auth users created that day
 //   messages = user chat messages
-// Team and test accounts (isTeamOrTest, src/lib/teamAccounts.ts) are left out.
+// Team, test and hidden accounts (isExcluded, src/lib/teamAccounts.ts) are left out.
 
 const DAY = 86_400_000;
 export const WINDOW_DAYS = 60;
@@ -61,7 +62,8 @@ async function fetchSeries(): Promise<DayPoint[] | null> {
   const since = new Date(Date.now() - (WINDOW_DAYS + 1) * DAY).toISOString();
   type Stamp = { user_id: string; created_at: string };
 
-  const [users, opens, chats] = await Promise.all([
+  const [hidden, users, opens, chats] = await Promise.all([
+    loadHiddenPeople(),
     app.auth.admin.listUsers({ page: 1, perPage: 1000 }).then((r) => r.data?.users ?? []).catch(() => []),
     fetchAll<Stamp>((f, t) => app.from("product_events").select("user_id, created_at").eq("event_name", "app_opened")
       .gte("created_at", since).range(f, t), "changelog/app_opened"),
@@ -69,7 +71,7 @@ async function fetchSeries(): Promise<DayPoint[] | null> {
       .gte("created_at", since).range(f, t), "changelog/chat_messages"),
   ]);
 
-  const team = new Set(users.filter((u) => isTeamOrTest((u.email ?? "").toLowerCase())).map((u) => u.id));
+  const team = new Set(users.filter((u) => isExcluded(u.email, hidden, u.id)).map((u) => u.id));
 
   const days: string[] = [];
   for (let i = WINDOW_DAYS - 1; i >= 0; i--) days.push(dayKey(Date.now() - i * DAY));

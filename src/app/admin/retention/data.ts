@@ -2,7 +2,8 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
 import { buildActivation, earliest } from "../users/activation";
 import { fetchActivationView } from "../users/activationFetch";
-import { isTeamOrTest } from "@/lib/teamAccounts";
+import { isExcluded } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
 import type { RetentionData, RetentionUser } from "./metrics";
 
 // Data layer for the admin Retention tab.
@@ -72,7 +73,7 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
 
   const [
     authUsers, profileRows, dashRows, itemRows, chatRows, dumpRows, reminderRows, triggerRows, nudgeRows, factRows, summaryRows, pushRows,
-    openRows, agentEventRows, tokenRows, brainFactRows, noteRows, activationView,
+    openRows, agentEventRows, tokenRows, brainFactRows, noteRows, activationView, hidden,
   ] = await Promise.all([
     listAuthUsers(),
     fetchAll<{ auth_id: string | null; name: string | null }>(
@@ -109,6 +110,7 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     fetchAll<Stamp & { source: string | null }>((from, to) =>
       app.from("brain_notes").select("user_id, created_at, source").order("created_at", { ascending: true }).range(from, to), "retention/brain_notes"),
     fetchActivationView(app),
+    loadHiddenPeople(),
   ]);
 
   const dash = byUser(dashRows);
@@ -194,7 +196,7 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
       id,
       email,
       name: nameByAuth.get(id) ?? (au.user_metadata?.name as string | undefined) ?? null,
-      internal: isTeamOrTest(email),
+      internal: isExcluded(email, hidden, id),
       signedUpAt: au.created_at,
       ageHours: (now - t0) / HOUR,
       hours72: uniqSorted(activity.map(hourOf).filter((h) => h < 72)),

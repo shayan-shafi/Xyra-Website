@@ -9,7 +9,8 @@ import { fetchActivation, type ActivationRow } from "../analytics/activation";
 import { previousWindow } from "../analytics/metrics";
 import { accountSourceKey } from "../analytics/sources";
 import { buildPath, type AccountFlags, type PathFunnel, type PathKey } from "./steps";
-import { isTeamOrTest } from "@/lib/teamAccounts";
+import { isExcluded } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
 
 // Data layer for /admin/funnel (Brain/01-xyra/funnel-optimization-plan.md, stage 2).
 //
@@ -296,7 +297,8 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
 
   if (supabaseAppAdmin) {
     const app = supabaseAppAdmin;
-    const [users, integrations, pevents, subs] = await Promise.all([
+    const [hidden, users, integrations, pevents, subs] = await Promise.all([
+      loadHiddenPeople(),
       authUsers(),
       fetchAll<{ user_id: string; created_at: string }>(
         (from, to) => app.from("user_integrations").select("user_id, created_at").range(from, to),
@@ -320,15 +322,14 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     accounts = users
       .filter((u) => inWindow(u.created_at, w))
       .map((u) => {
-        const email = (u.email ?? "").toLowerCase();
-        return { ...u, ...sourceOf(u), internal: isTeamOrTest(email) };
+        return { ...u, ...sourceOf(u), internal: isExcluded(u.email, hidden, u.id) };
       })
       .filter((u) => includeInternal || !u.internal)
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
 
     if (prevWin) {
       prevAccounts = users.filter(
-        (u) => u.created_at >= prevWin.startIso && u.created_at < prevWin.endIso && (includeInternal || !isTeamOrTest((u.email ?? "").toLowerCase())),
+        (u) => u.created_at >= prevWin.startIso && u.created_at < prevWin.endIso && (includeInternal || !isExcluded(u.email, hidden, u.id)),
       );
     }
     integrationAt = firstBy(integrations);

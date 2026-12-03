@@ -19,10 +19,8 @@ import {
   ActionList,
   Button,
   ButtonLink,
-  CellStack,
   Chip,
   ConfirmButton,
-  DataTable,
   Details,
   EmptyState,
   Field,
@@ -45,20 +43,19 @@ import {
   doThis,
   fmtAgo,
   fmtCompact,
-  fmtDate,
-  fmtDateTime,
   fmtInt,
   type Action,
-  type Column,
-  type Row,
   type Status,
 } from "../../_ui";
-import type { EmailOpsData, RecentRun } from "./data";
+import type { EmailOpsData } from "./data";
 import { AutoTextarea, ImageField, ImageGalleryField } from "./fields";
+import { AUDIENCES, DEFAULT_SKIP_DAYS, type AudienceKey } from "./audiences";
+import { SentHistory } from "./Sent";
 
 // Email Ops: send the right email to the right people, safely.
 //   Top band: last send · reachable · didn't get it · sending on/off, then Do this.
 //   Composer: 1 Who · 2 Write · 3 Check (left) | sticky preview + 4 Send (right).
+//   Sent: every send (row → who got it) + look up one person (Sent.tsx).
 // Every network call here is user-initiated. Send = dry run ("Check
 // recipients") → type the template's phrase → danger button showing the
 // count. Test send, reset, AI draft, group load-over, clear and image upload
@@ -72,11 +69,12 @@ const DAY = 86_400_000;
 type StagedRecipient = { name: string | null; email: string; refCode: string | null };
 type Draft = { subject: string; values: Record<string, string>; sections: Record<string, boolean> };
 type DryRunResult = {
-  counts: { requested: number; valid: number; willSend: number; skippedDuplicate: number; skippedUnknown: number; skippedInvalid: number; placeholderName: number };
+  counts: { requested: number; valid: number; willSend: number; skippedDuplicate: number; skippedUnknown: number; skippedInvalid: number; skippedExcluded?: number; placeholderName: number };
   willSend: string[];
   skippedDuplicate: string[];
   skippedUnknown: string[];
   skippedInvalid: string[];
+  skippedExcluded?: string[];
   placeholderNameRecipients: string[];
   missingGlobals?: string[];
   inviteFallback?: { code: string | null; people: number; live: boolean } | null;
@@ -84,7 +82,7 @@ type DryRunResult = {
 };
 type GroupOption = { id: number; name: string; memberCount: number };
 type Area = "who" | "write" | "check" | "send";
-type Busy = "test" | "check" | "send" | "save" | "reset" | "ai" | "group" | null;
+type Busy = "test" | "check" | "send" | "save" | "reset" | "ai" | "group" | "audience" | null;
 
 const TEMPLATE_NAMES: Record<string, string> = {
   "alpha-invite": "Alpha Invite (retired)",
@@ -102,43 +100,6 @@ function codeDraft(id: string): Draft {
 
 function people(n: number) {
   return count(n, "person", "people");
-}
-
-function deliveredText(r: RecentRun) {
-  if (r.sent == null) return "—";
-  return r.failed ? `${fmtInt(r.sent)} of ${fmtInt(r.count)}` : fmtInt(r.sent);
-}
-
-function runDetail(r: RecentRun, canRetry: boolean) {
-  return (
-    <Stack>
-      <div className="flex items-center gap-2">
-        {r.failed ? <Pill tone="bad">{r.failed} didn&apos;t get it</Pill> : r.sent != null ? <Pill tone="good">all delivered</Pill> : <Pill>unknown</Pill>}
-        <span className="ui-num text-[20px] font-semibold">{fmtInt(r.count)}</span>
-        <span className="text-[13px] text-ui-muted">people</span>
-      </div>
-      <Fields
-        items={[
-          { label: "Sent", value: fmtDateTime(r.at) },
-          { label: "Template", value: TEMPLATE_NAMES[r.templateId] ?? r.templateId },
-          { label: "Delivered to Resend", value: r.sent == null ? "—" : fmtInt(r.sent) },
-          { label: "Unconfirmed", value: r.pending == null ? "—" : fmtInt(r.pending) },
-          { label: "Didn't get it", value: r.failed == null ? "—" : fmtInt(r.failed) },
-          { label: "Campaign key", value: r.campaignKey, mono: true },
-        ]}
-      />
-      {!!r.failed && (
-        <p className="text-[13px] text-ui-fg-2">
-          Rejected by Resend, or the run stopped before reaching them. A second run started at the same time also shows here.
-        </p>
-      )}
-      {!!r.failed && canRetry && (
-        <Link href={`?retry=${encodeURIComponent(r.campaignKey)}#who`} className="text-[13px] font-medium text-ui-accent-text hover:underline">
-          Retry with this campaign key →
-        </Link>
-      )}
-    </Stack>
-  );
 }
 
 export default function EmailOps({ data }: { data: EmailOpsData }) {
@@ -171,6 +132,8 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
   const [showSaveGroup, setShowSaveGroup] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupDesc, setGroupDesc] = useState("");
+  const [audienceKey, setAudienceKey] = useState<AudienceKey>(AUDIENCES[0].key);
+  const [skipDays, setSkipDays] = useState(String(DEFAULT_SKIP_DAYS));
 
   const say = useCallback((area: Area, tone: Status["tone"], text: string) => setFlashState({ area, f: { tone, text } }), []);
   const flashFor = (area: Area) => (flash?.area === area ? flash.f : null);
@@ -467,6 +430,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
           c.failed ? `${c.failed} failed` : "",
           c.skippedDuplicate ? `${c.skippedDuplicate} already had it` : "",
           c.skippedUnknown ? `${c.skippedUnknown} not xyra users` : "",
+          c.skippedExcluded ? `${c.skippedExcluded} team/test/hidden skipped` : "",
         ].filter(Boolean);
         say("send", c.failed ? "bad" : "good", parts.join(" · "));
         setDry(null);
@@ -519,6 +483,38 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
       setBusy(null);
     }
   }, [pickedGroup, say]);
+
+  // A built-in audience ONLY fills the list. It never sends.
+  const loadAudience = useCallback(async () => {
+    setBusy("audience");
+    try {
+      const res = await fetch(`/admin/growth/email/audience?key=${audienceKey}&skipDays=${encodeURIComponent(skipDays || "0")}`);
+      const json = await res.json();
+      if (!res.ok) {
+        say("who", "bad", json.error ?? `Couldn't load (${res.status})`);
+        return;
+      }
+      const staged: StagedRecipient[] = (json.members as { email: string; name: string | null }[]).map((m) => ({ name: m.name, email: m.email, refCode: null }));
+      setRecipients(staged);
+      try {
+        sessionStorage.setItem(RECIPIENTS_KEY, JSON.stringify(staged));
+      } catch {
+        /* ignore */
+      }
+      setLoadedGroupName(json.label ?? null);
+      const c = json.counts as { excluded: number; recent: number; invalid: number };
+      const left = [
+        c.recent ? `${c.recent} emailed in the last ${json.skipDays} days` : "",
+        c.excluded ? `${c.excluded} team/test/hidden` : "",
+        c.invalid ? `${c.invalid} bad addresses` : "",
+      ].filter(Boolean);
+      say("who", "good", `Loaded ${people(staged.length)}${left.length ? ` · left out ${left.join(", ")}` : ""}. Nothing was sent`);
+    } catch (e) {
+      say("who", "bad", `Load error: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }, [audienceKey, skipDays, say]);
 
   const saveAsGroup = useCallback(async () => {
     if (!groupName.trim()) {
@@ -630,34 +626,13 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
     },
   );
 
-  // ── Past sends table ───────────────────────────────────────────────────────
-  const runCols: Column[] = [
-    { key: "when", header: "When", sortable: true },
-    { key: "what", header: "Email", sortable: true },
-    { key: "count", header: "People", numeric: true, sortable: true },
-    { key: "delivered", header: "Delivered", numeric: true, sortable: true, hideBelow: "sm" },
-  ];
-  const runRows: Row[] = runs.map((r, i) => ({
-    id: `${r.id ?? i}-${r.campaignKey}`,
-    cells: {
-      when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDate(r.at)}</span>,
-      what: <CellStack primary={r.subject || "—"} secondary={TEMPLATE_NAMES[r.templateId] ?? r.templateId} />,
-      count: fmtInt(r.count),
-      delivered: r.failed ? <span className="text-ui-bad">{deliveredText(r)}</span> : deliveredText(r),
-    },
-    sort: { when: r.at, what: r.subject, count: r.count, delivered: r.sent ?? -1 },
-    detail: runDetail(r, getGrowthTemplate(r.templateId) !== null),
-    detailTitle: r.subject || r.campaignKey,
-    detailSubtitle: fmtDateTime(r.at),
-  }));
-
   const step1Done = recipients.length > 0;
   const step2Done = persistence !== "loading" && contentReady;
   const step3Done = !!dryRunResult && willSend > 0 && !dryBlocked;
 
   return (
     <>
-      {data.runsError && <Notice tone="warn">Couldn&apos;t read past sends: {data.runsError}</Notice>}
+      {data.runsError && <Notice tone="warn">Couldn&apos;t read the send log: {data.runsError}</Notice>}
 
       <Overview
         kpis={
@@ -674,7 +649,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
               info={
                 data.audience
                   ? data.audience.accountsReadable
-                    ? `Everyone Email Ops may email: ${fmtInt(data.audience.accounts)} with a xyra account + ${fmtInt(data.audience.waitlistOnly)} only on the waitlist. Anyone else is skipped.`
+                    ? `Everyone Email Ops may email: ${fmtInt(data.audience.accounts)} with a xyra account + ${fmtInt(data.audience.waitlistOnly)} only on the waitlist. ${fmtInt(data.audience.excluded)} team, test or hidden people are left out.`
                     : "APP_SUPABASE_SERVICE_ROLE_KEY isn't set here, so app accounts can't be read and a send would skip them. Only the waitlist counts."
                   : `Couldn't count: ${data.audienceError ?? "unknown error"}`
               }
@@ -738,7 +713,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
               <EmptyState
                 compact
                 title="No one picked yet"
-                hint="Pick people on Users (Email selected), or load a saved group. Preview and tests work without anyone."
+                hint="Load an audience or a saved group below, or pick people on Users. Preview and tests work without anyone."
                 action={<ButtonLink href="/admin/users" size="sm">Pick on Users</ButtonLink>}
               />
             ) : (
@@ -758,6 +733,50 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
             )}
 
             <div className="mt-3 flex flex-wrap items-center gap-2">
+              <label htmlFor="load-audience" className="sr-only">
+                Audience
+              </label>
+              <Select size="sm" id="load-audience" value={audienceKey} onChange={(e) => setAudienceKey(e.target.value as AudienceKey)} disabled={!!busy} className="max-w-[16rem]">
+                {AUDIENCES.map((a) => (
+                  <option key={a.key} value={a.key}>
+                    {a.label}
+                  </option>
+                ))}
+              </Select>
+              <label className="inline-flex items-center gap-1.5 text-[13px] text-ui-fg-2">
+                skip if emailed in last
+                <Input
+                  size="sm"
+                  type="number"
+                  min={0}
+                  max={365}
+                  inputMode="numeric"
+                  value={skipDays}
+                  onChange={(e) => setSkipDays(e.target.value)}
+                  className="w-16"
+                  aria-label="Days"
+                />
+                days
+              </label>
+              {recipients.length > 0 ? (
+                <ConfirmButton
+                  disabled={!!busy}
+                  question={`Replace the ${people(recipients.length)} picked with this audience?`}
+                  confirmLabel="Replace"
+                  confirmVariant="primary"
+                  onConfirm={loadAudience}
+                >
+                  Load
+                </ConfirmButton>
+              ) : (
+                <Button size="sm" disabled={!!busy} onClick={loadAudience}>
+                  {busy === "audience" ? "Loading…" : "Load"}
+                </Button>
+              )}
+              <InfoTip label="Audiences">Built from the live lists when you press Load. Team, test and hidden people are always left out, and a real send skips them too.</InfoTip>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-2">
               <label htmlFor="load-group" className="sr-only">
                 Saved group
               </label>
@@ -1168,11 +1187,13 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
       </div>
 
       <div className="mt-3">
-        <Details label="Past sends" hint={runs.length ? `· ${runs.length} most recent` : "· none yet"}>
-          <div className="-mx-4 sm:-mx-5">
-            <DataTable columns={runCols} rows={runRows} defaultSort={{ key: "when", dir: "desc" }} empty="Nothing sent from here yet" caption="Past sends" />
-          </div>
-        </Details>
+        <SentHistory
+          runs={runs}
+          logged={data.logged}
+          error={data.runsError}
+          templateName={(id) => TEMPLATE_NAMES[id] ?? id}
+          canRetry={(id) => getGrowthTemplate(id) !== null}
+        />
       </div>
     </>
   );
@@ -1184,6 +1205,7 @@ function DryRunSummary({ r, labelOf }: { r: DryRunResult; labelOf: (key: string)
   if (r.counts.skippedDuplicate > 0) lines.push({ tone: "info", text: `${r.counts.skippedDuplicate} already got this campaign: skipped` });
   if (r.skippedUnknown.length > 0) lines.push({ tone: "warn", text: `${r.skippedUnknown.length} aren't xyra users: skipped` });
   if (r.skippedInvalid.length > 0) lines.push({ tone: "bad", text: `${r.skippedInvalid.length} aren't real addresses: skipped` });
+  if ((r.skippedExcluded?.length ?? 0) > 0) lines.push({ tone: "info", text: `${r.skippedExcluded!.length} are team, test or hidden: skipped (they get tests)` });
   if (r.counts.placeholderName > 0) lines.push({ tone: "info", text: `${r.counts.placeholderName} have no name: greeting says “Hey,”` });
   const f = r.inviteFallback;
   if (f && f.people > 0) {
@@ -1193,7 +1215,7 @@ function DryRunSummary({ r, labelOf }: { r: DryRunResult; labelOf: (key: string)
   }
   if ((r.missingGlobals?.length ?? 0) > 0) lines.push({ tone: "bad", text: `Fill first: ${r.missingGlobals!.map(labelOf).join(", ")}` });
   const DOT = { good: "bg-ui-good", warn: "bg-ui-warn-mark", bad: "bg-ui-bad", info: "bg-ui-muted" } as const;
-  const skippedAny = r.skippedDuplicate.length + r.skippedUnknown.length + r.skippedInvalid.length > 0;
+  const skippedAny = r.skippedDuplicate.length + r.skippedUnknown.length + r.skippedInvalid.length + (r.skippedExcluded?.length ?? 0) > 0;
 
   return (
     <div className="mt-3 rounded-md border border-ui-line bg-ui-sunken/50 px-3 py-2" role="status">
@@ -1213,6 +1235,7 @@ function DryRunSummary({ r, labelOf }: { r: DryRunResult; labelOf: (key: string)
             {r.skippedDuplicate.length > 0 && <p><span className="font-sans text-ui-muted">Already had it: </span>{r.skippedDuplicate.join(", ")}</p>}
             {r.skippedUnknown.length > 0 && <p><span className="font-sans text-ui-muted">Not xyra users: </span>{r.skippedUnknown.join(", ")}</p>}
             {r.skippedInvalid.length > 0 && <p><span className="font-sans text-ui-muted">Not real addresses: </span>{r.skippedInvalid.join(", ")}</p>}
+            {(r.skippedExcluded?.length ?? 0) > 0 && <p><span className="font-sans text-ui-muted">Team, test or hidden: </span>{r.skippedExcluded!.join(", ")}</p>}
           </div>
         </details>
       )}

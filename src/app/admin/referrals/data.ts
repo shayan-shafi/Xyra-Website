@@ -1,6 +1,7 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
-import { isTeamOrTest } from "@/lib/teamAccounts";
+import { isExcluded } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 // Data layer for /admin/referrals (2026-11-30): who is bringing who into xyra.
@@ -125,7 +126,8 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
   const app = supabaseAppAdmin;
   if (!app) return null;
 
-  const [users, profiles, inviteCodes, inviteRedemptions, promoCodes, promoRedemptions, trialCodes, trialRedemptions] = await Promise.all([
+  const [hidden, users, profiles, inviteCodes, inviteRedemptions, promoCodes, promoRedemptions, trialCodes, trialRedemptions] = await Promise.all([
+    loadHiddenPeople(),
     authUsers(),
     fetchAll<{ auth_id: string | null; name: string | null }>((f, t) => app.from("users").select("auth_id, name").range(f, t), "referrals/users"),
     fetchAll<{ user_id: string; code: string; max_uses: number }>((f, t) => app.from("invite_codes").select("user_id, code, max_uses").range(f, t), "referrals/invite_codes"),
@@ -146,7 +148,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
   for (const u of users) {
     const email = (u.email ?? "").toLowerCase();
     const metaName = typeof u.user_metadata?.name === "string" ? (u.user_metadata.name as string).trim() : "";
-    people.set(u.id, { id: u.id, name: nameOf.get(u.id) ?? (metaName || null), email, joinedAt: u.created_at, internal: isTeamOrTest(email) });
+    people.set(u.id, { id: u.id, name: nameOf.get(u.id) ?? (metaName || null), email, joinedAt: u.created_at, internal: isExcluded(email, hidden, u.id) });
   }
   const person = (id: string | null): Person =>
     (id && people.get(id)) || { id: id ?? "", name: null, email: id ? "(deleted account)" : "(unknown)", joinedAt: null, internal: false };

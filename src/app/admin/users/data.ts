@@ -1,7 +1,10 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { fetchAll } from "@/lib/fetchAll";
-import { isTeamOrTest } from "@/lib/teamAccounts";
+import { isExcluded, isHidden } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
+import { lastEmailedByEmail } from "../growth/email/audiences";
+import { loadRuns, loadSendRows } from "../growth/email/history";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution } from "@/lib/classifySource";
 import { buildActivation, earliest, type Activation } from "./activation";
@@ -102,7 +105,10 @@ export type AlphaUser = {
   pushEnabled: boolean;
   subscription: string | null;
   plan: Plan;
-  internal: boolean; // team / test account (same rule as the Retention tab)
+  internal: boolean; // team / test / hidden: left out of every number (isExcluded, src/lib/teamAccounts.ts)
+  hidden: boolean; // hidden by hand (admin_hidden_people), so Unhide applies
+  hiddenReason: string | null;
+  lastEmailed: { subject: string; at: string } | null; // latest Email Ops send that reached them
   mode30: UseMode;
   appDays30: number; // distinct days used inside the app, last 30
   aiDays30: number; // distinct days an outside AI used the brain, last 30
@@ -132,6 +138,8 @@ export type UsersData = {
   overview: Overview;
   /** user_activation_v1 was readable (tracking live). False = every activation field is derived from rows. */
   activationLive: boolean;
+  /** admin_hidden_people exists (false = migration not run, Hide is unavailable). */
+  hiddenReady: boolean;
   generatedAt: string;
 };
 
@@ -188,8 +196,8 @@ function planOf(status: string | null | undefined): Plan {
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 // Test sign-ups (QA runs, smoke tests, demo seeds) inflate every count: they
-// share the team bucket (isTeamOrTest in src/lib/teamAccounts.ts, the same
-// rule Retention uses); anything it misses goes in RETENTION_INTERNAL_EMAILS.
+// share the team bucket (isExcluded in src/lib/teamAccounts.ts, the same rule
+// every tab uses); anything it misses is hidden by hand (Hide from stats).
 
 const DAY = 86_400_000;
 
@@ -235,6 +243,8 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   const cutoff30 = now - 30 * DAY;
   const day30 = isoDay(cutoff30);
   const cutoffTrend = now - 56 * DAY; // 8 weeks for the trend
+  // Site DB: the hidden list and the send log (for "Last emailed").
+  const sitePending = Promise.all([loadHiddenPeople(), loadRuns(), loadSendRows()]);
 
   const stamps = (table: string, extra?: (q: any) => any) =>
     fetchAll<Stamp>((from, to) => {
@@ -345,6 +355,15 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       app.from("agent_tokens").select("user_id, name, created_at").range(from, to), "agent_tokens/created"),
     fetchActivationView(app),
   ]);
+
+  const [hidden, { runs: sendRuns }, sendRows] = await sitePending;
+  const lastEmailed = lastEmailedByEmail(sendRows ?? [], sendRuns);
+  const emailedOf = (email: string) => {
+    const l = lastEmailed.get(email);
+    return l ? { subject: l.subject, at: l.at } : null;
+  };
+  const hiddenReason = new Map(hidden.rows.map((r) => [r.email, r.reason]));
+  const hiddenById = new Map(hidden.rows.filter((r) => r.userId).map((r) => [r.userId!, r.reason]));
 
   const dash = new Rollup(cutoffTrend);
   const items = new Rollup(cutoffTrend);
@@ -526,7 +545,10 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       pushEnabled: pushUsers.has(id),
       subscription: subByUser.get(id) ?? null,
       plan: planOf(subByUser.get(id)),
-      internal: isTeamOrTest(email),
+      internal: isExcluded(email, hidden, id),
+      hidden: isHidden(email, hidden, id),
+      hiddenReason: hiddenReason.get(email) ?? hiddenById.get(id) ?? null,
+      lastEmailed: emailedOf(email),
       mode30,
       appDays30,
       aiDays30,
@@ -605,7 +627,10 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       pushEnabled: false,
       subscription: null,
       plan: "free",
-      internal: isTeamOrTest(email),
+      internal: isExcluded(email, hidden),
+      hidden: isHidden(email, hidden),
+      hiddenReason: hiddenReason.get(email) ?? null,
+      lastEmailed: emailedOf(email),
       mode30: "none",
       appDays30: 0,
       aiDays30: 0,
@@ -703,6 +728,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     byStatus,
     overview,
     activationLive: activationView !== null,
+    hiddenReady: hidden.ready,
     generatedAt: new Date(now).toISOString(),
   };
 }
