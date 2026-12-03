@@ -330,6 +330,22 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
           paths={paths}
           info={`Site steps count this period; later steps follow the accounts made in it, to wherever they are now. ▼ marks the biggest loss after Pressed Start (people, not %). Steps marked "not live yet" ${PENDING_NOTE}.`}
         />
+        {(() => {
+          // The funnel's Account step only has people who came through a Start
+          // button or a phone→laptop link on xyra.dev. Say where the rest of the
+          // Accounts tile went, on the page rather than in a tooltip.
+          const inv = d.byOrigin.find((o) => o.origin === "invite")?.accounts ?? 0;
+          const unk = d.byOrigin.find((o) => o.origin === "unknown")?.accounts ?? 0;
+          const other = inv + unk;
+          if (!app || other === 0) return null;
+          const parts = [inv && `${inv} from an invite or code link`, unk && `${unk} straight to the app (typed app.xyra.dev or the phone app)`].filter(Boolean).join(", ");
+          return (
+            <p className="-mt-2 px-1 text-[13px] text-ui-fg-2">
+              The funnel follows people from the site&apos;s Start button: {fmtInt(t.accounts - other)} of the {fmtInt(t.accounts)} new accounts.
+              The other {fmtInt(other)} came in another way: {parts}. See By origin below.
+            </p>
+          );
+        })()}
 
         <Grid>
           <Section
