@@ -2,6 +2,8 @@ import { HrefLink } from "./HrefLink";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cx } from "./cx";
+import { DraftEmailButton } from "./DraftEmailButton";
+import type { EmailDraft } from "./emailDraft";
 
 // "Do this": the ≤ 3 things worth doing today, each one line, each carrying
 // the number that triggered it. Rules live in the tab (see SPEC.md §5 per
@@ -23,6 +25,13 @@ export type Action = {
   href?: string;
   /** Lower sorts first. Default by tone: bad 0, warn 1, good 2, info 3. */
   priority?: number;
+  /**
+   * For items about people: who they are and which email playbook fits.
+   * Adds a "Draft email" link under the line that opens Email Ops with them
+   * as recipients and the playbook's draft filled in (never sends). Build it
+   * with emailDraft() so team, test and hidden people are left out.
+   */
+  draft?: EmailDraft;
 };
 
 const TONE_ORDER = { bad: 0, warn: 1, good: 2, info: 3 } as const;
@@ -80,7 +89,7 @@ export function ActionList({
               </>
             );
             return (
-              <li key={a.id} className="min-w-0 border-t border-ui-line first:border-t-0 lg:border-t-0">
+              <li key={a.id} className={cx("min-w-0 border-t border-ui-line first:border-t-0 lg:border-t-0", a.draft && "pb-1.5")}>
                 {a.href ? (
                   <HrefLink href={a.href} className="-mx-1.5 flex items-start gap-2.5 rounded-md px-1.5 py-2 hover:bg-ui-sunken">
                     {inner}
@@ -88,6 +97,7 @@ export function ActionList({
                 ) : (
                   <div className="flex items-start gap-2.5 py-2">{inner}</div>
                 )}
+                {a.draft && a.draft.recipients.length > 0 && <DraftEmailButton draft={a.draft} className="-mt-1 ml-[18px]" />}
               </li>
             );
           })}

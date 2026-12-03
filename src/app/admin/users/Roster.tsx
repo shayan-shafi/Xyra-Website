@@ -6,6 +6,9 @@ import {
   Button,
   CellStack,
   Chip,
+  DraftEmailButton,
+  ROSTER_PLAYBOOK,
+  emailDraft,
   DataTable,
   DayStrip,
   Fields,
@@ -269,6 +272,9 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
     [users, matchesSearch, statusFilter, seg, now, groupFilter],
   );
   const targets = useMemo(() => (selected.size > 0 ? filtered.filter((u) => selected.has(u.key)) : filtered), [filtered, selected]);
+  // A segment with a playbook (Paying, gone quiet → check-in…) can open Email Ops with a written draft, not just the people.
+  const segPlaybook = seg ? ROSTER_PLAYBOOK[seg.key] : undefined;
+  const segDraft = useMemo(() => (segPlaybook ? emailDraft(segPlaybook, targets) : undefined), [segPlaybook, targets]);
 
 
   const activeFilters = [
@@ -548,6 +554,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
                 <Button size="sm" variant="primary" onClick={emailThese} disabled={targets.length === 0}>
                   Email {targets.length === 1 ? "them" : `these ${targets.length}`}
                 </Button>
+                {segDraft && <DraftEmailButton draft={segDraft} asButton label="Draft email" />}
                 <button type="button" onClick={() => { setFromAction(false); setSegKey(""); }} className="text-[12px] font-medium text-ui-accent-text hover:underline">
                   Show everyone
                 </button>
@@ -572,6 +579,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
                 <Button size="sm" variant="primary" onClick={emailThese} disabled={targets.length === 0}>
                   Email {selected.size > 0 ? "selected" : "these"} ({targets.length})
                 </Button>
+                {segDraft && !fromAction && <DraftEmailButton draft={segDraft} asButton label="Draft email" />}
                 <Button size="sm" variant="secondary" onClick={copyEmails} disabled={targets.length === 0}>
                   Copy emails
                 </Button>

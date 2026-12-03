@@ -16,6 +16,7 @@ import {
   Stack,
   count,
   doThis,
+  emailDraft,
   fmtAgo,
   fmtDate,
   fmtDateTime,
@@ -25,6 +26,7 @@ import {
   type Tone,
 } from "../_ui";
 import { CLOSED_STATUSES, type FeedbackData, type FeedbackTicket } from "./data";
+import { isTeamOrTest } from "@/lib/teamAccounts";
 
 // Feedback: who is waiting on us, and what do people want?
 // SPEC §9.9. Server component; the kit's client pieces (table sort, drawers,
@@ -176,6 +178,8 @@ export default function FeedbackView({ data, now }: { data: FeedbackData; now: n
       text: waiting.length === 1 ? `Reply to ${who(waiting[0].email)}: waiting on you` : `Reply to ${waiting.length} testers waiting on you`,
       metric: oldestWait > 0 ? `oldest ${oldestWait}d` : `${waiting.length} waiting`,
       href: "#tickets",
+      // Hidden people's tickets are already dropped; team and test inboxes are left out here.
+      draft: emailDraft("feedback-reply", waiting.map((t) => ({ name: null, email: t.email, internal: !t.email || isTeamOrTest(t.email) }))),
     },
     staleBugs.length > 0 && {
       id: "stale-bugs",

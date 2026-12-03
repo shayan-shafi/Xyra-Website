@@ -9,6 +9,7 @@
 // connecting an AI); the chart shows that honestly.
 
 import type { Action } from "../_ui/ActionList";
+import type { EmailDraft } from "../_ui/emailDraft";
 
 /** What one account has reached. null = unknown until user_activation_v1 is live. */
 export type AccountFlags = {
@@ -23,6 +24,10 @@ export type AccountFlags = {
   checkout: boolean;
   backD1: boolean | null;
   backD7: boolean | null;
+  /** Who it is, for the "Draft email" hand-off. internal = team, test or hidden (never emailed). */
+  email?: string | null;
+  name?: string | null;
+  internal?: boolean;
 };
 
 export type PathKey = "all" | "phone" | "laptop";
@@ -162,6 +167,20 @@ export const FUNNEL_RULES = {
   creativeMinVisits: 50,
 } as const;
 
+/** "Draft email" for the no-AI nudge: the accounts with an email, team / test / hidden left out. */
+export function funnelDraft(accounts: AccountFlags[]): EmailDraft | undefined {
+  const seen = new Set<string>();
+  const recipients: EmailDraft["recipients"] = [];
+  for (const a of accounts) {
+    const email = a.email?.trim() ?? "";
+    const k = email.toLowerCase();
+    if (a.internal || !k.includes("@") || seen.has(k)) continue;
+    seen.add(k);
+    recipients.push({ name: a.name ?? null, email });
+  }
+  return recipients.length ? { playbook: "new-no-ai", recipients } : undefined;
+}
+
 export function funnelActions(input: {
   /** All, then phone and laptop: the biggest drop across them is the one named. */
   paths: PathFunnel[];
@@ -201,6 +220,7 @@ export function funnelActions(input: {
         text: `Nudge ${int(noAi.length)} new accounts with no AI connected`,
         metric: `${int(noAi.length)} of ${int(old.length)}`,
         href: "#latest",
+        draft: funnelDraft(noAi),
       });
     }
   }

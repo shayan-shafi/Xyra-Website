@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Laptop, Smartphone } from "lucide-react";
@@ -51,6 +51,7 @@ import type { EmailOpsData } from "./data";
 import { AutoTextarea, ImageField, ImageGalleryField } from "./fields";
 import { AUDIENCES, DEFAULT_SKIP_DAYS, type AudienceKey } from "./audiences";
 import { SentHistory } from "./Sent";
+import { DRAFT_KEY, DRAFT_TEMPLATE, draftCampaignKey, draftValues, playbook, type DraftMeta, type Playbook } from "../../_ui/emailDraft";
 
 // Email Ops: send the right email to the right people, safely.
 //   Top band: last send · reachable · didn't get it · sending on/off, then Do this.
@@ -125,6 +126,10 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
   const [previewMode, setPreviewMode] = useState<"html" | "text">("html");
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
   const [aiPrompt, setAiPrompt] = useState("");
+  // Set when a Do-this "Draft email" opened this page (?playbook=<key>): the
+  // Plain Message fields hold that playbook's draft. Only fills; never sends.
+  const [fromPlaybook, setFromPlaybook] = useState<{ pb: Playbook; staged: boolean } | null>(null);
+  const playbookRef = useRef<{ pb: Playbook; staged: boolean } | null | undefined>(undefined);
 
   const [groups, setGroups] = useState<GroupOption[]>([]);
   const [groupsState, setGroupsState] = useState<"loading" | "ready" | "setup" | "error">("loading");
@@ -146,6 +151,29 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
     } catch {
       /* storage blocked */
     }
+
+    // ?playbook=<key> (from a Do-this "Draft email"): read once per page load,
+    // kept in a ref so a re-run of this effect (dev Strict Mode) applies the
+    // same draft instead of the saved one.
+    if (playbookRef.current === undefined) {
+      const url = new URL(window.location.href);
+      const p = playbook(url.searchParams.get("playbook"));
+      let staged = false;
+      if (p) {
+        try {
+          const meta = JSON.parse(sessionStorage.getItem(DRAFT_KEY) ?? "null") as DraftMeta | null;
+          staged = meta?.playbook === p.key;
+          sessionStorage.removeItem(DRAFT_KEY);
+        } catch {
+          /* storage blocked: the draft still fills, recipients may not */
+        }
+        // Drop ?playbook so a reload doesn't write over edits.
+        url.searchParams.delete("playbook");
+        window.history.replaceState(window.history.state, "", url.toString());
+      }
+      playbookRef.current = p ? { pb: p, staged } : null;
+    }
+    const pending = playbookRef.current;
 
     (async () => {
       const next: Record<string, Draft> = Object.fromEntries(GROWTH_TEMPLATES.map((t) => [t.id, codeDraft(t.id)]));
@@ -184,8 +212,21 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
       } catch {
         /* fall back to local */
       }
+      // A playbook from Do this replaces the Plain Message fields for this visit
+      // only (not saved until Save is pressed). Applied after the saved drafts
+      // load so they can't overwrite it.
+      const fp = pending;
+      if (fp && next[DRAFT_TEMPLATE]) {
+        next[DRAFT_TEMPLATE] = { ...next[DRAFT_TEMPLATE], subject: fp.pb.subject, values: { ...next[DRAFT_TEMPLATE].values, ...draftValues(fp.pb) } };
+      }
       setDrafts(next);
       setPersistence(mode);
+      if (fp) {
+        setTemplateId(DRAFT_TEMPLATE);
+        setCampaignKey(draftCampaignKey(fp.pb.key));
+        setAiPrompt(fp.pb.ai);
+        setFromPlaybook(fp);
+      }
     })();
   }, []);
 
@@ -872,6 +913,23 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
                 options={GROWTH_TEMPLATES.map((t) => ({ value: t.id, label: t.name }))}
               />
             </div>
+
+            {fromPlaybook && templateId === DRAFT_TEMPLATE && (
+              <div className="mt-3">
+                <Notice tone={fromPlaybook.staged ? "info" : "warn"}>
+                  <span className="mr-1.5 inline-block align-middle">
+                    <Pill tone="warn">Draft</Pill>
+                  </span>
+                  <span className="font-medium">Written for: {fromPlaybook.pb.label}</span>
+                  {fromPlaybook.staged ? ` (${people(recipients.length)} in step 1). ` : ". The people weren't passed along: pick them in step 1. "}
+                  Read and edit every word, send yourself a test, then send. Nothing goes out until you check and confirm.
+                  {config.aiDraftReady && " Want other words? “Draft it with AI” below has a prompt ready."}{" "}
+                  <button type="button" onClick={() => setFromPlaybook(null)} className="font-medium underline underline-offset-2">
+                    Dismiss
+                  </button>
+                </Notice>
+              </div>
+            )}
 
             <div className="mt-3 rounded-md border border-ui-line">
               <Details label="Draft it with AI" hint="· fills the fields, never sends" bare>

@@ -443,6 +443,9 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       checkout: r.checkout,
       backD1: live ? v?.returned_d1 === true : null,
       backD7: live ? v?.returned_d7 === true : null,
+      email: u.email ?? null,
+      name: typeof u.user_metadata?.full_name === "string" ? u.user_metadata.full_name : typeof u.user_metadata?.name === "string" ? u.user_metadata.name : null,
+      internal: u.internal,
     };
   };
   const flagMap = new Map(accounts.map((u) => [u.id, flagsOf(u)]));

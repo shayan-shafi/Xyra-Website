@@ -14,6 +14,7 @@ import {
   Stack,
   TrendChart,
   doThis,
+  emailDraft,
   fmtDate,
   fmtDateTime,
   fmtDayKey,
@@ -26,6 +27,7 @@ import {
   type Tone,
 } from "../_ui";
 import { RANGES, dayKey, type RevenueData, type RevenueSub, type RevenueTxn, type TxnStatus } from "./data";
+import { isTeamOrTest } from "@/lib/teamAccounts";
 
 // Revenue: the REFERENCE tab for the admin design system. Copy this shape:
 //   1. derive everything the top band needs (KPIs, deltas, actions) up top
@@ -152,6 +154,10 @@ export default function RevenueView({ data }: { data: RevenueData }) {
   const failed = data.txns.filter((t) => t.status === "failed");
   const recentChurn = data.subs.filter((s) => s.endedAt && s.endedAt >= data.windowStart && s.monthly > 0);
   const firstName = (e: string | null) => (e ? e.split("@")[0] : "them");
+  // "Draft email" recipients: Stripe customers by email; team and test inboxes left out (hidden ones are already dropped).
+  const to = (subs: RevenueSub[]) => subs.map((s) => ({ name: null, email: s.email, internal: !s.email || isTeamOrTest(s.email) }));
+  const payingFrom = (s: RevenueSub) => Math.max(s.started, s.trialEnd ?? 0);
+  const newSubs = data.subs.filter((s) => s.monthly > 0 && payingFrom(s) >= data.windowStart && payingFrom(s) <= now && (s.endedAt === null || s.endedAt > payingFrom(s)));
 
   const actions: Action[] = doThis(
     pastDue.length > 0 && {
@@ -160,6 +166,7 @@ export default function RevenueView({ data }: { data: RevenueData }) {
       text: pastDue.length === 1 ? `Fix ${firstName(pastDue[0].email)}'s card before Stripe gives up` : `Fix ${pastDue.length} past-due cards before Stripe gives up`,
       metric: fmtMoney(pastDue.reduce((n, s) => n + s.monthly, 0), c) + "/mo",
       href: "#subscriptions",
+      draft: emailDraft("card-failed", to(pastDue)),
     },
     failed.length > 0 && pastDue.length === 0 && {
       id: "failed",
@@ -174,6 +181,7 @@ export default function RevenueView({ data }: { data: RevenueData }) {
       text: canceling.length === 1 ? `Ask ${firstName(canceling[0].email)} why they're canceling` : `Ask the ${canceling.length} canceling subscribers why`,
       metric: `−${fmtMoney(cancelingMrr, c)}/mo`,
       href: "#subscriptions",
+      draft: emailDraft("canceling", to(canceling)),
     },
     trialsSoon.length > 0 && {
       id: "trials",
@@ -181,6 +189,7 @@ export default function RevenueView({ data }: { data: RevenueData }) {
       text: `Nudge ${count(trialsSoon.length, "trial")} ending this week`,
       metric: `ends ${fmtDate(Math.min(...trialsSoon.map((s) => s.trialEnd!)))}`,
       href: "#subscriptions",
+      draft: emailDraft("trial-ending", to(trialsSoon)),
     },
     recentChurn.length > 0 && canceling.length === 0 && {
       id: "churned",
@@ -188,6 +197,7 @@ export default function RevenueView({ data }: { data: RevenueData }) {
       text: recentChurn.length === 1 ? `Ask ${firstName(recentChurn[0].email)} why they left` : `Ask the ${recentChurn.length} who left why`,
       metric: `−${fmtMoney(w.churnedMrr, c)}`,
       href: "#subscriptions",
+      draft: emailDraft("churned", to(recentChurn)),
     },
     w.newSubs > 0 && {
       id: "new",
@@ -195,6 +205,7 @@ export default function RevenueView({ data }: { data: RevenueData }) {
       text: `Thank ${w.newSubs === 1 ? "your new subscriber" : `the ${w.newSubs} new subscribers`}`,
       metric: `+${fmtMoney(w.newMrr, c)}`,
       href: "#subscriptions",
+      draft: emailDraft("thank-subscriber", to(newSubs)),
     },
   );
 

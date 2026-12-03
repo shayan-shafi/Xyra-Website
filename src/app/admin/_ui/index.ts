@@ -6,6 +6,19 @@ export { RangeControl, type RangeOption } from "./RangeControl";
 export { KpiTile, KpiRow, type KpiTileProps } from "./KpiTile";
 export { Delta, deltaTone, type DeltaProps, type DeltaFormat } from "./Delta";
 export { ActionList, doThis, type Action } from "./ActionList";
+export { DraftEmailButton, stageDraft } from "./DraftEmailButton";
+export {
+  PLAYBOOKS,
+  ROSTER_PLAYBOOK,
+  TRACKER_PLAYBOOK,
+  emailDraft,
+  draftRecipients,
+  playbook,
+  type EmailDraft,
+  type DraftRecipient,
+  type PlaybookKey,
+  type Playbook,
+} from "./emailDraft";
 export { Card, Section, Details, Grid, Stack, Step } from "./Card";
 export { DataTable, CellStack, type Column, type Row, type Selection } from "./DataTable";
 export { Drawer, Fields } from "./Drawer";
