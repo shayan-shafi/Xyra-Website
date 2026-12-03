@@ -81,9 +81,9 @@ export const PLAN_META: Record<Plan, { label: string; tone: Tone | null }> = {
 };
 // Who does the adding (last 30 days): the person, in the xyra app, or an
 // outside AI (Claude, ChatGPT…) connected to their brain over MCP.
-export const MODE_LABEL: Record<UseMode, string> = { app: "Adds in xyra", both: "Both", ai: "Their AI adds", none: "Not used" };
+export const MODE_LABEL: Record<UseMode, string> = { app: "Adds by hand", both: "By hand + their AI", ai: "Only their AI adds", none: "Not used" };
 export const MODE_HINT =
-  "Last 30 days. Adds in xyra = they use the xyra app themselves. Their AI adds = an outside AI (Claude, ChatGPT…) connected to their brain saves and reads for them. Both = some of each.";
+  "Last 30 days. Adds by hand = they add things themselves in xyra (web or phone). Only their AI adds = an outside AI (Claude, ChatGPT…) connected to their brain does all the saving for them. By hand + their AI = they do both. Each person is in one group only.";
 
 /**
  * Mark a value "≈" only when the app's view is live for this person and says
