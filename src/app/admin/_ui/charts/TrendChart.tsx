@@ -19,6 +19,8 @@ import { fmtAxis, fmtValue, fmtX, niceTicks, seriesColor, type SeriesColor, type
 //   kind "tooltip"   a value shown in the tooltip only (not drawn, no legend),
 //                    e.g. "Signups" under an "Active people" line.
 //   color "unknown"  the no-site-visit account bucket: grey at 45% + a ring.
+//   minBar           least height (px) of a non-zero bar segment, so a 1 next
+//                    to a 300 still shows (tooltip keeps the real numbers).
 // The y-axis keeps whole-number ticks whenever every plotted value is an
 // integer (no "0.5 accounts" on a quiet week).
 
@@ -51,6 +53,7 @@ export function TrendChart({
   partialLast = false,
   label,
   markers,
+  minBar = 0,
 }: {
   data: TrendPoint[];
   series: TrendSeries[];
@@ -63,6 +66,8 @@ export function TrendChart({
   label: string;
   /** x → events on that x (e.g. the releases that day). */
   markers?: Record<string, TrendMarker[]>;
+  /** Least height (px) of a non-zero bar segment. 0 = true to scale. */
+  minBar?: number;
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(0);
@@ -224,6 +229,8 @@ export function TrendChart({
             {hasBars &&
               data.map((p, i) => {
                 let acc = 0;
+                let base = sy(0); // pixel top of the stack so far
+                let below = false;
                 const last = bars.length - 1;
                 const faded = partialLast && i === n - 1;
                 return (
@@ -231,9 +238,13 @@ export function TrendChart({
                     {bars.map((s, j) => {
                       const v = val(p, s.key) ?? 0;
                       if (v <= 0) return null;
-                      const y0 = sy(acc + v);
-                      const h = sy(acc) - y0 - (j > 0 ? 2 : 0);
+                      const gap = (minBar > 0 ? below : j > 0) ? 2 : 0;
+                      const seg = Math.max(sy(acc) - sy(acc + v), minBar > 0 ? minBar + gap : 0);
+                      const y0 = base - seg;
+                      const h = seg - gap;
                       acc += v;
+                      base = y0;
+                      below = true;
                       const topmost = bars.slice(j + 1).every((b) => (val(p, b.key) ?? 0) <= 0);
                       const unknown = s.color === "unknown";
                       return (

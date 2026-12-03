@@ -30,6 +30,7 @@ import { AREA_LABEL, topAreas } from "./usage";
 import { normalizeAiApp } from "./activation";
 import { HiddenList, PersonActions } from "./PersonActions";
 import { fmtLastActive, lastDayKeys } from "./recent";
+import { ActivityChart } from "./ActivityChart";
 
 // The roster: every account and waitlist row, filterable, with the actions
 // Cole uses (email these, copy, CSV, save as a group). The main view of the
@@ -122,6 +123,7 @@ function AccountDetail({ u, now }: { u: AlphaUser; now: number }) {
         {u.planMismatch && <Pill tone="warn">app says paid</Pill>}
         {u.hidden ? <Pill>hidden</Pill> : u.internal && <Pill>team / test</Pill>}
       </div>
+      <ActivityChart userId={u.key} />
       <UsageDetail usage={u.usage} ais={u.aisConnected} />
       {u.act && <ActivationTimeline act={u.act} source={u.source} now={now} />}
       <Fields
