@@ -1,6 +1,6 @@
 # xyra admin — overview
 
-Eleven tabs under xyra.dev/admin, all built from one kit (`src/app/admin/_ui/`, live at `/admin/_kit`, rules in `SPEC.md`). Each tab answers one question. It opens with a header and its period, at most 4 KPI tiles, and a **Do this** band (at most 3 one-line actions, each with the number that triggered it, or one line saying nothing needs you). The main chart or table comes next, and the long tail sits under **Details**. Team and test accounts are left out everywhere by one rule (`src/lib/teamAccounts.ts`). A missing data source shows the same "… isn't connected" card on every tab.
+Ten tabs under xyra.dev/admin, all built from one kit (`src/app/admin/_ui/`, live at `/admin/_kit`, rules in `SPEC.md`). Each tab answers one question. It opens with a header and its period, at most 4 KPI tiles, and a **Do this** band (at most 3 one-line actions, each with the number that triggered it, or one line saying nothing needs you). The main chart or table comes next, and the long tail sits under **Details**. Team and test accounts are left out everywhere by one rule (`src/lib/teamAccounts.ts`). A missing data source shows the same "… isn't connected" card on every tab.
 
 ## Tabs
 
@@ -21,13 +21,6 @@ Eleven tabs under xyra.dev/admin, all built from one kit (`src/app/admin/_ui/`, 
     - nudge new accounts with no AI connected
     - rework a creative with visits but 0 accounts
     - people saw the paywall but nobody checked out
-- **Growth** (the old waitlist): who should we invite next?
-  - Tiles: Waitlist · Applied · Invited · Waiting.
-  - Do this:
-    - invite applicants waiting over a week
-    - review new applicants
-    - invite top referrers
-    - check entries whose status has drifted
 - **Referrals**: are people bringing friends, and is any code broken? Period: 30d · 90d · All.
   - Tiles: Friends joined · Inviters · Promo & trial · Didn't apply.
   - Do this:
@@ -44,6 +37,7 @@ Eleven tabs under xyra.dev/admin, all built from one kit (`src/app/admin/_ui/`, 
     - unfinished checkouts
     - new users with no AI connected
     - trial users
+  - The roster has an Accounts / Waitlist switch. The waitlist is legacy (no new members): use it as an email audience, never a headline number. `/admin/growth` (the retired Growth tab) redirects to `/admin/users?view=waitlist`.
 - **Retention**: do new people come back, and what predicts it? Period: 30d · 60d · 90d · All · Custom.
   - Tiles: Back next day · Back in week 2 · Activated · Time to first action.
   - Do this:
@@ -66,7 +60,7 @@ Eleven tabs under xyra.dev/admin, all built from one kit (`src/app/admin/_ui/`, 
     - trials ending soon
     - recent churn
     - thank new subscribers
-- **Email Ops** (a tool): send the right email to the right people, safely.
+- **Email Ops** (a tool, at `/admin/growth/email`): send the right email to the right people, safely.
   - Tiles: Last send · Reachable · Didn't get it · Sending.
   - Do this:
     - pick people

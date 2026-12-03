@@ -130,7 +130,7 @@ Sequential (cohort heat): the accent at 8% → 90% opacity over the surface; tex
 
 | Component | File | Anatomy / contract |
 |---|---|---|
-| `AdminShell` | `AdminShell.tsx` | Sidebar nav grouped **Grow** (Analytics, Funnel, Growth, Referrals) · **Users** (Users, Retention, Feedback) · **Money** (Revenue) · **Tools** (Email Ops, Changelog, Blog); theme toggle + log out at the bottom; < lg: top bar + left Drawer. Skip link. Drawn by `admin/layout.tsx` only for a valid cookie. |
+| `AdminShell` | `AdminShell.tsx` | Sidebar nav grouped **Grow** (Analytics, Funnel, Referrals) · **Users** (Users, Retention, Feedback) · **Money** (Revenue) · **Tools** (Email Ops, Changelog, Blog); theme toggle + log out at the bottom; < lg: top bar + left Drawer. Skip link. Drawn by `admin/layout.tsx` only for a valid cookie. |
 | `Page`, `PageHeader`, `Overview` | `Page.tsx` | Header = title · one-line `meta` · `actions` (RangeControl + ≤ 1 button). `Overview` = KPI row then Do this band. |
 | `RangeControl` | `RangeControl.tsx` | Segmented links writing `?range=` (keeps other params); optional custom From/To popover writing `?start=&end=` (Chicago, end exclusive). Short labels: 7d · 30d · 90d · 12m · All. |
 | `KpiTile`, `KpiRow` | `KpiTile.tsx` | label ⓘ → value (28px) + fluid sparkline → Delta + one-line foot. `href` makes it a link; `attention` gives a warn border; `pending` = "— / Coming soon" placeholder for data not wired yet. Row: 2 cols on phones, 4 on desktop. |
@@ -271,6 +271,8 @@ Data: `funnel/data.ts` `FunnelData` (site phone/laptop steps, app steps incl. to
 ```
 
 ### 9.3 Growth — *who on the old waitlist should we invite next?*
+**Retired (2026-12):** no applications anymore. The tab is gone; `/admin/growth` redirects to the Users roster's Waitlist view. Kept below for history.
+
 Data: `growth/data.ts` (site `waitlist` only, no range): users with refs, source (shared source model after attribution-v2, so render with `SourceBadge`), alpha status/applied/notes, leaderboard. The waitlist is closed, so this is a candidate list, not a growth dashboard.
 - **Tiles**: Waitlist (total) · Applied for alpha · Invited · Waiting (applied, not invited; attention if > 0).
 - **Do this**: applicants waiting > 7 days → "Invite 6 applicants waiting over a week" [6] · referrers with ≥ 3 refs not invited → "Invite your top referrers: 4 with 3+ refs" · nothing → "Nothing waiting".
