@@ -258,7 +258,9 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
   const convSpark = sample(rollingRatio(days.map((p) => p.siteSignups), days.map((p) => p.visitors)));
 
   // ── Do this ───────────────────────────────────────────────────────────
-  const halfway = d.scrollDepth.find((r) => r.threshold === 50)?.sessions ?? 0;
+  const half = d.scrollDepth.find((r) => r.threshold === 50);
+  const halfway = half?.sessions ?? 0;
+  const homeSessions = half?.of ?? 0;
   const actions = doThis(
     ...analyticsActions({
       accountsKnown: app,
@@ -278,8 +280,8 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
       })),
       timedSessions: d.engagement.sessionsWithTiming,
       bounceRate: d.engagement.sessionsWithTiming ? d.engagement.bounces / d.engagement.sessionsWithTiming : 0,
-      sessions: s.totalSessions,
-      halfwayRate: s.totalSessions ? halfway / s.totalSessions : 0,
+      sessions: homeSessions,
+      halfwayRate: homeSessions ? halfway / homeSessions : 0,
     }),
   );
 
@@ -426,11 +428,12 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
             <Stack>
               <Grid>
                 <div>
-                  <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Sections reached</h3>
+                  <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Sections seen</h3>
+                  <p className="mb-2 text-[12px] text-ui-muted">Scrolled into view, not clicked. Share = of the visits to that page.</p>
                   <BarList
                     items={d.sectionEngagement
                       .filter((r) => r.uniqueSessions > 0)
-                      .map((r) => ({ key: r.section, label: r.section.replace(/_/g, " "), value: r.uniqueSessions, secondary: fmtPct(r.pctOfSessions / 100) }))}
+                      .map((r) => ({ key: r.section, label: `${r.section.replace(/_/g, " ")}${r.page === "/" ? "" : ` · ${r.page}`}`, value: r.uniqueSessions, secondary: fmtPct(r.pctOfSessions / 100) }))}
                     labelHeader="Section"
                     valueHeader="Sessions"
                     secondaryHeader="Share"
@@ -439,7 +442,8 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
                   />
                 </div>
                 <div>
-                  <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Scroll depth</h3>
+                  <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Homepage scroll depth</h3>
+                  <p className="mb-2 text-[12px] text-ui-muted">Of the visits to xyra.dev/, how far down they got.</p>
                   <BarList
                     items={d.scrollDepth.map((r) => ({ key: `${r.threshold}`, label: `${r.threshold}% of the page`, value: r.sessions, secondary: fmtPct(r.pctOfSessions / 100) }))}
                     labelHeader="Reached"
@@ -498,7 +502,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
               foot={e.sessionsWithTiming ? `${fmtInt(e.bounces)} of ${fmtInt(e.sessionsWithTiming)} sessions` : "no timed sessions yet"}
               muted={thin}
             />
-            <MiniStat label="Read half the page" value={rate(halfway, s.totalSessions)} foot={`${fmtInt(halfway)} of ${fmtInt(s.totalSessions)} sessions`} />
+            <MiniStat label="Read half the homepage" value={rate(halfway, homeSessions)} foot={`${fmtInt(halfway)} of ${fmtInt(homeSessions)} homepage visits`} />
             <MiniStat label="Pressed Start" value={fmtInt(s.ctaClickers)} foot={`${rate(s.ctaClickers, s.uniqueVisitors)} of visitors`} />
           </div>
           {outboundClicks > 0 && <p className="mt-3 text-[12px] text-ui-muted">{count(outboundClicks, "outbound click")} to other sites</p>}

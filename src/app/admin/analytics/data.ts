@@ -159,6 +159,8 @@ export type CtaRow = {
 
 export type SectionRow = {
   section: string;
+  /** The page it sits on ("/", "/apply", "/x"); pctOfSessions is of that page's sessions. */
+  page: string;
   uniqueSessions: number;
   pctOfSessions: number;
 };
@@ -166,6 +168,8 @@ export type SectionRow = {
 export type ScrollRow = {
   threshold: number;
   sessions: number;
+  /** Sessions that viewed the homepage (the base of pctOfSessions). */
+  of: number;
   pctOfSessions: number;
 };
 
@@ -990,31 +994,46 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     .sort((a, b) => b.clicks - a.clicks);
 
   // ── Section Engagement ───────────────────────────────────────
-  const sectionMap: Record<string, Set<string>> = {};
-  for (const e of windowedEvents.filter(e => e.event_name === "section_view")) {
-    const name = str(e.metadata?.section_name) || "unknown";
-    (sectionMap[name] ??= new Set()).add(e.session_id);
+  // section_view fires once per session when a section is SEEN on screen
+  // (useSectionView), not clicked. Each share is of the sessions that viewed
+  // the page the section sits on: /apply opens on its form, so "alpha apply"
+  // is ~every /apply visit, which against all sessions read like a click rate.
+  const pathOf = (e: EventRow) => (e.path ?? "").split("?")[0].split("#")[0] || "/";
+  const pageSessions: Record<string, Set<string>> = {};
+  for (const e of windowedEvents) {
+    if (e.event_name === "pageview") (pageSessions[pathOf(e)] ??= new Set()).add(e.session_id);
   }
-  // The sections the current site actually instruments (useSectionView), home
-  // page first in page order; the old list ("hero", "world", "waitlist") named
-  // components that are no longer on the page, so it always showed 0.
+  const sectionMap: Record<string, { page: Record<string, number>; sessions: Set<string> }> = {};
+  for (const e of windowedEvents.filter(e => e.event_name === "section_view")) {
+    const name = str(e.metadata?.section_name);
+    if (!name || name === "undefined") continue; // old builds sent no name
+    const m = (sectionMap[name] ??= { page: {}, sessions: new Set() });
+    m.sessions.add(e.session_id);
+    m.page[pathOf(e)] = (m.page[pathOf(e)] ?? 0) + 1;
+  }
+  // Home sections first in page order, then the rest (other pages, retired names).
   const sectionNames = [...HOME_SECTIONS, ...Object.keys(sectionMap).filter(s => !HOME_SECTIONS.includes(s)).sort()];
-  const sectionEngagement: SectionRow[] = sectionNames.map(s => ({
-    section: s,
-    uniqueSessions: sectionMap[s]?.size ?? 0,
-    pctOfSessions: pct(sectionMap[s]?.size ?? 0, totalSessions),
-  }));
+  const sectionEngagement: SectionRow[] = sectionNames.map(s => {
+    const m = sectionMap[s];
+    const page = m ? Object.entries(m.page).sort((a, b) => b[1] - a[1])[0][0] : "/";
+    const n = m?.sessions.size ?? 0;
+    return { section: s, page, uniqueSessions: n, pctOfSessions: pct(n, pageSessions[page]?.size ?? 0) };
+  });
 
-  // ── Scroll Depth ─────────────────────────────────────────────
+  // ── Scroll Depth (homepage) ──────────────────────────────────
+  // Of the sessions that viewed "/", how far down it they scrolled. Mixing every
+  // page made a short page and a long one look like one number.
+  const homeSessions = pageSessions["/"]?.size ?? 0;
   const scrollMap: Record<number, Set<string>> = {};
-  for (const e of windowedEvents.filter(e => e.event_name === "scroll_depth")) {
+  for (const e of windowedEvents.filter(e => e.event_name === "scroll_depth" && pathOf(e) === "/")) {
     const threshold = typeof e.metadata?.threshold === "number" ? e.metadata.threshold : 0;
     (scrollMap[threshold] ??= new Set()).add(e.session_id);
   }
   const scrollDepth: ScrollRow[] = [25, 50, 75, 90].map(t => ({
     threshold: t,
     sessions: scrollMap[t]?.size ?? 0,
-    pctOfSessions: pct(scrollMap[t]?.size ?? 0, totalSessions),
+    of: homeSessions,
+    pctOfSessions: pct(scrollMap[t]?.size ?? 0, homeSessions),
   }));
 
   // ── Engagement: engaged time, bounce, outbound links ──────────

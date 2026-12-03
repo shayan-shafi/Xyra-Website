@@ -32,6 +32,7 @@ export type AnalyticsRuleInput = {
   /** Sessions that sent engaged time, and how many of those bounced (ratio 0..1). */
   timedSessions: number;
   bounceRate: number;
+  /** Homepage visits (base of halfwayRate). */
   sessions: number;
   /** Share of sessions that scrolled half the page (ratio 0..1). */
   halfwayRate: number;
