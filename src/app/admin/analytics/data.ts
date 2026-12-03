@@ -81,7 +81,7 @@ export type Summary = {
   // Tracked, non-import signups: visitor_id present + after
   // ANALYTICS_TRACKING_START_DATE. Used for all conversion rates.
   successfulSignups: number;
-  // Total waitlist entries in the date range (includes imports + pre-tracking).
+  // Total accounts in the date range (includes imports + pre-tracking).
   totalSignups: number;
   // Real signups (non-import) in the window, tracked or not — what a founder
   // means by "how many people actually signed up". Excludes imports only.
@@ -159,8 +159,10 @@ export type CtaRow = {
 
 export type SectionRow = {
   section: string;
-  /** The page it sits on ("/", "/apply", "/x"); pctOfSessions is of that page's sessions. */
+  /** The page it sits on ("/", "/x"); pctOfSessions is of that page's sessions. */
   page: string;
+  /** Not on any live page anymore (old homepage blocks, /apply, the waitlist): shown apart as "old pages". */
+  retired: boolean;
   uniqueSessions: number;
   pctOfSessions: number;
 };
@@ -589,9 +591,11 @@ function eventExtras(e: EventRow): { clickIds: string | null; inApp: string | nu
 }
 
 // Homepage sections in page order (src/app/page.tsx → BrainHero, LogoMarquee,
-// Explainer: vent, PhoneCanvas, Socials, Pricing, Cta; Footer). Other pages'
-// sections (x_landing, alpha_apply…) are listed after these when seen.
-const HOME_SECTIONS = ["brain_hero", "logos", "explainer", "vent", "phone_canvas", "socials", "pricing", "cta", "footer"];
+// HowItWorks, Pricing, Explainer: vent; Footer). Keep in step with the page.
+const HOME_SECTIONS = ["brain_hero", "logos", "how", "pricing", "explainer", "vent", "footer"];
+// Sections on other live pages (/x, the X ad landing). Any other name seen
+// (alpha_apply, waitlist, phone_canvas…) is from a retired page or block.
+const OTHER_LIVE_SECTIONS = ["x_landing"];
 
 function median(xs: number[]): number {
   if (xs.length === 0) return 0;
@@ -996,8 +1000,8 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   // ── Section Engagement ───────────────────────────────────────
   // section_view fires once per session when a section is SEEN on screen
   // (useSectionView), not clicked. Each share is of the sessions that viewed
-  // the page the section sits on: /apply opens on its form, so "alpha apply"
-  // is ~every /apply visit, which against all sessions read like a click rate.
+  // the page the section sits on (a section on a small page against all
+  // sessions reads like a click rate).
   const pathOf = (e: EventRow) => (e.path ?? "").split("?")[0].split("#")[0] || "/";
   const pageSessions: Record<string, Set<string>> = {};
   for (const e of windowedEvents) {
@@ -1011,13 +1015,14 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     m.sessions.add(e.session_id);
     m.page[pathOf(e)] = (m.page[pathOf(e)] ?? 0) + 1;
   }
-  // Home sections first in page order, then the rest (other pages, retired names).
-  const sectionNames = [...HOME_SECTIONS, ...Object.keys(sectionMap).filter(s => !HOME_SECTIONS.includes(s)).sort()];
+  // Home sections first in page order, then other live pages, then retired names.
+  const live = new Set([...HOME_SECTIONS, ...OTHER_LIVE_SECTIONS]);
+  const sectionNames = [...HOME_SECTIONS, ...OTHER_LIVE_SECTIONS, ...Object.keys(sectionMap).filter(s => !live.has(s)).sort()];
   const sectionEngagement: SectionRow[] = sectionNames.map(s => {
     const m = sectionMap[s];
     const page = m ? Object.entries(m.page).sort((a, b) => b[1] - a[1])[0][0] : "/";
     const n = m?.sessions.size ?? 0;
-    return { section: s, page, uniqueSessions: n, pctOfSessions: pct(n, pageSessions[page]?.size ?? 0) };
+    return { section: s, page, retired: !live.has(s), uniqueSessions: n, pctOfSessions: pct(n, pageSessions[page]?.size ?? 0) };
   });
 
   // ── Scroll Depth (homepage) ──────────────────────────────────

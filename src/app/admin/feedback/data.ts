@@ -83,7 +83,7 @@ const REMINDER_TYPE_LABELS: Record<string, string> = {
   conversational: "Conversational pokes",
 };
 
-/** Best-effort user_id → email map via the auth admin API (alpha-scale: one page). */
+/** Best-effort user_id → email map via the auth admin API (small user base: one page). */
 async function buildEmailMap(): Promise<Map<string, string>> {
   const map = new Map<string, string>();
   if (!supabaseAppAdmin) return map;

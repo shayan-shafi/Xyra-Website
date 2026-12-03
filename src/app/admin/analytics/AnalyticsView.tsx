@@ -307,6 +307,8 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
   // ── engagement ────────────────────────────────────────────────────────
   const e = d.engagement;
   const thin = e.sessionsWithTiming < ENGAGEMENT_MIN_SESSIONS;
+  // Sections from pages that no longer exist (/apply, the waitlist, old homepage blocks).
+  const oldSections = d.sectionEngagement.filter((r) => r.retired && r.uniqueSessions > 0);
   const outboundClicks = e.outbound.reduce((n, o) => n + o.clicks, 0);
 
   const totalAccounts = d.trafficSources.reduce((n, r) => n + r.signups, 0);
@@ -432,7 +434,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
                   <p className="mb-2 text-[12px] text-ui-muted">Scrolled into view, not clicked. Share = of the visits to that page.</p>
                   <BarList
                     items={d.sectionEngagement
-                      .filter((r) => r.uniqueSessions > 0)
+                      .filter((r) => r.uniqueSessions > 0 && !r.retired)
                       .map((r) => ({ key: r.section, label: `${r.section.replace(/_/g, " ")}${r.page === "/" ? "" : ` · ${r.page}`}`, value: r.uniqueSessions, secondary: fmtPct(r.pctOfSessions / 100) }))}
                     labelHeader="Section"
                     valueHeader="Sessions"
@@ -440,6 +442,11 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
                     limit={9}
                     empty="No section views in this period"
                   />
+                  {oldSections.length > 0 && (
+                    <p className="mt-2 text-[12px] text-ui-muted">
+                      Old pages: {oldSections.map((r) => `${r.section.replace(/_/g, " ")} ${fmtInt(r.uniqueSessions)}`).join(" · ")}
+                    </p>
+                  )}
                 </div>
                 <div>
                   <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Homepage scroll depth</h3>

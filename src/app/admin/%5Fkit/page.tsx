@@ -415,7 +415,7 @@ function Kit() {
               <Field label="Template" htmlFor="kit-tpl" info="Help goes in the ⓘ, never under the field.">
                 <Select id="kit-tpl" defaultValue="update">
                   <option value="update">Product update</option>
-                  <option value="invite">Alpha invite</option>
+                  <option value="invite">Invite</option>
                 </Select>
               </Field>
               <Field label="Meta description" htmlFor="kit-desc" aside="42/155" className="sm:col-span-2">

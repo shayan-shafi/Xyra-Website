@@ -104,7 +104,7 @@ export function ConfirmDemo() {
   );
 }
 
-/** Popover + Chip: the filter toolbar pattern (Growth, Users). */
+/** Popover + Chip: the filter toolbar pattern (Users). */
 export function FilterDemo() {
   const [on, setOn] = useState<Record<string, boolean>>({ active: true });
   const [src, setSrc] = useState("");
