@@ -1,4 +1,5 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
+import { aiTokensOnly, isWidgetToken } from "@/lib/agentTokens";
 import { fetchAll } from "@/lib/fetchAll";
 import { buildActivation, earliest } from "../users/activation";
 import { fetchActivationView } from "../users/activationFetch";
@@ -74,7 +75,7 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
 
   const [
     authUsers, profileRows, dashRows, itemRows, chatRows, dumpRows, reminderRows, triggerRows, nudgeRows, factRows, summaryRows, pushRows,
-    openRows, agentEventRows, tokenRows, brainFactRows, noteRows, activationView, hidden,
+    openRows, allAgentEventRows, allTokenRows, brainFactRows, noteRows, activationView, hidden,
   ] = await Promise.all([
     listAuthUsers(),
     fetchAll<{ auth_id: string | null; name: string | null }>(
@@ -113,6 +114,8 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     fetchActivationView(app),
     loadHiddenPeople(),
   ]);
+  const tokenRows = aiTokensOnly(allTokenRows); // the iPhone widget key is not an AI
+  const agentEventRows = allAgentEventRows.filter((r) => !isWidgetToken(r.agent_name));
 
   const dash = byUser(dashRows);
   const items = byUser(itemRows);

@@ -1,4 +1,5 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
+import { aiTokensOnly } from "@/lib/agentTokens";
 import { fetchAll } from "@/lib/fetchAll";
 import { loadPersonSends, loadRuns } from "../growth/email/history";
 import { runIndex } from "../growth/email/audiences";
@@ -57,8 +58,8 @@ export async function fetchPersonActivity(userId: string, now = Date.now()): Pro
     rows<Stamp & { source: string | null }>("brain_notes", "created_at, source"),
     rows<Stamp>("reminders", "created_at"),
     rows<Stamp & { target_table: string | null; target_id: string | null }>("agent_events", "created_at, target_table, target_id"),
-    fetchAll<{ last_used_at: string | null }>(
-      (from, to) => app.from("agent_tokens").select("last_used_at").eq("user_id", userId).not("last_used_at", "is", null).range(from, to),
+    fetchAll<{ name: string | null; last_used_at: string | null }>(
+      (from, to) => app.from("agent_tokens").select("name, last_used_at").eq("user_id", userId).not("last_used_at", "is", null).range(from, to),
       "users/activity/agent_tokens",
     ),
   ]);
@@ -80,7 +81,7 @@ export async function fetchPersonActivity(userId: string, now = Date.now()): Pro
     add(r.created_at, b, b === "ai" ? "fact" : undefined);
   }
   for (const r of agentRows) add(r.created_at, "ai", "write");
-  for (const t of tokenRows) add(t.last_used_at, "ai", "read");
+  for (const t of aiTokensOnly(tokenRows)) add(t.last_used_at, "ai", "read"); // not the iPhone widget key
 
   return buildSeries({ now, signupAt: user.created_at ? ms(user.created_at) : null, events, emails: await sendsTo(user.email ?? ""), span: SPAN });
 }

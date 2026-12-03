@@ -1,4 +1,5 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
+import { aiTokensOnly } from "@/lib/agentTokens";
 import { fetchAll } from "@/lib/fetchAll";
 import { dropHidden, isExcluded, isHidden, isHiddenVisitor, type HiddenScope } from "@/lib/teamAccounts";
 import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
@@ -350,7 +351,7 @@ async function inviteFunnels(
 ): Promise<InviteFunnel[]> {
   const app = supabaseAppAdmin!;
   const site = supabaseAdmin;
-  const [allEvents, allHandoffs, tokens, usage] = await Promise.all([
+  const [allEvents, allHandoffs, allTokens, usage] = await Promise.all([
     site
       ? fetchAll<EventRow>((f, t) =>
           site.from("analytics_events").select("visitor_id, event_name, path, created_at, metadata")
@@ -363,6 +364,7 @@ async function inviteFunnels(
     fetchAll<{ user_id: string; name: string | null }>((f, t) => app.from("agent_tokens").select("user_id, name").range(f, t), "referrals/agent_tokens"),
     fetchAll<{ user_id: string; total: number }>((f, t) => app.rpc("memory_usage_all").range(f, t), "referrals/memory_usage_all"),
   ]);
+  const tokens = aiTokensOnly(allTokens); // the iPhone widget key is not an AI
   // A hidden person's own visits and phone-link requests are not visitors here.
   const events = allEvents.filter((e) => !isHiddenVisitor(hidden, e.visitor_id));
   const handoffs = allHandoffs.filter(

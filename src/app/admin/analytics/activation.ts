@@ -1,4 +1,5 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
+import { isWidgetToken } from "@/lib/agentTokens";
 import { fetchAll } from "@/lib/fetchAll";
 import { isMissingRelation, type ActivationRow } from "./metrics";
 
@@ -68,7 +69,6 @@ export async function fetchActivationView(): Promise<Map<string, ActivationRow> 
 }
 
 // Agent tokens that aren't an AI (the phone widget uses the same table).
-const NOT_AN_AI = new Set(["iphone widget"]);
 
 /** First AI connection per user from agent_tokens (the pre-view signal). Empty when the app isn't connected. */
 export async function fetchAiConnectedFromTokens(): Promise<Map<string, string>> {
@@ -80,7 +80,7 @@ export async function fetchAiConnectedFromTokens(): Promise<Map<string, string>>
     "activation/agent_tokens",
   );
   for (const t of tokens) {
-    if (NOT_AN_AI.has((t.name ?? "").trim().toLowerCase())) continue;
+    if (isWidgetToken(t.name)) continue;
     const prev = m.get(t.user_id);
     if (!prev || t.created_at < prev) m.set(t.user_id, t.created_at);
   }
