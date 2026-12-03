@@ -10,6 +10,8 @@ const nextConfig = {
       // The admin Growth tab is retired; its waitlist lives in the Users roster.
       // Exact path only: Email Ops stays at /admin/growth/email.
       { source: "/admin/growth", destination: "/admin/users?view=waitlist", permanent: false },
+      // No admin home page: /admin opens the first tab.
+      { source: "/admin", destination: "/admin/analytics", permanent: false },
     ];
   },
   async rewrites() {
