@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { startKind } from "@/lib/startPress";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll, fetchAllParallel } from "@/lib/fetchAll";
 import { cached } from "@/lib/ttlCache";
@@ -250,7 +251,8 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   const visitorDevice = new Map<string, string>();
   const visitorCreative = new Map<string, { content: string; source: string | null; campaign: string | null }>();
   const visitorUntagged = new Map<string, string>(); // first referrer bucket, for visitors with no ad tags
-  const ctaUntyped = new Set<string>(); // presses from before the phone/laptop split (2026-11-15)
+  // Only real start presses count (src/lib/startPress.ts): not pricing, sign in…
+  const ctaUntyped = new Set<string>(); // start presses from before the phone/laptop split (2026-11-15)
   const pageviewVisitors = new Set<string>();
   const ctaPhone = new Set<string>();
   const ctaLaptop = new Set<string>();
@@ -270,13 +272,16 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     if (!visitorUntagged.has(e.visitor_id)) visitorUntagged.set(e.visitor_id, eventSource(e));
     if (e.event_name === "pageview") pageviewVisitors.add(e.visitor_id);
     else if (e.event_name === "cta_click") {
-      const dest = e.metadata?.destination;
-      if (dest === "handoff") ctaPhone.add(e.visitor_id);
-      else if (dest === "app_signup") ctaLaptop.add(e.visitor_id);
-      else ctaUntyped.add(e.visitor_id);
+      const k = startKind(e);
+      if (k === "phone") ctaPhone.add(e.visitor_id);
+      else if (k === "laptop") ctaLaptop.add(e.visitor_id);
+      else if (k === "untyped") ctaUntyped.add(e.visitor_id);
     } else if (e.event_name === "handoff_open") sheetOpened.add(e.visitor_id);
     else if (e.event_name === "handoff_success") emailSent.add(e.visitor_id);
   }
+  // Sending yourself the laptop link (e.g. from an /invite or /x page, with no
+  // start press) is a phone start, so Phone + Laptop add up to All.
+  emailSent.forEach((v) => { if (!ctaLaptop.has(v)) ctaPhone.add(v); });
 
   let phoneV = 0, desktopV = 0, untagged = 0;
   pageviewVisitors.forEach((v) => {
@@ -428,7 +433,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   };
   const flagMap = new Map(accounts.map((u) => [u.id, flagsOf(u)]));
   const cohortOf = (list: typeof accounts) => list.map((u) => flagMap.get(u.id)!);
-  const pressedAny = new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped), ...Array.from(emailSent)]);
+  const pressedAny = new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped)]);
   const otherAccounts = accounts.length - siteAccounts.length;
   const accountInfo = (what: string) =>
     `${what}${otherAccounts > 0 ? ` ${otherAccounts} more came from the app, an invite or a typed URL (see By origin).` : ""}`;
@@ -436,7 +441,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     all: buildPath(
       [
         { key: "visitors", label: "Visitors", n: pageviewVisitors.size, info: "Unique people with a pageview in the window." },
-        { key: "start", label: "Pressed Start", n: pressedAny.size, info: "Pressed a start button (phone or laptop), or sent the phone email from the /x landing." },
+        { key: "start", label: "Pressed Start", n: pressedAny.size, info: "Pressed a start button on a phone or laptop, or sent themselves the laptop link. Other buttons (pricing, sign in…) don't count." },
         { key: "account", label: "Account", n: siteAccounts.length, info: accountInfo("Accounts made through xyra.dev (a site button or a phone link).") },
       ],
       cohortOf(siteAccounts),
@@ -446,7 +451,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     phone: buildPath(
       [
         { key: "visitors", label: "Phone visitors", n: phoneV, info: `Visitors tagged as on a phone. ${untagged} visitors from before device tagging are only in All.` },
-        { key: "start", label: "Pressed Start", n: ctaPhone.size, info: "Pressed start on a phone (opens the send-to-laptop sheet)." },
+        { key: "start", label: "Pressed Start", n: ctaPhone.size, info: "Pressed start on a phone (opens the send-to-laptop sheet), or sent themselves the laptop link from another page." },
         { key: "email", label: "Email sent", n: emailSent.size, info: "Sent themselves the laptop link." },
         { key: "laptop_open", label: "Opened on a laptop", n: handoffs.filter((h) => h.laptop_opened_at).length },
         { key: "account", label: "Account", n: handoffAccounts.length, info: "Accounts that carry a phone-link token." },
@@ -527,7 +532,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   pageviewVisitors.forEach((v) => { rowFor(v).visitors++; });
   // The X landing (/x) has its email form inline, with no start button before it,
   // so anyone who sent an email counts as having pressed start.
-  new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped), ...Array.from(emailSent)]).forEach((v) => { rowFor(v).ctaClicks++; });
+  new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped)]).forEach((v) => { rowFor(v).ctaClicks++; });
   for (const h of handoffs) {
     rowForTagged(h.first_utm_content, h.first_utm_source, h.first_utm_campaign, h.visitor_id, () =>
       normalizeSource(h.first_utm_source, h.first_referrer),

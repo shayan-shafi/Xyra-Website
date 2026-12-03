@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { startKind } from "@/lib/startPress";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution, classifySource, referrerHost } from "@/lib/classifySource";
@@ -865,7 +866,9 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
 
   const uniqueVisitors = allVisitors.size;
   const totalSessions = allSessions.size;
-  const ctaClickers = vBy("cta_click");
+  // People who pressed a real Start button or sent themselves the laptop link
+  // (src/lib/startPress.ts), not pricing / sign in / other buttons.
+  const ctaClickers = new Set(windowedEvents.filter((e) => startKind(e) !== null).map((e) => e.visitor_id)).size;
   // successfulSignups = tracked only. Used in every conversion ratio.
   const successfulSignups = trackedSignups;
   const conversionRate = pct(successfulSignups, uniqueVisitors);
