@@ -40,6 +40,7 @@ export async function GET(req: Request) {
     appConnected: data.appConnected,
     totals: { visitors: data.site.visitors.total, ...data.totals },
     unattributed: data.unattributed,
+    unknownBreakdown: data.unknownBreakdown,
     creatives: data.creatives,
   });
 }

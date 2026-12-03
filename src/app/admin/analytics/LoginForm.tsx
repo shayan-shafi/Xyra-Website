@@ -2,7 +2,11 @@
 
 import { useState, FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { Button, Input } from "../_ui";
 
+// Admin password gate (used by every /admin page). Styled with the admin
+// tokens from the layout; behaviour unchanged: POST /api/admin/login, then
+// refresh so the page re-runs its server-side cookie check.
 export default function LoginForm() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -22,40 +26,47 @@ export default function LoginForm() {
       if (res.ok) {
         router.refresh();
       } else {
-        setError("Invalid password.");
+        setError("Wrong password");
       }
     } catch {
-      setError("Something went wrong. Try again.");
+      setError("Couldn't reach the server. Try again.");
     } finally {
       setLoading(false);
     }
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex items-center justify-center" style={{ fontFamily: "system-ui, -apple-system, sans-serif" }}>
-      <div className="bg-white rounded-2xl shadow-sm border border-gray-200 p-8 w-full max-w-sm">
-        <h1 className="text-xl font-semibold text-gray-900 mb-1">Analytics Dashboard</h1>
-        <p className="text-sm text-gray-500 mb-6">Enter your admin password to continue.</p>
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <input
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Password"
-            autoFocus
-            className="w-full px-4 py-2.5 rounded-xl border border-gray-200 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-black/10"
-            required
-          />
-          {error && <p className="text-sm text-red-600">{error}</p>}
-          <button
-            type="submit"
-            disabled={loading}
-            className="w-full py-2.5 rounded-xl bg-black text-white text-sm font-medium hover:bg-gray-800 transition-colors disabled:opacity-50"
-          >
-            {loading ? "Checking…" : "Continue"}
-          </button>
+    <main className="flex min-h-screen items-center justify-center bg-ui-canvas px-4">
+      <div className="w-full max-w-[340px] rounded-[10px] border border-ui-line bg-ui-surface p-6">
+        <p className="flex items-baseline gap-2">
+          <span className="font-serif text-[22px] font-semibold leading-none text-ui-fg">xyra</span>
+          <span className="text-[13px] font-medium text-ui-muted">admin</span>
+        </p>
+        <form onSubmit={handleSubmit} className="mt-5 flex flex-col gap-3">
+          <label className="flex flex-col gap-1.5 text-[13px] font-medium text-ui-fg-2">
+            Password
+            <Input
+              type="password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              autoFocus
+              autoComplete="current-password"
+              aria-invalid={!!error}
+              aria-describedby={error ? "login-error" : undefined}
+              className="h-9 px-3 font-normal"
+              required
+            />
+          </label>
+          {error && (
+            <p id="login-error" className="text-[13px] text-ui-bad" role="alert">
+              {error}
+            </p>
+          )}
+          <Button type="submit" variant="primary" disabled={loading} className="h-9">
+            {loading ? "Checking…" : "Log in"}
+          </Button>
         </form>
       </div>
-    </div>
+    </main>
   );
 }

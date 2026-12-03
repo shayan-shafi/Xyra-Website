@@ -17,7 +17,6 @@ import { isStripeConfigured, stripeDashboardBase, stripeListAll } from "@/lib/st
 // MRR, so a plan or coupon change shows up as if it had always applied.
 
 const DAY = 86_400_000;
-const TZ = "America/Chicago";
 
 export const RANGES = [
   { key: "30", label: "30 days", days: 30 },
@@ -71,6 +70,8 @@ export type RevenueData = {
   arpu: number;
   counts: { paying: number; free: number; trialing: number; pastDue: number; canceling: number };
   window: Totals & { newSubs: number; newMrr: number; churned: number; churnedMrr: number };
+  /** Same-length window just before this one (null for "all"). For period deltas. */
+  prevWindow: Totals | null;
   allTime: Totals;
   mrrSeries: { date: string; mrr: number }[];
   monthly: { month: string; gross: number; refunds: number; net: number }[];
@@ -81,8 +82,8 @@ export type RevenueData = {
 
 // ── helpers ────────────────────────────────────────────────────────────────
 
-const dayFmt = new Intl.DateTimeFormat("en-CA", { timeZone: TZ, year: "numeric", month: "2-digit", day: "2-digit" });
-export const dayKey = (ms: number) => dayFmt.format(new Date(ms)); // YYYY-MM-DD
+import { dayKey } from "../_ui/format"; // YYYY-MM-DD, Chicago
+export { dayKey };
 const sec = (v: unknown) => (typeof v === "number" ? v * 1000 : null);
 
 function monthlyFactor(interval: string | undefined, count: number | undefined): number {
@@ -178,10 +179,13 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
 
   const allTime = emptyTotals();
   const win = { ...emptyTotals(), newSubs: 0, newMrr: 0, churned: 0, churnedMrr: 0 };
+  const prevStart = windowDays ? windowStart - windowDays * DAY : null;
+  const prevWindow = prevStart !== null ? emptyTotals() : null;
   for (const t of txns) {
     if (t.currency !== currency) continue;
     addTxn(allTime, t);
     if (t.created >= windowStart) addTxn(win, t);
+    else if (prevWindow && prevStart !== null && t.created >= prevStart) addTxn(prevWindow, t);
   }
 
   // ── subscriptions
@@ -301,6 +305,7 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
     arpu: paying ? Math.round(mrr / paying) : 0,
     counts,
     window: win,
+    prevWindow,
     allTime,
     mrrSeries,
     monthly: Array.from(monthMap.values()),

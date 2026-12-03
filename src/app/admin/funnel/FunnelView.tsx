@@ -1,0 +1,402 @@
+import type { ReactNode } from "react";
+import { normalizeSource } from "@/lib/analyticsSource";
+import {
+  ActionList,
+  CellStack,
+  DataTable,
+  Details,
+  Fields,
+  Grid,
+  KpiRow,
+  KpiTile,
+  Notice,
+  Overview,
+  Pill,
+  Section,
+  SMALL_N,
+  SourceBadge,
+  Stack,
+  UNKNOWN_LABEL,
+  count,
+  doThis,
+  fmtCompact,
+  fmtDate,
+  fmtDateTime,
+  fmtDuration,
+  fmtInt,
+  fmtOf,
+  fmtPct,
+  sourceLabel,
+  type Column,
+  type Row,
+  type Tone,
+} from "../_ui";
+import { relChange } from "../analytics/metrics";
+import { DIRECT_INFO, UNKNOWN_INFO } from "../analytics/sources";
+import type { CreativeRow, FunnelData, RecentAccount, Source, Step } from "./data";
+import { FunnelSwitch } from "./FunnelSwitch";
+import { FUNNEL_RULES, PENDING_NOTE, funnelActions, siteOnly, type PathFunnel, type PathKey } from "./steps";
+
+// /admin/funnel: where do people fall out between the ad and paying?
+// Server component; FunnelSwitch (All · Phone · Laptop) is the only client
+// piece of its own.
+
+const NO_TAGS = "(no ad tags)";
+
+const ORIGIN: Record<Source, string> = {
+  site: "Site button",
+  handoff: "Phone → laptop link",
+  invite: "Invite code",
+  unknown: "Unknown",
+};
+
+const REACHED_TONE: Record<string, Tone> = {
+  paying: "good",
+  trial: "accent",
+  checkout: "warn",
+  paywall: "warn",
+  "AI connected": "accent",
+};
+
+function rate(n: number, of: number): string {
+  if (of <= 0) return "—";
+  return of < SMALL_N ? fmtOf(n, of) : fmtPct(n / of);
+}
+
+/** Source lists name the unknown bucket in full. */
+const longLabel = (key: string) => (key === "unknown" ? UNKNOWN_LABEL : sourceLabel(key));
+
+/** A creative row's source key: the untagged key carries it; tagged rows normalise their raw utm_source. */
+function creativeSource(r: CreativeRow): string {
+  if (r.key.startsWith(NO_TAGS)) return r.key.slice(NO_TAGS.length).replace(/^ · /, "") || "direct";
+  return normalizeSource(r.source);
+}
+
+function Steps({ steps }: { steps: Step[] }) {
+  return (
+    <Fields
+      items={steps.map((s, i) => {
+        const base = i === 0 ? null : s.ofFirst ? steps[0].n : steps[i - 1].n;
+        return {
+          label: s.note ? (
+            <span>
+              {s.label} <span className="text-ui-muted">· {s.note}</span>
+            </span>
+          ) : (
+            s.label
+          ),
+          value: base == null ? fmtInt(s.n) : `${fmtInt(s.n)} · ${rate(s.n, base)}`,
+        };
+      })}
+    />
+  );
+}
+
+function timeline(a: RecentAccount): ReactNode {
+  const v = a.activation;
+  if (!v) {
+    return <p className="text-[13px] text-ui-muted">Activation timeline {PENDING_NOTE}.</p>;
+  }
+  return (
+    <Fields
+      items={[
+        { label: "Tour", value: v.tour_outcome ? `${v.tour_outcome.replace("_", " ")}${v.tour_last_step ? ` (last step ${v.tour_last_step})` : ""}` : "not started" },
+        {
+          label: "First action",
+          value: v.first_action_at
+            ? `${v.first_action_kind ?? "action"} · ${v.time_to_first_action_s != null ? `${fmtDuration(v.time_to_first_action_s)} after sign-up` : fmtDateTime(v.first_action_at)}`
+            : "—",
+        },
+        { label: "AI connected", value: v.first_ai_connected_at ? `${v.first_ai_connected_app ?? "AI"} · ${fmtDate(v.first_ai_connected_at)}` : "—" },
+        { label: "Active days, first week", value: v.active_days_7d != null ? fmtInt(v.active_days_7d) : "—" },
+        { label: "Boards · memories, first week", value: `${fmtInt(v.boards_7d)} · ${fmtInt(v.memories_7d)}` },
+        { label: "Last seen", value: fmtDateTime(v.last_seen_at) },
+        { label: "Signed up with", value: [v.signup_method, v.platform].filter(Boolean).join(" · ") || "—" },
+      ]}
+    />
+  );
+}
+
+function accountDetail(a: RecentAccount): ReactNode {
+  return (
+    <Stack>
+      <div className="flex flex-wrap items-center gap-2">
+        <Pill tone={REACHED_TONE[a.reached] ?? "neutral"}>{a.reached}</Pill>
+        {a.internal && <Pill>team</Pill>}
+      </div>
+      <Fields
+        items={[
+          { label: "Made", value: fmtDateTime(a.createdAt) },
+          { label: "Came in through", value: ORIGIN[a.source] },
+          { label: "Source", value: <SourceBadge source={a.sourceKey} long /> },
+          ...(a.unknownReason ? [{ label: "Best guess", value: a.unknownReason }] : []),
+          { label: "Creative", value: a.creative ?? "—", mono: !!a.creative },
+          { label: "Finished the tour", value: a.flags.tourDone ? "yes" : "no" },
+          { label: "AI connected", value: a.flags.ai ? "yes" : "no" },
+        ]}
+      />
+      <div>
+        <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Activation</h3>
+        {timeline(a)}
+      </div>
+    </Stack>
+  );
+}
+
+export default function FunnelView({ data: d }: { data: FunnelData }) {
+  const app = d.appConnected;
+  const t = d.totals;
+  const visitors = d.site.visitors;
+  const siteAccounts = d.unattributed.siteAccounts;
+  const prev = d.prev;
+  const days = prev ? Math.round((Date.parse(d.window.endIso ?? new Date(d.generatedAt).toISOString()) - Date.parse(d.window.startIso!)) / 86_400_000) : 0;
+  const vs = prev ? `vs prev ${d.window.preset === "custom" ? `${days}d` : d.window.preset}` : undefined;
+
+  // Without the app database the account steps are unknown, not zero.
+  const paths: Record<PathKey, PathFunnel> = app
+    ? d.paths
+    : { all: siteOnly(d.paths.all), phone: siteOnly(d.paths.phone), laptop: siteOnly(d.paths.laptop) };
+
+  // ── Do this ───────────────────────────────────────────────────────────
+  const actions = doThis(
+    ...funnelActions({
+      paths: [d.paths.all, d.paths.phone, d.paths.laptop],
+      cohort: d.cohort,
+      creatives: d.creatives.map((c) => ({ key: c.key, visitors: c.visitors, accounts: c.accounts, untagged: c.key.startsWith(NO_TAGS) })),
+      appConnected: app,
+      nowMs: d.generatedAt,
+    }),
+  );
+
+  // ── tables ────────────────────────────────────────────────────────────
+  const originCols: Column[] = [
+    { key: "origin", header: "Came in through", sortable: true },
+    { key: "accounts", header: "Accounts", numeric: true, sortable: true },
+    { key: "tour", header: "Tour done", numeric: true, sortable: true, hideBelow: "sm" },
+    { key: "ai", header: "AI connected", numeric: true, sortable: true },
+    { key: "paying", header: "Paying", numeric: true, sortable: true, hideBelow: "sm" },
+  ];
+  const originRows: Row[] = d.byOrigin
+    .filter((o) => app && (o.accounts > 0 || o.origin === "site"))
+    .map((o) => ({
+      id: o.origin,
+      cells: {
+        origin: (
+          <CellStack
+            primary={o.origin === "unknown" ? <SourceBadge source="unknown" label={UNKNOWN_LABEL} /> : ORIGIN[o.origin]}
+            secondary={o.origin === "unknown" ? d.unknownBreakdown.slice(0, 3).map((b) => `${b.reason} ${b.count}`).join(" · ") : undefined}
+          />
+        ),
+        accounts: fmtInt(o.accounts),
+        tour: rate(o.tour, o.accounts),
+        ai: rate(o.ai, o.accounts),
+        paying: rate(o.paying, o.accounts),
+      },
+      sort: { origin: ORIGIN[o.origin], accounts: o.accounts, tour: o.tour, ai: o.ai, paying: o.paying },
+      ...(o.origin === "unknown" && d.unknownBreakdown.length
+        ? {
+            detail: (
+              <Stack>
+                <p className="text-[13px] text-ui-fg-2">{UNKNOWN_INFO}</p>
+                <Fields items={d.unknownBreakdown.map((b) => ({ label: b.reason, value: fmtInt(b.count) }))} />
+              </Stack>
+            ),
+            detailTitle: UNKNOWN_LABEL,
+            detailSubtitle: "Best guess from what the app stored",
+          }
+        : {}),
+    }));
+
+  const latestCols: Column[] = [
+    { key: "when", header: "Made", sortable: true },
+    { key: "who", header: "Account", sortable: true },
+    { key: "source", header: "Source", sortable: true, hideBelow: "sm" },
+    { key: "reached", header: "Got to", sortable: true },
+  ];
+  const latestRows: Row[] = d.recent.map((a) => ({
+    id: a.id,
+    muted: a.internal,
+    cells: {
+      when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDateTime(a.createdAt)}</span>,
+      who: <CellStack primary={a.email || a.id.slice(0, 8)} secondary={a.creative ?? undefined} />,
+      source: <SourceBadge source={a.sourceKey} long />,
+      reached: <Pill tone={REACHED_TONE[a.reached] ?? "neutral"}>{a.reached}</Pill>,
+    },
+    sort: { when: a.createdAt, who: a.email, source: a.sourceKey, reached: a.reached },
+    detail: accountDetail(a),
+    detailTitle: a.email || "Account",
+    detailSubtitle: fmtDateTime(a.createdAt),
+  }));
+
+  const creativeCols: Column[] = [
+    { key: "creative", header: "Creative (utm_content)", sortable: true },
+    { key: "visitors", header: "Visitors", numeric: true, sortable: true },
+    { key: "starts", header: "Pressed Start", numeric: true, sortable: true, hideBelow: "sm" },
+    { key: "emails", header: "Emails", numeric: true, sortable: true, hideBelow: "md" },
+    { key: "accounts", header: "Accounts", numeric: true, sortable: true },
+    { key: "conv", header: "Visit → acct", numeric: true, sortable: true, hideBelow: "sm" },
+    { key: "ai", header: "AI connected", numeric: true, sortable: true, hideBelow: "md" },
+    { key: "paid", header: "Paid", numeric: true, sortable: true, hideBelow: "md" },
+  ];
+  const creativeRows: Row[] = d.creatives.map((r) => {
+    const untagged = r.key.startsWith(NO_TAGS);
+    const src = creativeSource(r);
+    return {
+      id: r.key,
+      muted: untagged,
+      cells: {
+        creative: untagged ? (
+          <CellStack primary={<span className="text-ui-fg-2">No ad tags</span>} secondary={longLabel(src)} />
+        ) : (
+          <CellStack primary={<span className="font-mono text-[12px]">{r.key}</span>} secondary={[longLabel(src), r.campaign].filter(Boolean).join(" · ")} />
+        ),
+        visitors: fmtInt(r.visitors),
+        starts: fmtInt(r.ctaClicks),
+        emails: fmtInt(r.emails),
+        accounts: fmtInt(r.accounts),
+        conv: rate(r.accounts, r.visitors),
+        ai: fmtInt(r.activated),
+        paid: fmtInt(r.paid),
+      },
+      sort: {
+        creative: untagged ? `~${r.key}` : r.key,
+        visitors: r.visitors,
+        starts: r.ctaClicks,
+        emails: r.emails,
+        accounts: r.accounts,
+        conv: r.visitors ? r.accounts / r.visitors : null,
+        ai: r.activated,
+        paid: r.paid,
+      },
+    };
+  });
+  const tagged = d.creatives.filter((c) => !c.key.startsWith(NO_TAGS)).length;
+
+  const visitorsChange = prev ? relChange(visitors.total, prev.visitors) : null;
+  const ct = (iso: string | null) => (iso ? fmtDateTime(iso) : "the next deploy");
+
+  return (
+    <>
+      {d.window.error && <Notice tone="warn">{d.window.error} Showing the last 30 days.</Notice>}
+      {!app && (
+        <Notice tone="warn" more={<p>Set APP_SUPABASE_SERVICE_ROLE_KEY (the app project&apos;s service-role key) in this environment.</p>}>
+          App database not connected: account, activation and paying steps read 0.
+        </Notice>
+      )}
+
+      <Overview
+        kpis={
+          <KpiRow>
+            <KpiTile
+              label="Visitors"
+              value={<span title={fmtInt(visitors.total)}>{fmtCompact(visitors.total)}</span>}
+              info="Unique people with a pageview on xyra.dev in this period."
+              delta={
+                prev
+                  ? visitorsChange != null
+                    ? { value: visitorsChange, format: "pct", base: visitors.total + prev.visitors, vs }
+                    : { value: visitors.total - prev.visitors, base: visitors.total, vs }
+                  : undefined
+              }
+              foot={`${fmtInt(visitors.phone)} phone · ${fmtInt(visitors.desktop)} laptop`}
+            />
+            <KpiTile
+              label="Accounts"
+              value={app ? fmtInt(t.accounts) : "—"}
+              info="Every account made in this period, any origin. The funnel's Account step counts only the ones made through xyra.dev."
+              delta={app && prev ? { value: t.accounts - prev.accounts, base: t.accounts + prev.accounts, vs } : undefined}
+              foot={app ? `${rate(siteAccounts, visitors.total)} visit → account` : "App database not connected"}
+            />
+            <KpiTile
+              label="Activated"
+              value={app ? fmtInt(t.activated) : "—"}
+              info={`Accounts from this period with an AI connected by now. Source: ${d.activationLive ? "the app's activation view" : "the first MCP token (activation view not live yet)"}.`}
+              delta={app && prev ? { value: t.activated - prev.activated, base: t.activated + prev.activated, vs } : undefined}
+              foot={app ? `${fmtOf(t.activated, t.accounts)} accounts` : "App database not connected"}
+            />
+            <KpiTile
+              label="Paying"
+              value={app ? fmtInt(t.paying) : "—"}
+              info="Accounts from this period with an active paid subscription now."
+              foot={app ? `${rate(t.paying, t.accounts)} of accounts` : "App database not connected"}
+            />
+          </KpiRow>
+        }
+        actions={<ActionList items={actions} empty="Nothing needs you: no step is losing people and every creative is converting" />}
+      />
+
+      <Stack>
+        <FunnelSwitch
+          paths={paths}
+          info={`Site steps count this period; later steps follow the accounts made in it, to wherever they are now. ▼ marks the biggest loss after Pressed Start (people, not %). Steps marked "not live yet" ${PENDING_NOTE}.`}
+        />
+
+        <Grid>
+          <Section
+            title="By origin"
+            info={`All accounts from this period, including the ones the funnel can't see. ${UNKNOWN_INFO}`}
+            aside={count(t.accounts, "account")}
+            flush
+          >
+            <DataTable columns={originCols} rows={originRows} empty={app ? "No accounts in this period" : "App database not connected"} caption="Accounts by origin" />
+          </Section>
+          <Section id="latest" title="Latest accounts" aside={d.recent.length ? `newest ${d.recent.length}` : undefined} flush>
+            <DataTable
+              columns={latestCols}
+              rows={latestRows}
+              defaultSort={{ key: "when", dir: "desc" }}
+              limit={8}
+              empty={app ? "No accounts in this period" : "App database not connected"}
+              caption="Latest accounts"
+            />
+          </Section>
+        </Grid>
+
+        <div id="creatives" className="scroll-mt-16">
+          <Details label="By creative" hint={`${count(tagged, "creative")} · ${fmtOf(d.unattributed.withoutAdTags, d.unattributed.siteAccounts)} site accounts without ad tags`}>
+            <div className="-mx-4 sm:-mx-5">
+              <DataTable
+                columns={creativeCols}
+                rows={creativeRows}
+                defaultSort={{ key: "accounts", dir: "desc" }}
+                limit={12}
+                empty="No traffic in this period"
+                caption="Funnel by creative"
+              />
+            </div>
+            <p className="mt-2 text-[12px] text-ui-muted">
+              A visitor counts under the first ad tag seen in this period; untagged rows use the shared source model, so they match Analytics. Paid traffic should be
+              under 20% untagged. Rule: ≥ {FUNNEL_RULES.creativeMinVisits} visits and 0 accounts flags a creative.
+            </p>
+          </Details>
+        </div>
+
+        <Details label="Phone → laptop, step by step" hint={`${fmtInt(d.site.visitors.phone)} phone visitors`}>
+          <Steps steps={d.site.phone} />
+        </Details>
+
+        <Details label="In the app, every account" hint={app ? count(t.accounts, "account") : "not connected"}>
+          {app ? <Steps steps={d.app} /> : <p className="text-[13px] text-ui-muted">App database not connected.</p>}
+        </Details>
+
+        <Details label="How these numbers are counted">
+          <ul className="list-disc space-y-1 pl-4 text-[13px] text-ui-fg-2">
+            <li>Site steps count events inside the period; app steps follow the accounts made in it.</li>
+            <li>Each step counts everyone who reached it, so a step can be bigger than the one before (skipping the tour doesn&apos;t block connecting an AI).</li>
+            <li>{DIRECT_INFO}</li>
+            <li>{UNKNOWN_INFO}</li>
+            <li>
+              Phone/laptop tags on site events start {ct(d.deviceTaggedSince)}; {fmtInt(visitors.untagged)} earlier visitors are only in All.
+              {d.site.ctaUntyped > 0 && ` ${fmtInt(d.site.ctaUntyped)} presses predate the phone/laptop split.`}
+            </li>
+            <li>
+              Tour finished, first action, skipped, came back: {d.activationLive ? "the app's user_activation_v1 view" : `firstrun_done for the tour; the rest ${PENDING_NOTE} (user_activation_v1)`}.
+              AI connected: {d.activationLive ? "the view" : "the first MCP token that isn't the phone widget"}.
+            </li>
+            <li>Paywall and checkout are web events from 2026-11-15. Team and test accounts are {d.includeInternal ? "included" : "left out"}.</li>
+          </ul>
+        </Details>
+      </Stack>
+    </>
+  );
+}

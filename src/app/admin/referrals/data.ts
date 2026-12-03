@@ -1,5 +1,7 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
+import { isExcluded } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 // Data layer for /admin/referrals (2026-11-30): who is bringing who into xyra.
@@ -18,11 +20,6 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 //   handoff_requests  phones that asked for the link by email (invite_code)
 // and, per account, the app's agent_tokens (connected an AI) + memory_usage_all.
 
-const INTERNAL_DOMAINS = ["xyraconsult.com"];
-const INTERNAL_EMAILS = new Set(
-  (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
-);
-const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`));
 
 export type Person = { id: string; name: string | null; email: string; joinedAt: string | null; internal: boolean };
 
@@ -36,10 +33,14 @@ export type InviterRow = {
   friends: Person[];
 };
 
+export type JoinKind = "friend" | "promo" | "trial";
+
 export type JoinRow = {
   at: string;
   person: Person;
-  kind: "friend" | "promo" | "trial";
+  kind: JoinKind;
+  /** Friend joins only: whose invite link it was (null for promo/trial or a deleted inviter). */
+  inviterId: string | null;
   via: string; // inviter's name/email, the promo label, or the trial code's days
   code: string;
   gives: string;
@@ -55,6 +56,18 @@ export type CodeRow = {
   active: boolean;
   lastUsedAt: string | null;
 };
+
+/**
+ * What the app recorded when it tried the code (user_metadata.invite_redeemed),
+ * sorted into what it means for us:
+ *   fix      worth a look: the friend should probably have got the bonus
+ *            (inviter out of invites, a code that matches nothing, an unknown answer)
+ *   expected the app was right to refuse (own code, already had one, account too old,
+ *            or a trial code, which waits in the upgrade card by design)
+ *   pending  not tried yet: they haven't opened the workspace
+ */
+export type UnclaimedVerdict = "fix" | "expected" | "pending";
+export type UnclaimedRow = { person: Person; code: string; outcome: string; reason: string; verdict: UnclaimedVerdict };
 
 export type FunnelPerson = { person: Person; path: string; ais: string[]; memories: number; bonus: boolean };
 
@@ -75,9 +88,9 @@ export type InviteFunnel = {
   people: FunnelPerson[];
 };
 
-export type UnclaimedRow = { person: Person; code: string; outcome: string };
 
 export type ReferralsData = {
+  generatedAt: number;
   linksMade: number;
   inviters: number;
   friendJoins: number;
@@ -90,9 +103,10 @@ export type ReferralsData = {
   funnels: InviteFunnel[];
 };
 
-type AuthUser = { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown> };
+export type AuthUser = { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown> };
 
-async function authUsers(): Promise<AuthUser[]> {
+/** Every account in the app (auth admin API, 1000 a page). Also read by /admin/codes. */
+export async function authUsers(): Promise<AuthUser[]> {
   const app = supabaseAppAdmin!;
   const all: AuthUser[] = [];
   for (let page = 1; ; page++) {
@@ -107,22 +121,50 @@ async function authUsers(): Promise<AuthUser[]> {
   return all;
 }
 
+// Shared promo codes and who used them: one query each, also read by /admin/codes.
+export type PromoCodeRow = {
+  code: string;
+  label: string;
+  bonus_memories: number;
+  max_uses: number | null;
+  active: boolean;
+  sponsor?: boolean;
+  club?: boolean;
+  created_at: string | null;
+};
+export type PromoRedemptionRow = { user_id: string; code: string; redeemed_at: string };
+
+export function fetchPromoCodes(): Promise<PromoCodeRow[]> {
+  const app = supabaseAppAdmin!;
+  return fetchAll<PromoCodeRow>(
+    (f, t) => app.from("promo_codes").select("code, label, bonus_memories, max_uses, active, sponsor, club, created_at").order("code").range(f, t),
+    "referrals/promo_codes",
+  );
+}
+
+export function fetchPromoRedemptions(): Promise<PromoRedemptionRow[]> {
+  const app = supabaseAppAdmin!;
+  return fetchAll<PromoRedemptionRow>(
+    (f, t) => app.from("promo_redemptions").select("user_id, code, redeemed_at").order("user_id").range(f, t),
+    "referrals/promo_redemptions",
+  );
+}
+
 const maxStr = (a: string | null, b: string) => (!a || b > a ? b : a);
 
 export async function fetchReferralsData(): Promise<ReferralsData | null> {
   const app = supabaseAppAdmin;
   if (!app) return null;
 
-  const [users, profiles, inviteCodes, inviteRedemptions, promoCodes, promoRedemptions, trialCodes, trialRedemptions] = await Promise.all([
+  const [hidden, users, profiles, inviteCodes, inviteRedemptions, promoCodes, promoRedemptions, trialCodes, trialRedemptions] = await Promise.all([
+    loadHiddenPeople(),
     authUsers(),
     fetchAll<{ auth_id: string | null; name: string | null }>((f, t) => app.from("users").select("auth_id, name").range(f, t), "referrals/users"),
     fetchAll<{ user_id: string; code: string; max_uses: number }>((f, t) => app.from("invite_codes").select("user_id, code, max_uses").range(f, t), "referrals/invite_codes"),
     fetchAll<{ invitee_id: string; inviter_id: string | null; code: string; redeemed_at: string }>((f, t) =>
       app.from("invite_redemptions").select("invitee_id, inviter_id, code, redeemed_at").range(f, t), "referrals/invite_redemptions"),
-    fetchAll<{ code: string; label: string; bonus_memories: number; max_uses: number | null; active: boolean; sponsor?: boolean }>((f, t) =>
-      app.from("promo_codes").select("code, label, bonus_memories, max_uses, active, sponsor").range(f, t), "referrals/promo_codes"),
-    fetchAll<{ user_id: string; code: string; redeemed_at: string }>((f, t) =>
-      app.from("promo_redemptions").select("user_id, code, redeemed_at").range(f, t), "referrals/promo_redemptions"),
+    fetchPromoCodes(),
+    fetchPromoRedemptions(),
     fetchAll<{ code: string; days: number; active: boolean }>((f, t) => app.from("trial_codes").select("code, days, active").range(f, t), "referrals/trial_codes"),
     fetchAll<{ user_id: string; code: string; days: number; redeemed_at: string }>((f, t) =>
       app.from("trial_redemptions").select("user_id, code, days, redeemed_at").range(f, t), "referrals/trial_redemptions"),
@@ -134,7 +176,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
   for (const u of users) {
     const email = (u.email ?? "").toLowerCase();
     const metaName = typeof u.user_metadata?.name === "string" ? (u.user_metadata.name as string).trim() : "";
-    people.set(u.id, { id: u.id, name: nameOf.get(u.id) ?? (metaName || null), email, joinedAt: u.created_at, internal: isInternal(email) });
+    people.set(u.id, { id: u.id, name: nameOf.get(u.id) ?? (metaName || null), email, joinedAt: u.created_at, internal: isExcluded(email, hidden, u.id) });
   }
   const person = (id: string | null): Person =>
     (id && people.get(id)) || { id: id ?? "", name: null, email: id ? "(deleted account)" : "(unknown)", joinedAt: null, internal: false };
@@ -171,6 +213,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
       at: r.redeemed_at,
       person: person(r.invitee_id),
       kind: "friend" as const,
+      inviterId: r.inviter_id,
       via: r.inviter_id ? short(person(r.inviter_id)) : "(deleted account)",
       code: r.code,
       gives: "+50 memories",
@@ -179,6 +222,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
       at: r.redeemed_at,
       person: person(r.user_id),
       kind: "promo" as const,
+      inviterId: null,
       via: promoByCode.get(r.code)?.label ?? r.code,
       code: r.code,
       gives: `+${promoByCode.get(r.code)?.bonus_memories ?? 50} memories`,
@@ -187,6 +231,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
       at: r.redeemed_at,
       person: person(r.user_id),
       kind: "trial" as const,
+      inviterId: null,
       via: "trial code",
       code: r.code,
       gives: `${r.days} days unlimited`,
@@ -210,6 +255,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
   ].sort((a, b) => Number(b.active) - Number(a.active) || b.uses - a.uses || a.code.localeCompare(b.code));
 
   // ── Codes carried at sign-up that never turned into a bonus ──────────────
+  const trialCodeSet = new Set(trialCodes.map((t) => t.code.trim().toUpperCase()));
   const claimed = new Set([...inviteRedemptions.map((r) => r.invitee_id), ...promoRedemptions.map((r) => r.user_id), ...trialRedemptions.map((r) => r.user_id)]);
   const OUTCOME: Record<string, string> = {
     bad_code: "not a friend or promo code (a trial code waits in the upgrade card)",
@@ -222,13 +268,27 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     .filter((u) => typeof u.user_metadata?.invite_code === "string" && !claimed.has(u.id))
     .map((u) => {
       const why = String(u.user_metadata?.invite_redeemed ?? "");
-      return { person: person(u.id), code: String(u.user_metadata?.invite_code), outcome: OUTCOME[why] ?? (why ? why : "not tried yet (hasn't opened the workspace)") };
+      const code = String(u.user_metadata?.invite_code);
+      const isTrial = trialCodeSet.has(code.trim().toUpperCase());
+      const verdict: UnclaimedVerdict = !why
+        ? "pending"
+        : why === "own_code" || why === "already" || why === "too_old" || (why === "bad_code" && isTrial)
+          ? "expected"
+          : "fix";
+      return {
+        person: person(u.id),
+        code,
+        reason: why,
+        verdict,
+        outcome: why === "bad_code" && isTrial ? "a trial code (waits in the upgrade card)" : OUTCOME[why] ?? (why ? why : "not tried yet (hasn't opened the workspace)"),
+      };
     })
     .sort((a, b) => (b.person.joinedAt ?? "").localeCompare(a.person.joinedAt ?? ""));
 
   const funnels = await inviteFunnels(users, promoCodes, promoRedemptions, person);
 
   return {
+    generatedAt: Date.now(),
     linksMade: inviteCodes.length,
     inviters: inviterRows.length,
     friendJoins: inviteRedemptions.length,
@@ -240,6 +300,31 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     unclaimed,
     funnels,
   };
+}
+
+// ── Period helpers (pure; the page picks the window, these do the counting) ──
+
+export const RANGES = [
+  { key: "30", days: 30, label: "Last 30 days" },
+  { key: "90", days: 90, label: "Last 90 days" },
+  { key: "all", days: null, label: "All time" },
+] as const;
+export type RangeKey = (typeof RANGES)[number]["key"];
+
+export type PeriodCounts = { friend: number; promo: number; trial: number; inviters: number };
+
+/** Joins with `start <= at < end` (ms), by kind, plus how many distinct people's links brought a friend. */
+export function countJoins(joins: JoinRow[], start: number, end: number): PeriodCounts {
+  const c: PeriodCounts = { friend: 0, promo: 0, trial: 0, inviters: 0 };
+  const inviters = new Set<string>();
+  for (const j of joins) {
+    const t = Date.parse(j.at);
+    if (!(t >= start && t < end)) continue;
+    c[j.kind]++;
+    if (j.kind === "friend" && j.inviterId) inviters.add(j.inviterId);
+  }
+  c.inviters = inviters.size;
+  return c;
 }
 
 // ── Invite page funnel: scan → tap → account → connected an AI ────────────

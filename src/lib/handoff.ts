@@ -16,8 +16,10 @@
 // Email copy lives here. Shayan approves any change to it before it ships.
 
 import { randomBytes } from "crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { resend } from "@/lib/resend";
 import { APP_ORIGIN, SITE_URL } from "@/lib/site";
+import { SIGNUP_ATTRIBUTION_KEYS, isUuid, signupAttributionParams } from "@/lib/classifySource";
 
 export const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
 
@@ -62,8 +64,17 @@ export function stopLinkFor(token: string): string {
   return `${SITE_URL}/api/handoff/stop?t=${token}`;
 }
 
-/** Where /l/<token> sends a laptop: app sign-up, carrying the token and the visit's UTM tags. */
-export function appSignupUrl(row: Pick<HandoffRow, "token" | "first_utm_source" | "first_utm_medium" | "first_utm_campaign" | "first_utm_content" | "invite_code">, n: string | null): string {
+/**
+ * Where /l/<token> sends a laptop: app sign-up, carrying the token, the invite
+ * code it was sent from, the visit's UTM tags (last touch, as stored on the
+ * row) and the phone visit's first-touch params (ft_*, ft_vid, lt_ref; see
+ * handoffAttribution).
+ */
+export function appSignupUrl(
+  row: Pick<HandoffRow, "token" | "first_utm_source" | "first_utm_medium" | "first_utm_campaign" | "first_utm_content" | "invite_code">,
+  n: string | null,
+  firstTouch: [string, string][] = [],
+): string {
   const p = new URLSearchParams({ src: "site_handoff", h: row.token });
   if (n) p.set("he", n);
   if (row.invite_code) p.set("invite", row.invite_code);
@@ -74,7 +85,67 @@ export function appSignupUrl(row: Pick<HandoffRow, "token" | "first_utm_source" 
     ["utm_content", row.first_utm_content],
   ];
   for (const [k, v] of utm) if (v) p.set(k, v);
+  for (const [k, v] of firstTouch) if (k.startsWith("ft_") || k === "lt_ref") p.set(k, v);
   return `${APP_ORIGIN}/create-account?${p.toString()}`;
+}
+
+/** Keeps only the contract's keys with short string values (the phone sent it; never trusted further). */
+export function cleanAttribution(raw: unknown): Record<string, string> | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const out: Record<string, string> = {};
+  for (const k of SIGNUP_ATTRIBUTION_KEYS) {
+    const v = (raw as Record<string, unknown>)[k];
+    if (typeof v === "string" && v.trim() && v.length <= 256) out[k] = v.trim();
+  }
+  if (out.ft_vid && !isUuid(out.ft_vid)) delete out.ft_vid;
+  return Object.keys(out).length ? out : null;
+}
+
+type FirstEvent = {
+  path: string | null;
+  referrer: string | null;
+  utm_source: string | null;
+  utm_medium: string | null;
+  utm_campaign: string | null;
+  utm_content: string | null;
+  metadata: Record<string, unknown> | null;
+  created_at: string;
+};
+
+/**
+ * The phone visit's first-touch params for the laptop's sign-up link:
+ * 1. what the phone sent with the email request (handoff_requests.attribution,
+ *    supabase/migrations/2026-12-02-handoff-attribution.sql), else
+ * 2. rebuilt from the phone visitor's earliest tracked event (requests made
+ *    before that column existed), plus ft_vid. Read-only.
+ */
+export async function handoffAttribution(
+  db: SupabaseClient,
+  row: { visitor_id: string | null; attribution?: unknown; first_referrer?: string | null; first_landing_page?: string | null },
+): Promise<[string, string][]> {
+  const stored = cleanAttribution(row.attribution);
+  if (stored) return Object.entries(stored);
+  if (!row.visitor_id || !isUuid(row.visitor_id)) return [];
+  let first: FirstEvent | null = null;
+  try {
+    const { data } = await db
+      .from("analytics_events")
+      .select("path, referrer, utm_source, utm_medium, utm_campaign, utm_content, metadata, created_at")
+      .eq("visitor_id", row.visitor_id)
+      .order("created_at", { ascending: true })
+      .limit(1);
+    first = ((data ?? [])[0] as FirstEvent | undefined) ?? null;
+  } catch {
+    /* never in the way of the redirect */
+  }
+  const clid = typeof first?.metadata?.clid === "string" ? first.metadata.clid.split(",") : [];
+  return signupAttributionParams({
+    first: first
+      ? { ...first, landing_page: first.path, at: first.created_at, click_ids: clid }
+      : { referrer: row.first_referrer ?? null, landing_page: row.first_landing_page ?? null },
+    last: null,
+    visitorId: row.visitor_id,
+  });
 }
 
 // ── copy ────────────────────────────────────────────────────────────────

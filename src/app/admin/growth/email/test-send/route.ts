@@ -3,6 +3,7 @@ import { resend } from "@/lib/resend";
 import { isAdminRequest } from "@/lib/adminApiAuth";
 import { getGrowthTemplate, resolveSenderFrom } from "@/lib/growthEmailTemplates";
 import { isValidEmail } from "@/lib/emailValidation";
+import { isTeamInbox } from "@/lib/teamAccounts";
 
 // ── Test send ────────────────────────────────────────────────────────────────
 // Renders a template and sends it ONLY to internal/admin recipients (from env),
@@ -18,7 +19,9 @@ function internalRecipients(): string[] {
     process.env.DAILY_SIGNUPS_RECIPIENTS ||
     "";
   // Exclude malformed addresses before any send (same rule as the real-send route).
-  return raw.split(",").map(e => e.trim()).filter(e => isValidEmail(e));
+  // Test sends only ever go to the founders' work inboxes (Cole 2026-12-03:
+  // "just me and Shay"), whatever else the env var lists.
+  return raw.split(",").map(e => e.trim()).filter(e => isValidEmail(e) && isTeamInbox(e));
 }
 
 function serializeError(err: unknown): Record<string, unknown> {

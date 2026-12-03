@@ -1,6 +1,9 @@
 "use client";
 
-import { useEffect, useLayoutEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import Link from "next/link";
+import { Laptop, Smartphone } from "lucide-react";
 import {
   GROWTH_TEMPLATES,
   getGrowthTemplate,
@@ -9,30 +12,81 @@ import {
   defaultSections,
   resolveSections,
   missingPlaceholders,
-  parseGallery,
-  serializeGallery,
   PER_RECIPIENT_KEYS,
   type PlaceholderDef,
-  type GalleryImage,
 } from "@/lib/growthEmailTemplates";
+import {
+  ActionList,
+  Button,
+  ButtonLink,
+  Chip,
+  ConfirmButton,
+  Details,
+  EmptyState,
+  Field,
+  Fields,
+  InfoTip,
+  Input,
+  KpiRow,
+  KpiTile,
+  Notice,
+  Overview,
+  Pill,
+  Segmented,
+  Select,
+  Skeleton,
+  Stack,
+  StatusLine,
+  Step,
+  count,
+  cx,
+  doThis,
+  fmtAgo,
+  fmtCompact,
+  fmtInt,
+  type Action,
+  type Status,
+} from "../../_ui";
+import type { EmailOpsData } from "./data";
+import { AutoTextarea, ImageField, ImageGalleryField } from "./fields";
+import { AUDIENCES, DEFAULT_SKIP_DAYS, type AudienceKey } from "./audiences";
+import { SentHistory } from "./Sent";
 
-const RECIPIENTS_KEY = "xyra_growth_recipients";
+// Email Ops: send the right email to the right people, safely.
+//   Top band: last send · reachable · didn't get it · sending on/off, then Do this.
+//   Composer: 1 Who · 2 Write · 3 Check (left) | sticky preview + 4 Send (right).
+//   Sent: every send (row → who got it) + look up one person (Sent.tsx).
+// Every network call here is user-initiated. Send = dry run ("Check
+// recipients") → type the template's phrase → danger button showing the
+// count. Test send, reset, AI draft, group load-over, clear and image upload
+// all ask first. The server routes keep every guard (kill switch, dry-run
+// token, confirm phrase, idempotency, caps); this file only adds UI confirms.
+
+const RECIPIENTS_KEY = "xyra_growth_recipients"; // written by Users / Growth / Retention "Email selected"
 const draftKey = (id: string) => `xyra_email_draft_${id}`;
-
-export type RecentRun = { campaignKey: string; templateId: string; subject: string; count: number; at: string };
+const DAY = 86_400_000;
 
 type StagedRecipient = { name: string | null; email: string; refCode: string | null };
 type Draft = { subject: string; values: Record<string, string>; sections: Record<string, boolean> };
 type DryRunResult = {
-  counts: { requested: number; valid: number; willSend: number; skippedDuplicate: number; skippedUnknown: number; skippedInvalid: number; placeholderName: number };
+  counts: { requested: number; valid: number; willSend: number; skippedDuplicate: number; skippedUnknown: number; skippedInvalid: number; skippedExcluded?: number; placeholderName: number };
   willSend: string[];
   skippedDuplicate: string[];
   skippedUnknown: string[];
   skippedInvalid: string[];
+  skippedExcluded?: string[];
   placeholderNameRecipients: string[];
   missingGlobals?: string[];
   inviteFallback?: { code: string | null; people: number; live: boolean } | null;
   dryRunToken?: string;
+};
+type GroupOption = { id: number; name: string; memberCount: number };
+type Area = "who" | "write" | "check" | "send";
+type Busy = "test" | "check" | "send" | "save" | "reset" | "ai" | "group" | "audience" | null;
+
+const TEMPLATE_NAMES: Record<string, string> = {
+  "alpha-invite": "Alpha Invite (retired)",
+  ...Object.fromEntries(GROWTH_TEMPLATES.map((t) => [t.id, t.name])),
 };
 
 function isPerRecipient(key: string): boolean {
@@ -44,329 +98,57 @@ function codeDraft(id: string): Draft {
   return { subject: defaultSubject(tpl), values: defaultValues(tpl), sections: defaultSections(tpl) };
 }
 
-// A textarea that grows with what you write, so a long update is readable
-// while you write it instead of hiding behind a 3-line scroll box.
-function AutoTextarea({ value, onChange, placeholder, className, minRows = 3 }: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  className: string;
-  minRows?: number;
-}) {
-  const ref = useRef<HTMLTextAreaElement>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${el.scrollHeight + 2}px`;
-  }, [value]);
-  return (
-    <textarea
-      ref={ref}
-      rows={minRows}
-      className={`${className} resize-none overflow-hidden leading-relaxed`}
-      value={value}
-      onChange={e => onChange(e.target.value)}
-      placeholder={placeholder}
-    />
-  );
+function people(n: number) {
+  return count(n, "person", "people");
 }
 
-// ── Drag-and-drop image field ───────────────────────────────────────────────
-function ImageField({
-  value,
-  onChange,
-  ready,
-}: {
-  value: string;
-  onChange: (url: string) => void;
-  ready: boolean;
-}) {
-  const [uploading, setUploading] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [drag, setDrag] = useState(false);
-  const inputRef = useRef<HTMLInputElement>(null);
+export default function EmailOps({ data }: { data: EmailOpsData }) {
+  const { config, runs } = data;
+  const router = useRouter();
+  const params = useSearchParams();
 
-  const upload = useCallback(async (file: File) => {
-    setErr(null);
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/admin/growth/email/upload-image", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) onChange(json.url);
-      else setErr(json.error ?? `Upload failed (${res.status})`);
-    } catch (e) {
-      setErr(String(e));
-    } finally {
-      setUploading(false);
-    }
-  }, [onChange]);
-
-  const onDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDrag(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) upload(file);
-  }, [upload]);
-
-  const inputCls = "w-full px-3 py-2 rounded-lg border border-gray-200 text-sm text-gray-800 focus:outline-none focus:border-gray-400 bg-white";
-
-  return (
-    <div>
-      {ready ? (
-        <div
-          onDragOver={e => { e.preventDefault(); setDrag(true); }}
-          onDragLeave={() => setDrag(false)}
-          onDrop={onDrop}
-          onClick={() => inputRef.current?.click()}
-          className={`cursor-pointer rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors ${drag ? "border-gray-900 bg-gray-50" : "border-gray-200 hover:border-gray-400"}`}
-        >
-          {uploading ? (
-            <p className="text-sm text-gray-500">Uploading…</p>
-          ) : (
-            <p className="text-sm text-gray-500">
-              <span className="font-medium text-gray-700">Drag &amp; drop</span> an image, or click to choose. PNG/JPG/WEBP/GIF, max 5&nbsp;MB.
-            </p>
-          )}
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            className="hidden"
-            onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); }}
-          />
-        </div>
-      ) : (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 leading-snug">
-          Image upload needs a one-time setup — create a public Supabase Storage bucket
-          (<span className="font-mono">email-assets</span>, see <span className="font-mono">supabase/setup.sql §10</span>).
-          Until then, paste a public HTTPS image URL below.
-        </div>
-      )}
-
-      <input className={`${inputCls} mt-2`} value={value} onChange={e => onChange(e.target.value)} placeholder="https://… (public HTTPS image URL)" />
-      <p className="text-[11px] text-gray-400 mt-1 leading-snug">Email images must be hosted at a public HTTPS URL — a local file from your computer will not load in an email.</p>
-      {err && <p className="text-xs text-red-600 mt-1">{err}</p>}
-      {value && /^https?:\/\//.test(value) && (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={value} alt="preview" className="mt-2 max-h-32 rounded-lg border border-gray-200" />
-      )}
-    </div>
-  );
-}
-
-// ── Multi-image gallery field ───────────────────────────────────────────────
-// Upload one image at a time (or paste a public HTTPS URL) to build an ordered
-// list. Each entry has optional alt text + caption, can be reordered or removed.
-// The whole list serializes to a JSON string stored in one template value, so it
-// persists through saved drafts (DB values_json or localStorage) with no schema
-// change. The dropzone/placeholder lives here only — it never reaches the email.
-function ImageGalleryField({
-  value,
-  onChange,
-  ready,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  ready: boolean;
-}) {
-  const images = useMemo(() => parseGallery(value), [value]);
-  const [uploading, setUploading] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  const [drag, setDrag] = useState(false);
-  const [manualUrl, setManualUrl] = useState("");
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  // Always re-parse from the latest `value` so concurrent edits never clobber.
-  const commit = useCallback((next: GalleryImage[]) => onChange(serializeGallery(next)), [onChange]);
-  const append = useCallback((img: GalleryImage) => onChange(serializeGallery([...parseGallery(value), img])), [onChange, value]);
-
-  const upload = useCallback(async (file: File) => {
-    setErr(null);
-    setUploading(true);
-    try {
-      const fd = new FormData();
-      fd.append("file", file);
-      const res = await fetch("/admin/growth/email/upload-image", { method: "POST", body: fd });
-      const json = await res.json();
-      if (res.ok && json.url) append({ url: json.url, alt: "", caption: "" });
-      else setErr(json.error ?? `Upload failed (${res.status})`);
-    } catch (e) {
-      setErr(String(e));
-    } finally {
-      setUploading(false);
-    }
-  }, [append]);
-
-  const onDrop = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    setDrag(false);
-    const file = e.dataTransfer.files?.[0];
-    if (file) upload(file);
-  }, [upload]);
-
-  const move = useCallback((i: number, dir: -1 | 1) => {
-    const arr = parseGallery(value);
-    const j = i + dir;
-    if (j < 0 || j >= arr.length) return;
-    [arr[i], arr[j]] = [arr[j], arr[i]];
-    commit(arr);
-  }, [value, commit]);
-
-  const removeAt = useCallback((i: number) => {
-    const arr = parseGallery(value);
-    arr.splice(i, 1);
-    commit(arr);
-  }, [value, commit]);
-
-  const patch = useCallback((i: number, p: Partial<GalleryImage>) => {
-    const arr = parseGallery(value);
-    if (!arr[i]) return;
-    arr[i] = { ...arr[i], ...p };
-    commit(arr);
-  }, [value, commit]);
-
-  const addManual = useCallback(() => {
-    const u = manualUrl.trim();
-    if (!/^https?:\/\//i.test(u)) { setErr("Enter a public HTTPS image URL (starts with https://)."); return; }
-    setErr(null);
-    append({ url: u, alt: "", caption: "" });
-    setManualUrl("");
-  }, [manualUrl, append]);
-
-  const inputCls = "w-full px-3 py-2 rounded-lg border border-gray-200 text-sm text-gray-800 focus:outline-none focus:border-gray-400 bg-white";
-
-  return (
-    <div>
-      {ready ? (
-        <div
-          onDragOver={e => { e.preventDefault(); setDrag(true); }}
-          onDragLeave={() => setDrag(false)}
-          onDrop={onDrop}
-          onClick={() => inputRef.current?.click()}
-          className={`cursor-pointer rounded-xl border-2 border-dashed px-4 py-6 text-center transition-colors ${drag ? "border-gray-900 bg-gray-50" : "border-gray-200 hover:border-gray-400"}`}
-        >
-          {uploading ? (
-            <p className="text-sm text-gray-500">Uploading…</p>
-          ) : (
-            <p className="text-sm text-gray-500">
-              <span className="font-medium text-gray-700">Drag &amp; drop</span> an image, or click to choose. PNG/JPG/WEBP/GIF, max 5&nbsp;MB. Add as many as you like, one at a time.
-            </p>
-          )}
-          <input
-            ref={inputRef}
-            type="file"
-            accept="image/png,image/jpeg,image/webp,image/gif"
-            className="hidden"
-            onChange={e => { const f = e.target.files?.[0]; if (f) upload(f); if (inputRef.current) inputRef.current.value = ""; }}
-          />
-        </div>
-      ) : (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 leading-snug">
-          Image upload needs a one-time setup — create a public Supabase Storage bucket
-          (<span className="font-mono">email-assets</span>, see <span className="font-mono">supabase/setup.sql §10</span>).
-          Until then, paste public HTTPS image URLs below.
-        </div>
-      )}
-
-      <div className="flex gap-2 mt-2">
-        <input
-          className={inputCls}
-          value={manualUrl}
-          onChange={e => setManualUrl(e.target.value)}
-          onKeyDown={e => { if (e.key === "Enter") { e.preventDefault(); addManual(); } }}
-          placeholder="https://… (public HTTPS image URL)"
-        />
-        <button type="button" onClick={addManual} className="shrink-0 px-3 py-2 rounded-lg text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200">Add</button>
-      </div>
-      <p className="text-[11px] text-gray-400 mt-1 leading-snug">Email images must be hosted at a public HTTPS URL — a local file from your computer will not load in an email.</p>
-      {err && <p className="text-xs text-red-600 mt-1">{err}</p>}
-
-      {images.length > 0 && (
-        <ul className="mt-3 space-y-3">
-          {images.map((img, i) => (
-            <li key={`${img.url}-${i}`} className="flex gap-3 rounded-xl border border-gray-200 p-2.5">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={img.url} alt={img.alt || "preview"} className="h-16 w-16 shrink-0 rounded-lg border border-gray-200 object-cover" />
-              <div className="min-w-0 flex-1 space-y-1.5">
-                <input className={inputCls} value={img.alt} onChange={e => patch(i, { alt: e.target.value })} placeholder="Alt text (optional, for accessibility)" />
-                <input className={inputCls} value={img.caption} onChange={e => patch(i, { caption: e.target.value })} placeholder="Caption (optional, shown under the image)" />
-              </div>
-              <div className="flex shrink-0 flex-col items-center gap-1">
-                <button type="button" onClick={() => move(i, -1)} disabled={i === 0} className="px-2 py-0.5 rounded text-xs text-gray-500 hover:bg-gray-100 disabled:opacity-30" title="Move up">↑</button>
-                <button type="button" onClick={() => move(i, 1)} disabled={i === images.length - 1} className="px-2 py-0.5 rounded text-xs text-gray-500 hover:bg-gray-100 disabled:opacity-30" title="Move down">↓</button>
-                <button type="button" onClick={() => removeAt(i)} className="px-2 py-0.5 rounded text-xs text-red-500 hover:bg-red-50" title="Remove">✕</button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {images.length >= 2 && (
-        <p className="text-[11px] text-gray-400 mt-2 leading-snug">Two images render side by side (stacking on mobile); three or more stack vertically.</p>
-      )}
-    </div>
-  );
-}
-
-export default function EmailOps({
-  sendsEnabled,
-  hasInternalRecipients,
-  internalRecipients,
-  imageUploadReady,
-  aiDraftReady,
-  growthFromEmail,
-  usingFallbackSender,
-  recentRuns,
-}: {
-  sendsEnabled: boolean;
-  hasInternalRecipients: boolean;
-  internalRecipients: string[];
-  imageUploadReady: boolean;
-  aiDraftReady: boolean;
-  growthFromEmail: string;
-  usingFallbackSender: boolean;
-  recentRuns: RecentRun[];
-}) {
   const [templateId, setTemplateId] = useState(GROWTH_TEMPLATES[0].id);
   const tpl = getGrowthTemplate(templateId)!;
 
-  const [drafts, setDrafts] = useState<Record<string, Draft>>(() =>
-    Object.fromEntries(GROWTH_TEMPLATES.map(t => [t.id, codeDraft(t.id)]))
-  );
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(() => Object.fromEntries(GROWTH_TEMPLATES.map((t) => [t.id, codeDraft(t.id)])));
   const draft = drafts[templateId];
+  const [persistence, setPersistence] = useState<"loading" | "db" | "local">("loading");
 
-  const [persistence, setPersistence] = useState<"db" | "local" | "unknown">("unknown");
   const [recipients, setRecipients] = useState<StagedRecipient[]>([]);
+  const [loadedGroupName, setLoadedGroupName] = useState<string | null>(null);
   const [campaignKey, setCampaignKey] = useState("");
-  const [confirmText, setConfirmText] = useState("");
-  const [dryRunResult, setDryRunResult] = useState<DryRunResult | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<string | null>(null);
+  const [retryKey, setRetryKey] = useState<string | null>(null);
+  const [dry, setDry] = useState<{ sig: string; result: DryRunResult } | null>(null);
+  const [testedSig, setTestedSig] = useState<string | null>(null);
+  const [busy, setBusy] = useState<Busy>(null);
+  const [flash, setFlashState] = useState<{ area: Area; f: Status } | null>(null);
   const [previewMode, setPreviewMode] = useState<"html" | "text">("html");
   const [device, setDevice] = useState<"desktop" | "phone">("desktop");
-  const [showAi, setShowAi] = useState(false);
   const [aiPrompt, setAiPrompt] = useState("");
-  const [aiBusy, setAiBusy] = useState(false);
 
-  // Saved recipient groups (load into / save from the recipient list). Loading a
-  // group only populates recipients — it never sends; the guarded send flow is
-  // unchanged.
-  const [groups, setGroups] = useState<{ id: number; name: string; memberCount: number }[]>([]);
-  const [loadedGroupName, setLoadedGroupName] = useState<string | null>(null);
+  const [groups, setGroups] = useState<GroupOption[]>([]);
+  const [groupsState, setGroupsState] = useState<"loading" | "ready" | "setup" | "error">("loading");
+  const [pickedGroup, setPickedGroup] = useState<string>("");
   const [showSaveGroup, setShowSaveGroup] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupDesc, setGroupDesc] = useState("");
+  const [audienceKey, setAudienceKey] = useState<AudienceKey>(AUDIENCES[0].key);
+  const [skipDays, setSkipDays] = useState(String(DEFAULT_SKIP_DAYS));
 
+  const say = useCallback((area: Area, tone: Status["tone"], text: string) => setFlashState({ area, f: { tone, text } }), []);
+  const flashFor = (area: Area) => (flash?.area === area ? flash.f : null);
+
+  // ── Load staged recipients + drafts (local, then shared DB overrides) ───────
   useEffect(() => {
     try {
       const raw = sessionStorage.getItem(RECIPIENTS_KEY);
       if (raw) setRecipients(JSON.parse(raw) as StagedRecipient[]);
-    } catch { /* storage blocked */ }
+    } catch {
+      /* storage blocked */
+    }
 
     (async () => {
-      const next: Record<string, Draft> = Object.fromEntries(GROWTH_TEMPLATES.map(t => [t.id, codeDraft(t.id)]));
+      const next: Record<string, Draft> = Object.fromEntries(GROWTH_TEMPLATES.map((t) => [t.id, codeDraft(t.id)]));
       for (const t of GROWTH_TEMPLATES) {
         try {
           const raw = localStorage.getItem(draftKey(t.id));
@@ -378,43 +160,84 @@ export default function EmailOps({
               sections: { ...next[t.id].sections, ...(p.sections ?? {}) },
             };
           }
-        } catch { /* ignore */ }
+        } catch {
+          /* ignore */
+        }
       }
+      let mode: "db" | "local" = "local";
       try {
         const res = await fetch("/admin/growth/email/template");
-        if (!res.ok) {
-          setPersistence("local");
-        } else {
+        if (res.ok) {
           const json = await res.json();
-          setPersistence(json.persistence ? "db" : "local");
+          mode = json.persistence ? "db" : "local";
           if (json.overrides) {
             for (const [id, ov] of Object.entries(json.overrides as Record<string, Partial<Draft>>)) {
-              if (next[id]) next[id] = {
-                subject: ov.subject || next[id].subject,
-                values: { ...next[id].values, ...(ov.values ?? {}) },
-                sections: { ...next[id].sections, ...(ov.sections ?? {}) },
-              };
+              if (next[id])
+                next[id] = {
+                  subject: ov.subject || next[id].subject,
+                  values: { ...next[id].values, ...(ov.values ?? {}) },
+                  sections: { ...next[id].sections, ...(ov.sections ?? {}) },
+                };
             }
           }
         }
       } catch {
-        setPersistence("local");
+        /* fall back to local */
       }
       setDrafts(next);
+      setPersistence(mode);
     })();
   }, []);
 
-  // Any edit invalidates the last recipient check. Only touch state when there
-  // is one, so typing doesn't queue an update per keystroke.
-  useEffect(() => { setDryRunResult(prev => (prev ? null : prev)); }, [templateId, campaignKey, recipients, draft]);
-  // A campaign key only exists so nobody gets the same email twice. Suggest
-  // one (template + today) instead of making the sender invent it.
+  const refreshGroups = useCallback(async () => {
+    try {
+      const res = await fetch("/admin/growth/email/recipient-groups");
+      const json = await res.json();
+      if (json.setupNeeded) setGroupsState("setup");
+      else if (!res.ok) setGroupsState("error");
+      else {
+        setGroups(((json.groups ?? []) as GroupOption[]).map((g) => ({ id: g.id, name: g.name, memberCount: g.memberCount })));
+        setGroupsState("ready");
+      }
+    } catch {
+      setGroupsState("error");
+    }
+  }, []);
+  useEffect(() => {
+    void refreshGroups();
+  }, [refreshGroups]);
+
+  // ── Deep links from Do this / Past sends / Groups (they only prefill) ──────
+  useEffect(() => {
+    const t = params.get("template");
+    if (t && getGrowthTemplate(t)) setTemplateId(t);
+    const g = params.get("group");
+    if (g && /^\d+$/.test(g)) setPickedGroup(g);
+    const retry = params.get("retry");
+    if (retry) {
+      const run = runs.find((r) => r.campaignKey === retry);
+      if (run && getGrowthTemplate(run.templateId)) {
+        setTemplateId(run.templateId);
+        setCampaignKey(run.campaignKey);
+        setRetryKey(run.campaignKey);
+      }
+    }
+  }, [params, runs]);
+
+  // ── Derived ─────────────────────────────────────────────────────────────────
   const suggestedKey = useMemo(() => `${templateId}-${new Date().toLocaleDateString("en-CA")}`, [templateId]);
   const effectiveKey = campaignKey.trim() || suggestedKey;
 
-  const setSubject = useCallback((subject: string) => setDrafts(prev => ({ ...prev, [templateId]: { ...prev[templateId], subject } })), [templateId]);
-  const setValue = useCallback((key: string, val: string) => setDrafts(prev => ({ ...prev, [templateId]: { ...prev[templateId], values: { ...prev[templateId].values, [key]: val } } })), [templateId]);
-  const toggleSection = useCallback((key: string) => setDrafts(prev => ({ ...prev, [templateId]: { ...prev[templateId], sections: { ...prev[templateId].sections, [key]: !(prev[templateId].sections[key] !== false) } } })), [templateId]);
+  const setSubject = useCallback((subject: string) => setDrafts((p) => ({ ...p, [templateId]: { ...p[templateId], subject } })), [templateId]);
+  const setValue = useCallback(
+    (key: string, val: string) => setDrafts((p) => ({ ...p, [templateId]: { ...p[templateId], values: { ...p[templateId].values, [key]: val } } })),
+    [templateId],
+  );
+  const toggleSection = useCallback(
+    (key: string) =>
+      setDrafts((p) => ({ ...p, [templateId]: { ...p[templateId], sections: { ...p[templateId].sections, [key]: !(p[templateId].sections[key] !== false) } } })),
+    [templateId],
+  );
 
   const subject = draft.subject;
   const values = draft.values;
@@ -423,14 +246,43 @@ export default function EmailOps({
   const text = useMemo(() => tpl.buildText(values, sections), [tpl, values, sections]);
   const missing = useMemo(() => missingPlaceholders(tpl, values, sections), [tpl, values, sections]);
   const subjectMissing = !subject.trim();
-  const recipientEmails = useMemo(() => recipients.map(r => r.email), [recipients]);
-
+  const missingLabels = [...(subjectMissing ? ["Subject"] : []), ...missing.map((m) => tpl.placeholders.find((p) => p.key === m)?.label ?? m)];
+  const recipientEmails = useMemo(() => recipients.map((r) => r.email), [recipients]);
   const sectionEnabled = useCallback((p: PlaceholderDef) => !p.section || sections[p.section] !== false, [sections]);
 
+  // A recipient check / test is only valid for exactly what was checked.
+  const contentSig = useMemo(() => JSON.stringify([templateId, subject, values, draft.sections]), [templateId, subject, values, draft.sections]);
+  const sendSig = useMemo(() => JSON.stringify([contentSig, effectiveKey, recipientEmails]), [contentSig, effectiveKey, recipientEmails]);
+  const dryRunResult = dry && dry.sig === sendSig ? dry.result : null;
+  const staleCheck = !!dry && dry.sig !== sendSig;
+  const tested = testedSig === contentSig;
+  const contentReady = !subjectMissing && missing.length === 0;
+  const willSend = dryRunResult?.counts.willSend ?? 0;
+  const dryBlocked = (dryRunResult?.missingGlobals?.length ?? 0) > 0;
+  const canRealSend = config.sendsEnabled && !!dryRunResult && willSend > 0 && !dryBlocked && !busy;
+
+  const fromLine = (() => {
+    const name = (values.from_display_name ?? "").trim();
+    if (templateId === "plain-message") {
+      const a = (values.from_address ?? "").trim();
+      return name ? `${name} <${a}>` : a;
+    }
+    const bare = config.growthFromEmail.replace(/^.*<([^>]+)>.*$/, "$1");
+    return name ? `${name} <${bare}>` : config.growthFromEmail.includes("<") ? config.growthFromEmail : `xyra <${bare}>`;
+  })();
+  const preheaderLine = (values.preheader ?? "").trim();
+  const visibleGlobal = tpl.placeholders.filter((p) => !isPerRecipient(p.key) && sectionEnabled(p));
+  const visiblePerRecipient = tpl.placeholders.filter((p) => isPerRecipient(p.key) && sectionEnabled(p));
+  const testInboxes = config.internalRecipients.length;
+
+  // ── Actions (each one user-initiated; none run on load) ─────────────────────
   const saveDraft = useCallback(async () => {
-    setBusy(true);
-    setMessage(null);
-    try { localStorage.setItem(draftKey(templateId), JSON.stringify(draft)); } catch { /* ignore */ }
+    setBusy("save");
+    try {
+      localStorage.setItem(draftKey(templateId), JSON.stringify(draft));
+    } catch {
+      /* ignore */
+    }
     try {
       const res = await fetch("/admin/growth/email/template", {
         method: "POST",
@@ -438,32 +290,43 @@ export default function EmailOps({
         body: JSON.stringify({ templateId, subject: draft.subject, values: draft.values, sections: draft.sections }),
       });
       const json = await res.json();
-      if (res.ok) { setPersistence("db"); setMessage("Saved to the database — this draft will persist for everyone."); }
-      else if (res.status === 409) { setPersistence("local"); setMessage("Saved to this browser. To persist in the database, apply supabase/setup.sql §9."); }
-      else setMessage(`Save failed: ${json.error ?? res.status} (kept a local copy).`);
+      if (res.ok) {
+        setPersistence("db");
+        say("write", "good", "Saved for the whole team");
+      } else if (res.status === 409) {
+        setPersistence("local");
+        say("write", "info", "Saved in this browser only (apply supabase/setup.sql §9 to share drafts)");
+      } else say("write", "bad", `Save failed: ${json.error ?? res.status} (kept a copy in this browser)`);
     } catch (e) {
-      setMessage(`Saved locally only — server error: ${String(e)}`);
+      say("write", "bad", `Saved in this browser only: ${String(e)}`);
     } finally {
-      setBusy(false);
+      setBusy(null);
     }
-  }, [templateId, draft]);
+  }, [templateId, draft, say]);
 
   const resetDraft = useCallback(async () => {
-    setBusy(true);
-    setMessage(null);
-    try { localStorage.removeItem(draftKey(templateId)); } catch { /* ignore */ }
+    setBusy("reset");
+    try {
+      localStorage.removeItem(draftKey(templateId));
+    } catch {
+      /* ignore */
+    }
     try {
       await fetch("/admin/growth/email/template", { method: "DELETE", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ templateId }) });
-    } catch { /* ignore */ }
-    setDrafts(prev => ({ ...prev, [templateId]: codeDraft(templateId) }));
-    setMessage("Reset to the built-in default.");
-    setBusy(false);
-  }, [templateId]);
+    } catch {
+      /* ignore */
+    }
+    setDrafts((p) => ({ ...p, [templateId]: codeDraft(templateId) }));
+    say("write", "info", `${tpl.name} reset to the built-in default`);
+    setBusy(null);
+  }, [templateId, tpl.name, say]);
 
   const generateDraft = useCallback(async () => {
-    if (!aiPrompt.trim()) { setMessage("Describe what you want the email to say first."); return; }
-    setAiBusy(true);
-    setMessage(null);
+    if (!aiPrompt.trim()) {
+      say("write", "bad", "Say what the email should cover first");
+      return;
+    }
+    setBusy("ai");
     try {
       const res = await fetch("/admin/growth/email/generate-draft", {
         method: "POST",
@@ -472,448 +335,910 @@ export default function EmailOps({
       });
       const json = await res.json();
       if (!res.ok) {
-        setMessage(json.setupNeeded ? json.error : `Draft failed: ${json.error ?? res.status}`);
+        say("write", "bad", json.setupNeeded ? json.error : `Draft failed: ${json.error ?? res.status}`);
         return;
       }
-      // Merge AI draft over the current draft; admin edits everything after.
-      setDrafts(prev => ({
-        ...prev,
+      setDrafts((p) => ({
+        ...p,
         [templateId]: {
-          subject: json.subject || prev[templateId].subject,
-          values: { ...prev[templateId].values, ...(json.values ?? {}) },
-          sections: { ...prev[templateId].sections, ...(json.sections ?? {}) },
+          subject: json.subject || p[templateId].subject,
+          values: { ...p[templateId].values, ...(json.values ?? {}) },
+          sections: { ...p[templateId].sections, ...(json.sections ?? {}) },
         },
       }));
-      setMessage("Draft generated — review and edit every field before sending.");
+      say("write", "good", "Draft written: read and edit every field before sending");
     } catch (e) {
-      setMessage(`Draft error: ${String(e)}`);
+      say("write", "bad", `Draft error: ${String(e)}`);
     } finally {
-      setAiBusy(false);
+      setBusy(null);
     }
-  }, [aiPrompt, templateId]);
+  }, [aiPrompt, templateId, say]);
 
   const testSend = useCallback(async () => {
-    setBusy(true); setMessage(null);
+    setBusy("test");
+    const sig = contentSig;
     try {
       const res = await fetch("/admin/growth/email/test-send", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId, subject, values, sections: draft.sections }),
       });
       const json = await res.json();
-      if (!res.ok) setMessage(`Test send failed: ${json.error ?? res.status}`);
-      else setMessage(`Test sent (internal only) to: ${(json.recipients ?? []).join(", ")}`);
-    } catch (e) { setMessage(`Test send error: ${String(e)}`); } finally { setBusy(false); }
-  }, [templateId, subject, values, draft.sections]);
+      if (!res.ok) say("check", "bad", `Test failed: ${json.error ?? res.status}`);
+      else {
+        setTestedSig(sig);
+        say("check", "good", `Test sent to ${(json.recipients ?? []).join(", ")}`);
+      }
+    } catch (e) {
+      say("check", "bad", `Test error: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }, [contentSig, templateId, subject, values, draft.sections, say]);
 
+  // Dry run: the server says exactly who would get it. Sends nothing, writes nothing.
   const runDry = useCallback(async () => {
-    setBusy(true); setMessage(null); setDryRunResult(null);
+    setBusy("check");
+    setDry(null);
+    const sig = sendSig;
     try {
       const res = await fetch("/admin/growth/email/send", {
-        method: "POST", headers: { "Content-Type": "application/json" },
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ templateId, subject, values, sections: draft.sections, recipients: recipientEmails, campaignKey: effectiveKey, dryRun: true }),
       });
       const json = await res.json();
-      if (!res.ok) setMessage(`Dry run failed: ${json.error ?? res.status}`);
-      else { setDryRunResult(json as DryRunResult); setMessage(null); }
-    } catch (e) { setMessage(`Dry run error: ${String(e)}`); } finally { setBusy(false); }
-  }, [templateId, subject, values, draft.sections, recipientEmails, effectiveKey]);
+      if (!res.ok) say("check", "bad", `Check failed: ${json.error ?? res.status}`);
+      else {
+        setDry({ sig, result: json as DryRunResult });
+        setFlashState(null);
+      }
+    } catch (e) {
+      say("check", "bad", `Check error: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }, [sendSig, templateId, subject, values, draft.sections, recipientEmails, effectiveKey, say]);
 
-  const realSend = useCallback(async () => {
-    if (confirmText !== tpl.confirmPhrase) { setMessage(`Type "${tpl.confirmPhrase}" exactly to confirm.`); return; }
-    setBusy(true); setMessage(null);
+  const realSend = useCallback(async (confirmText: string) => {
+    if (confirmText !== tpl.confirmPhrase) {
+      say("send", "bad", `Type "${tpl.confirmPhrase}" exactly to confirm`);
+      return;
+    }
+    setBusy("send");
     try {
       const res = await fetch("/admin/growth/email/send", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ templateId, subject, values, sections: draft.sections, recipients: recipientEmails, campaignKey: effectiveKey, confirm: confirmText, dryRunToken: dryRunResult?.dryRunToken }),
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          templateId,
+          subject,
+          values,
+          sections: draft.sections,
+          recipients: recipientEmails,
+          campaignKey: effectiveKey,
+          confirm: confirmText,
+          dryRunToken: dryRunResult?.dryRunToken,
+        }),
       });
       const json = await res.json();
-      if (!res.ok) setMessage(`Send failed: ${json.error ?? res.status}`);
-      else { setMessage(`Sent to ${json.counts.sent}${json.counts.failed ? `, ${json.counts.failed} failed` : ""}${json.counts.skippedDuplicate ? `, ${json.counts.skippedDuplicate} skipped (already had it)` : ""}${json.counts.skippedUnknown ? `, ${json.counts.skippedUnknown} skipped (not a xyra user)` : ""}. Refresh to see it under Past sends.`); setConfirmText(""); setDryRunResult(null); }
-    } catch (e) { setMessage(`Send error: ${String(e)}`); } finally { setBusy(false); }
-  }, [confirmText, tpl, templateId, subject, values, draft.sections, recipientEmails, effectiveKey, dryRunResult]);
+      if (!res.ok) say("send", "bad", `Send failed: ${json.error ?? res.status}`);
+      else {
+        const c = json.counts;
+        const parts = [
+          `Sent to ${people(c.sent)}`,
+          c.failed ? `${c.failed} failed` : "",
+          c.skippedDuplicate ? `${c.skippedDuplicate} already had it` : "",
+          c.skippedUnknown ? `${c.skippedUnknown} not xyra users` : "",
+          c.skippedExcluded ? `${c.skippedExcluded} team/test/hidden skipped` : "",
+        ].filter(Boolean);
+        say("send", c.failed ? "bad" : "good", parts.join(" · "));
+        setDry(null);
+        setRetryKey(null);
+        router.refresh(); // re-reads Past sends + the top band (GET only)
+      }
+    } catch (e) {
+      say("send", "bad", `Send error: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }, [tpl.confirmPhrase, templateId, subject, values, draft.sections, recipientEmails, effectiveKey, dryRunResult, say, router]);
 
   const clearRecipients = useCallback(() => {
     setRecipients([]);
     setLoadedGroupName(null);
-    try { sessionStorage.removeItem(RECIPIENTS_KEY); } catch { /* ignore */ }
-  }, []);
-
-  const refreshGroups = useCallback(async () => {
     try {
-      const res = await fetch("/admin/growth/email/recipient-groups");
-      const json = await res.json();
-      if (res.ok && !json.setupNeeded) {
-        const gs = (json.groups ?? []) as { id: number; name: string; memberCount: number }[];
-        setGroups(gs.map(g => ({ id: g.id, name: g.name, memberCount: g.memberCount })));
-      }
-    } catch { /* groups just won't show */ }
-  }, []);
+      sessionStorage.removeItem(RECIPIENTS_KEY);
+    } catch {
+      /* ignore */
+    }
+    say("who", "info", "Cleared the list");
+  }, [say]);
 
-  useEffect(() => { void refreshGroups(); }, [refreshGroups]);
-
-  // Load a saved group into the recipient list. This ONLY populates recipients —
-  // it does not send. The admin still previews / dry-runs / confirms as usual.
-  const loadGroup = useCallback(async (id: number) => {
-    setBusy(true); setMessage(null);
+  // Loading a group ONLY fills the list (and stamps last used). It never sends.
+  const loadGroup = useCallback(async () => {
+    const id = Number(pickedGroup);
+    if (!id) return;
+    setBusy("group");
     try {
       const res = await fetch(`/admin/growth/email/recipient-groups/${id}/use`, { method: "POST" });
       const json = await res.json();
-      if (!res.ok) { setMessage(json.error ?? `Failed to load group (${res.status})`); return; }
+      if (!res.ok) {
+        say("who", "bad", json.error ?? `Couldn't load the group (${res.status})`);
+        return;
+      }
       const members = (json.group?.members ?? []) as { email: string; name: string | null }[];
-      const staged: StagedRecipient[] = members.map(m => ({ name: m.name, email: m.email, refCode: null }));
+      const staged: StagedRecipient[] = members.map((m) => ({ name: m.name, email: m.email, refCode: null }));
       setRecipients(staged);
-      try { sessionStorage.setItem(RECIPIENTS_KEY, JSON.stringify(staged)); } catch { /* ignore */ }
+      try {
+        sessionStorage.setItem(RECIPIENTS_KEY, JSON.stringify(staged));
+      } catch {
+        /* ignore */
+      }
       setLoadedGroupName(json.group?.name ?? null);
-      setMessage(`Loaded ${staged.length} recipient(s) from “${json.group?.name}”. Nothing was sent — review, then preview/test/send as usual.`);
-    } catch (e) { setMessage(`Load error: ${String(e)}`); } finally { setBusy(false); }
-  }, []);
+      say("who", "good", `Loaded ${people(staged.length)} from “${json.group?.name}”. Nothing was sent`);
+    } catch (e) {
+      say("who", "bad", `Load error: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }, [pickedGroup, say]);
+
+  // A built-in audience ONLY fills the list. It never sends.
+  const loadAudience = useCallback(async () => {
+    setBusy("audience");
+    try {
+      const res = await fetch(`/admin/growth/email/audience?key=${audienceKey}&skipDays=${encodeURIComponent(skipDays || "0")}`);
+      const json = await res.json();
+      if (!res.ok) {
+        say("who", "bad", json.error ?? `Couldn't load (${res.status})`);
+        return;
+      }
+      const staged: StagedRecipient[] = (json.members as { email: string; name: string | null }[]).map((m) => ({ name: m.name, email: m.email, refCode: null }));
+      setRecipients(staged);
+      try {
+        sessionStorage.setItem(RECIPIENTS_KEY, JSON.stringify(staged));
+      } catch {
+        /* ignore */
+      }
+      setLoadedGroupName(json.label ?? null);
+      const c = json.counts as { excluded: number; recent: number; invalid: number };
+      const left = [
+        c.recent ? `${c.recent} emailed in the last ${json.skipDays} days` : "",
+        c.excluded ? `${c.excluded} team/test/hidden` : "",
+        c.invalid ? `${c.invalid} bad addresses` : "",
+      ].filter(Boolean);
+      say("who", "good", `Loaded ${people(staged.length)}${left.length ? ` · left out ${left.join(", ")}` : ""}. Nothing was sent`);
+    } catch (e) {
+      say("who", "bad", `Load error: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }, [audienceKey, skipDays, say]);
 
   const saveAsGroup = useCallback(async () => {
-    if (!groupName.trim()) { setMessage("Name the group first."); return; }
-    setBusy(true); setMessage(null);
+    if (!groupName.trim()) {
+      say("who", "bad", "Name the group first");
+      return;
+    }
+    setBusy("group");
     try {
-      const members = recipients.map(r => ({ email: r.email, name: r.name }));
       const res = await fetch("/admin/growth/email/recipient-groups", {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: groupName, description: groupDesc, members }),
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: groupName, description: groupDesc, members: recipients.map((r) => ({ email: r.email, name: r.name })) }),
       });
       const json = await res.json();
-      if (!res.ok) { setMessage(json.error ?? `Save failed (${res.status})`); return; }
-      setMessage(`Saved ${json.memberCount} recipient(s) as “${json.name}”.`);
-      setShowSaveGroup(false); setGroupName(""); setGroupDesc("");
+      if (!res.ok) {
+        say("who", "bad", json.error ?? `Save failed (${res.status})`);
+        return;
+      }
+      say("who", "good", `Saved ${people(json.memberCount)} as “${json.name}”`);
+      setShowSaveGroup(false);
+      setGroupName("");
+      setGroupDesc("");
       void refreshGroups();
-    } catch (e) { setMessage(`Save error: ${String(e)}`); } finally { setBusy(false); }
-  }, [groupName, groupDesc, recipients, refreshGroups]);
+    } catch (e) {
+      say("who", "bad", `Save error: ${String(e)}`);
+    } finally {
+      setBusy(null);
+    }
+  }, [groupName, groupDesc, recipients, refreshGroups, say]);
 
-  const inputCls = "w-full px-3 py-2 rounded-lg border border-gray-200 text-sm text-gray-800 focus:outline-none focus:border-gray-400 bg-white";
-  const labelCls = "font-[family-name:var(--font-jetbrains)] text-[10px] uppercase tracking-[0.12em] text-gray-400";
-  const cardCls = "bg-white rounded-2xl border border-gray-200 p-5";
-  const h2Cls = "font-[family-name:var(--font-playfair)] text-lg text-gray-900";
-  const canRealSend = sendsEnabled && !!dryRunResult && dryRunResult.counts.willSend > 0 && (dryRunResult.missingGlobals?.length ?? 0) === 0 && confirmText === tpl.confirmPhrase && !busy;
-  const fromLine = (() => {
-    const name = (values.from_display_name ?? "").trim();
-    if (templateId === "plain-message") { const a = (values.from_address ?? "").trim(); return name ? `${name} <${a}>` : a; }
-    const bare = growthFromEmail.replace(/^.*<([^>]+)>.*$/, "$1");
-    return name ? `${name} <${bare}>` : growthFromEmail.includes("<") ? growthFromEmail : `xyra <${bare}>`;
-  })();
-  const preheaderLine = (values.preheader ?? "").trim();
-  const stepCls = "font-[family-name:var(--font-jetbrains)] text-[10px] uppercase tracking-[0.16em] text-gray-400";
+  // ── Top band ────────────────────────────────────────────────────────────────
+  const last = runs[0] ?? null;
+  const pickedGroupObj = groups.find((g) => String(g.id) === pickedGroup) ?? null;
+  const now = data.generatedAt;
 
-  const visibleGlobal = tpl.placeholders.filter(p => !isPerRecipient(p.key) && sectionEnabled(p));
-  const visiblePerRecipient = tpl.placeholders.filter(p => isPerRecipient(p.key) && sectionEnabled(p));
+  // A shared draft saved after that template's last send = a draft waiting.
+  const waitingDraft = data.drafts
+    .filter((d) => d.updatedAt && getGrowthTemplate(d.templateId))
+    .map((d) => {
+      const lastOfTpl = runs.find((r) => r.templateId === d.templateId);
+      return { ...d, lastSentAt: lastOfTpl?.at ?? null };
+    })
+    .filter((d) => !d.lastSentAt || new Date(d.updatedAt!).getTime() > new Date(d.lastSentAt).getTime())
+    .filter((d) => now - new Date(d.updatedAt!).getTime() < 30 * DAY)
+    .sort((a, b) => new Date(b.updatedAt!).getTime() - new Date(a.updatedAt!).getTime())[0];
 
-  const templatesById: Record<string, string> = { "alpha-invite": "Alpha Invite (retired)", ...Object.fromEntries(GROWTH_TEMPLATES.map(t => [t.id, t.name])) };
+  const actions: Action[] = doThis(
+    !!last?.failed && getGrowthTemplate(last.templateId) !== null && retryKey !== last.campaignKey && {
+      id: "retry",
+      tone: "bad",
+      text: `Retry the ${last.failed === 1 ? "1 person" : `${last.failed} people`} who didn't get “${last.subject || last.campaignKey}”`,
+      metric: `${last.failed} failed`,
+      href: `?retry=${encodeURIComponent(last.campaignKey)}#who`,
+      priority: 0,
+    },
+    staleCheck && {
+      id: "stale",
+      tone: "warn",
+      text: "Check recipients again: you edited since the last check",
+      metric: "edited",
+      href: "#check",
+      priority: 1,
+    },
+    recipients.length > 0 && !contentReady && persistence !== "loading" && {
+      id: "missing",
+      tone: "warn",
+      text: `Fill ${missingLabels.length === 1 ? "1 missing field" : `${missingLabels.length} missing fields`}: ${missingLabels.slice(0, 2).join(", ")}${missingLabels.length > 2 ? "…" : ""}`,
+      metric: `${missingLabels.length} missing`,
+      href: "#write",
+      priority: 2,
+    },
+    !!waitingDraft && {
+      id: "draft",
+      tone: "info",
+      text: `Send the waiting ${TEMPLATE_NAMES[waitingDraft.templateId]} draft${waitingDraft.subject ? `: “${waitingDraft.subject}”` : ""}`,
+      metric: `saved ${fmtAgo(waitingDraft.updatedAt, now)}`,
+      href: `?template=${waitingDraft.templateId}#write`,
+      priority: 3,
+    },
+    recipients.length === 0 && {
+      id: "pick",
+      tone: "info",
+      text: "Pick people on Users, or load a saved group",
+      metric: "0 picked",
+      href: "#who",
+      priority: 4,
+    },
+    recipients.length > 0 && contentReady && testInboxes > 0 && !tested && {
+      id: "test",
+      tone: "info",
+      text: "Send yourself a test of this version first",
+      metric: "not tested",
+      href: "#check",
+      priority: 5,
+    },
+    testInboxes === 0 && {
+      id: "no-test-inbox",
+      tone: "warn",
+      text: "Set GROWTH_EMAIL_TEST_RECIPIENTS so you can send tests",
+      metric: "0 inboxes",
+      priority: 6,
+    },
+    recipients.length > 0 && !config.sendsEnabled && {
+      id: "sends-off",
+      tone: "info",
+      text: "Real sends are off: flip the kill switch to send",
+      metric: "sending off",
+      priority: 7,
+    },
+  );
+
+  const step1Done = recipients.length > 0;
+  const step2Done = persistence !== "loading" && contentReady;
+  const step3Done = !!dryRunResult && willSend > 0 && !dryBlocked;
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] gap-6 items-start">
-      {/* ── Left: who + what ───────────────────────────────────────────── */}
-      <div className="space-y-6 min-w-0">
-        {/* 1 · Who */}
-        <div className={cardCls}>
-          <p className={stepCls}>1 · who&apos;s getting it</p>
-          <div className="flex items-baseline justify-between mt-1">
-            <h2 className={h2Cls}>{recipients.length === 0 ? "No one picked yet" : `${recipients.length} ${recipients.length === 1 ? "person" : "people"}`}</h2>
-            {recipients.length > 0 && <button onClick={clearRecipients} className="text-xs text-gray-500 hover:text-gray-800 underline">Clear</button>}
-          </div>
-          {loadedGroupName && <p className="text-[11px] text-gray-400 mt-0.5">from the group <span className="font-medium text-gray-600">“{loadedGroupName}”</span></p>}
+    <>
+      {data.runsError && <Notice tone="warn">Couldn&apos;t read the send log: {data.runsError}</Notice>}
 
-          {recipients.length === 0 ? (
-            <p className="font-[family-name:var(--font-eb-garamond)] text-[15px] text-gray-500 leading-snug mt-1">
-              Pick people on the <a href="/admin/users" className="text-gray-900 underline">Users</a> tab (filter or use a segment, then <span className="font-semibold">“Email selected”</span>), or load a saved group below. Preview and test sends work without anyone picked.
-            </p>
-          ) : (
-            <div className="mt-2 max-h-36 overflow-y-auto rounded-lg border border-gray-100 bg-gray-50 p-2 text-xs text-gray-600 leading-relaxed">
-              {recipients.map(r => (
-                <div key={r.email} className="flex justify-between gap-3"><span className="truncate">{r.name || "—"}</span><span className="font-mono text-gray-500 truncate">{r.email}</span></div>
-              ))}
-            </div>
-          )}
+      <Overview
+        kpis={
+          <KpiRow>
+            <KpiTile
+              label="Last send"
+              value={last ? fmtAgo(last.at, now) : "Never"}
+              info="The newest send from here: when, to how many, and its subject."
+              foot={last ? `${people(last.count)} · ${last.subject || TEMPLATE_NAMES[last.templateId] || last.templateId}` : "Nothing sent from here yet"}
+            />
+            <KpiTile
+              label="Reachable"
+              value={data.audience ? fmtCompact(data.audience.total) : "—"}
+              info={
+                data.audience
+                  ? data.audience.accountsReadable
+                    ? `Everyone Email Ops may email: ${fmtInt(data.audience.accounts)} with a xyra account + ${fmtInt(data.audience.waitlistOnly)} only on the waitlist. ${fmtInt(data.audience.excluded)} team, test or hidden people are left out.`
+                    : "APP_SUPABASE_SERVICE_ROLE_KEY isn't set here, so app accounts can't be read and a send would skip them. Only the waitlist counts."
+                  : `Couldn't count: ${data.audienceError ?? "unknown error"}`
+              }
+              foot={
+                recipients.length > 0
+                  ? `${fmtInt(recipients.length)} picked now`
+                  : !data.audience
+                    ? "couldn't count"
+                    : data.audience.accountsReadable
+                      ? `${fmtInt(data.audience.accounts)} accounts · ${fmtInt(data.audience.waitlistOnly)} waitlist`
+                      : `waitlist only: app accounts unreadable`
+              }
+              attention={!!data.audience && !data.audience.accountsReadable}
+            />
+            <KpiTile
+              label="Didn't get it"
+              value={last?.failed != null ? fmtInt(last.failed) : "—"}
+              info="People the last send set out to email but didn't reach: Resend rejected them, or the run stopped early. Re-running the same campaign key emails only them."
+              foot={last ? (last.failed ? `of ${fmtInt(last.count)} in the last send` : last.failed === 0 ? "last send fully delivered" : "couldn't read the log") : "no sends yet"}
+              attention={!!last?.failed}
+            />
+            <KpiTile
+              label="Sending"
+              value={config.sendsEnabled ? "On" : "Off"}
+              info="Kill switch ENABLE_GROWTH_EMAIL_SENDS. Off: preview and test only, the server refuses real sends."
+              foot={testInboxes ? `tests go to ${count(testInboxes, "inbox", "inboxes")}` : "no test inbox set"}
+            />
+          </KpiRow>
+        }
+        actions={<ActionList items={actions} empty="Nothing needs you: the last send reached everyone" />}
+      />
 
-          <div className="flex flex-wrap items-center gap-2 mt-3">
-            <select
-              value=""
-              onChange={e => { const id = Number(e.target.value); if (id) void loadGroup(id); e.currentTarget.value = ""; }}
-              disabled={busy || groups.length === 0}
-              className="px-2.5 py-1.5 rounded-lg border border-gray-200 text-xs text-gray-700 bg-white disabled:opacity-50"
-            >
-              <option value="">{groups.length === 0 ? "No saved groups" : "Load a saved group…"}</option>
-              {groups.map(g => <option key={g.id} value={g.id}>{g.name} ({g.memberCount})</option>)}
-            </select>
-            <button type="button" onClick={() => setShowSaveGroup(s => !s)} disabled={recipients.length === 0} className="px-3 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50">
-              Save as group
-            </button>
-            <a href="/admin/growth/email/groups" className="text-xs text-gray-500 underline hover:text-gray-800">Manage groups</a>
-          </div>
-          {showSaveGroup && (
-            <div className="mt-3 rounded-xl border border-gray-200 p-3 space-y-2">
-              <input className={inputCls} value={groupName} onChange={e => setGroupName(e.target.value)} placeholder="Group name (e.g. Weekly update list)" />
-              <input className={inputCls} value={groupDesc} onChange={e => setGroupDesc(e.target.value)} placeholder="Description (optional)" />
-              <div className="flex gap-2">
-                <button type="button" onClick={saveAsGroup} disabled={busy || recipients.length === 0} className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-black text-white hover:bg-gray-800 disabled:opacity-50">
-                  Save {recipients.length} as group
+      <div className="grid grid-cols-1 items-start gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
+        {/* ── Left: 1 Who · 2 Write · 3 Check ───────────────────────────────── */}
+        <div className="flex min-w-0 flex-col gap-3">
+          <Step
+            id="who"
+            n={1}
+            title="Who"
+            done={step1Done}
+            aside={recipients.length > 0 ? <span className="ui-num">{people(recipients.length)}{loadedGroupName ? ` · ${loadedGroupName}` : ""}</span> : null}
+          >
+            {retryKey && (
+              <Notice tone="info">
+                Retrying <code className="font-mono text-[12px]">{retryKey}</code>: load the same people; anyone who already got it is skipped.{" "}
+                <button
+                  type="button"
+                  className="underline underline-offset-2"
+                  onClick={() => {
+                    setRetryKey(null);
+                    setCampaignKey("");
+                    router.replace("/admin/growth/email", { scroll: false });
+                  }}
+                >
+                  Stop retrying
                 </button>
-                <button type="button" onClick={() => setShowSaveGroup(false)} className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200">Cancel</button>
-              </div>
+              </Notice>
+            )}
+
+            {recipients.length === 0 ? (
+              <EmptyState
+                compact
+                title="No one picked yet"
+                hint="Load an audience or a saved group below, or pick people on Users. Preview and tests work without anyone."
+                action={<ButtonLink href="/admin/users" size="sm">Pick on Users</ButtonLink>}
+              />
+            ) : (
+              <ul
+                className="max-h-40 overflow-y-auto rounded-md border border-ui-line bg-ui-sunken/50 px-2.5 py-1.5 text-[13px]"
+                aria-label="Picked recipients"
+                tabIndex={0}
+                data-lenis-prevent
+              >
+                {recipients.map((r) => (
+                  <li key={r.email} className="flex justify-between gap-3 py-0.5">
+                    <span className="truncate text-ui-fg-2">{r.name || "—"}</span>
+                    <span className="truncate font-mono text-[12px] text-ui-muted">{r.email}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              <label htmlFor="load-audience" className="sr-only">
+                Audience
+              </label>
+              <Select size="sm" id="load-audience" value={audienceKey} onChange={(e) => setAudienceKey(e.target.value as AudienceKey)} disabled={!!busy} className="max-w-[16rem]">
+                {AUDIENCES.map((a) => (
+                  <option key={a.key} value={a.key}>
+                    {a.label}
+                  </option>
+                ))}
+              </Select>
+              <label className="inline-flex items-center gap-1.5 text-[13px] text-ui-fg-2">
+                skip if emailed in last
+                <Input
+                  size="sm"
+                  type="number"
+                  min={0}
+                  max={365}
+                  inputMode="numeric"
+                  value={skipDays}
+                  onChange={(e) => setSkipDays(e.target.value)}
+                  className="w-16"
+                  aria-label="Days"
+                />
+                days
+              </label>
+              {recipients.length > 0 ? (
+                <ConfirmButton
+                  disabled={!!busy}
+                  question={`Replace the ${people(recipients.length)} picked with this audience?`}
+                  confirmLabel="Replace"
+                  confirmVariant="primary"
+                  onConfirm={loadAudience}
+                >
+                  Load
+                </ConfirmButton>
+              ) : (
+                <Button size="sm" disabled={!!busy} onClick={loadAudience}>
+                  {busy === "audience" ? "Loading…" : "Load"}
+                </Button>
+              )}
+              <InfoTip label="Audiences">Built from the live lists when you press Load. Team, test and hidden people are always left out, and a real send skips them too.</InfoTip>
             </div>
-          )}
-        </div>
 
-        {/* 2 · Write */}
-        <div className={cardCls}>
-          <p className={stepCls}>2 · write it</p>
-          <div className="flex flex-wrap gap-2 mt-2">
-            {GROWTH_TEMPLATES.map(t => (
-              <button key={t.id} onClick={() => setTemplateId(t.id)} className={`px-3.5 py-1.5 rounded-full text-xs font-medium transition-colors ${templateId === t.id ? "bg-black text-white" : "bg-gray-100 text-gray-700 hover:bg-gray-200"}`}>
-                {t.name}
-              </button>
-            ))}
-          </div>
-          <p className="font-[family-name:var(--font-eb-garamond)] text-[15px] text-gray-500 leading-snug mt-2">{tpl.description}</p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <label htmlFor="load-group" className="sr-only">
+                Saved group
+              </label>
+              <Select size="sm"
+                id="load-group"
+                value={pickedGroup}
+                onChange={(e) => setPickedGroup(e.target.value)}
+                disabled={groupsState !== "ready" || groups.length === 0 || !!busy}
+                className="max-w-[14rem]"
+              >
+                <option value="">
+                  {groupsState === "loading"
+                    ? "Loading groups…"
+                    : groupsState === "setup"
+                      ? "Groups need setup"
+                      : groupsState === "error"
+                        ? "Couldn't load groups"
+                        : groups.length === 0
+                          ? "No saved groups"
+                          : "Saved group…"}
+                </option>
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>
+                    {g.name} ({g.memberCount})
+                  </option>
+                ))}
+              </Select>
+              {recipients.length > 0 ? (
+                <ConfirmButton
+                  disabled={!pickedGroupObj || !!busy}
+                  question={`Replace the ${people(recipients.length)} picked with “${pickedGroupObj?.name}” (${pickedGroupObj?.memberCount})?`}
+                  confirmLabel="Replace"
+                  confirmVariant="primary"
+                  onConfirm={loadGroup}
+                >
+                  Load
+                </ConfirmButton>
+              ) : (
+                <Button size="sm" disabled={!pickedGroupObj || !!busy} onClick={loadGroup}>
+                  {busy === "group" ? "Loading…" : "Load"}
+                </Button>
+              )}
+              <Button size="sm" variant="ghost" disabled={recipients.length === 0} onClick={() => setShowSaveGroup((s) => !s)} aria-expanded={showSaveGroup}>
+                Save as group
+              </Button>
+              <Link href="/admin/growth/email/groups" className="text-[13px] font-medium text-ui-accent-text hover:underline">
+                Manage groups
+              </Link>
+              {recipients.length > 0 && (
+                <span className="ml-auto">
+                  <ConfirmButton variant="ghost" question={`Clear all ${people(recipients.length)}?`} confirmLabel="Clear" onConfirm={clearRecipients}>
+                    Clear
+                  </ConfirmButton>
+                </span>
+              )}
+            </div>
 
-          {/* AI draft, tucked away until wanted */}
-          <div className="mt-4 rounded-xl border border-gray-200">
-            <button type="button" onClick={() => setShowAi(v => !v)} className="w-full flex items-center justify-between px-3.5 py-2.5 text-left">
-              <span className="text-sm text-gray-800"><span className="font-semibold">Draft it with AI</span> <span className="text-gray-400">· say what you want, it fills the fields</span></span>
-              <span className="text-gray-400 text-xs">{showAi ? "hide" : "open"}</span>
-            </button>
-            {showAi && (
-              <div className="px-3.5 pb-3.5">
-                {aiDraftReady ? (
-                  <>
+            {showSaveGroup && (
+              <div className="mt-3 grid gap-2 rounded-md border border-ui-line p-3 sm:grid-cols-2">
+                <Field label="Group name" htmlFor="group-name" required missing={!groupName.trim()}>
+                  <Input id="group-name" value={groupName} onChange={(e) => setGroupName(e.target.value)} placeholder="Weekly update list" />
+                </Field>
+                <Field label="Description" htmlFor="group-desc">
+                  <Input id="group-desc" value={groupDesc} onChange={(e) => setGroupDesc(e.target.value)} placeholder="Optional" />
+                </Field>
+                <div className="flex gap-2 sm:col-span-2">
+                  <Button variant="primary" size="sm" onClick={saveAsGroup} disabled={!!busy || recipients.length === 0}>
+                    Save {people(recipients.length)} as a group
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setShowSaveGroup(false)}>
+                    Cancel
+                  </Button>
+                </div>
+              </div>
+            )}
+            <StatusLine status={flashFor("who")} className="mt-2" />
+          </Step>
+
+          <Step
+            id="write"
+            n={2}
+            title="Write"
+            done={step2Done}
+            info={tpl.description}
+            aside={persistence === "loading" ? "Loading drafts…" : persistence === "db" ? "Drafts shared with the team" : "Drafts saved in this browser"}
+          >
+            <div className="-mx-1 overflow-x-auto px-1 pb-1">
+              <Segmented
+                label="Template"
+                size="md"
+                value={templateId}
+                onChange={setTemplateId}
+                options={GROWTH_TEMPLATES.map((t) => ({ value: t.id, label: t.name }))}
+              />
+            </div>
+
+            <div className="mt-3 rounded-md border border-ui-line">
+              <Details label="Draft it with AI" hint="· fills the fields, never sends" bare>
+                {config.aiDraftReady ? (
+                  <div className="flex flex-col gap-2">
+                    <label htmlFor="ai-prompt" className="sr-only">
+                      What should the email say?
+                    </label>
                     <AutoTextarea
-                      className={inputCls}
+                      id="ai-prompt"
                       value={aiPrompt}
                       onChange={setAiPrompt}
-                      placeholder="e.g. Tell everyone xyra works on their laptop now, mention the new widgets, and ask them to reply with what they'd want next."
+                      placeholder="e.g. xyra works on laptops now, mention the new widgets, ask what they'd want next"
                     />
-                    <div className="flex items-center gap-3 mt-2">
-                      <button onClick={generateDraft} disabled={aiBusy || busy} className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-black text-white hover:bg-gray-800 disabled:opacity-50">
-                        {aiBusy ? "Writing…" : "Write draft"}
-                      </button>
-                      <span className="text-[11px] text-gray-400">Never sends. Never makes up links.</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <ConfirmButton
+                        variant="primary"
+                        confirmVariant="primary"
+                        disabled={!!busy || !aiPrompt.trim()}
+                        question={`Overwrite the ${tpl.name} fields with an AI draft? Unsaved edits are replaced.`}
+                        confirmLabel="Write draft"
+                        onConfirm={generateDraft}
+                      >
+                        {busy === "ai" ? "Writing…" : "Write draft"}
+                      </ConfirmButton>
+                      <InfoTip label="AI draft">It only fills fields and never invents links. Read every field before sending.</InfoTip>
                     </div>
-                  </>
-                ) : (
-                  <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 leading-snug">
-                    Needs <span className="font-mono">ANTHROPIC_API_KEY</span> on the server.
                   </div>
+                ) : (
+                  <p className="text-[13px] text-ui-fg-2">
+                    Needs <code className="font-mono text-[12px]">ANTHROPIC_API_KEY</code> on the server
+                  </p>
                 )}
+              </Details>
+            </div>
+
+            {tpl.sections.length > 0 && (
+              <div className="mt-4">
+                <p className="mb-1.5 text-[13px] font-medium text-ui-fg-2" id="sections-label">
+                  Include
+                </p>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-labelledby="sections-label">
+                  {tpl.sections.map((s) => {
+                    const on = sections[s.key] !== false;
+                    return (
+                      <Chip key={s.key} on={on} onClick={() => toggleSection(s.key)}>
+                        {on ? "✓ " : ""}
+                        {s.label}
+                      </Chip>
+                    );
+                  })}
+                </div>
               </div>
             )}
-          </div>
 
-          {tpl.sections.length > 0 && (
-            <div className="mt-4">
-              <p className={labelCls}>Include</p>
-              <div className="flex flex-wrap gap-2 mt-1.5">
-                {tpl.sections.map(s => {
-                  const enabled = sections[s.key] !== false;
-                  return (
-                    <button key={s.key} onClick={() => toggleSection(s.key)} className={`px-3 py-1.5 rounded-full text-xs font-medium transition-colors border ${enabled ? "bg-gray-900 text-white border-gray-900" : "bg-white text-gray-500 border-gray-200 hover:border-gray-400"}`}>
-                      {enabled ? "✓ " : ""}{s.label}
-                    </button>
-                  );
-                })}
+            <div className="mt-4 flex flex-col gap-3 border-t border-ui-line pt-4">
+              {persistence === "loading" ? (
+                <div className="flex flex-col gap-3" role="status" aria-label="Loading saved drafts">
+                  <Skeleton className="h-8" />
+                  <Skeleton className="h-8" />
+                  <Skeleton className="h-20" />
+                </div>
+              ) : (
+                <>
+                  <Field label="Subject" htmlFor="f-subject" required missing={subjectMissing}>
+                    <Input id="f-subject" value={subject} onChange={(e) => setSubject(e.target.value)} placeholder="Subject line" />
+                  </Field>
+                  {visibleGlobal.map((p) => {
+                    const id = `f-${p.key}`;
+                    const v = values[p.key] ?? "";
+                    return (
+                      <Field key={p.key} label={p.label} htmlFor={id} info={p.help} required={p.required} missing={p.required && !v.trim()}>
+                        {p.type === "images" ? (
+                          <ImageGalleryField id={id} value={v} onChange={(val) => setValue(p.key, val)} ready={config.imageUploadReady} />
+                        ) : p.type === "image" ? (
+                          <ImageField id={id} value={v} onChange={(url) => setValue(p.key, url)} ready={config.imageUploadReady} />
+                        ) : p.type === "select" ? (
+                          <Select id={id} className="w-full" value={v} onChange={(e) => setValue(p.key, e.target.value)}>
+                            {(p.options ?? []).map((o) => (
+                              <option key={o.value} value={o.value}>
+                                {o.label}
+                              </option>
+                            ))}
+                          </Select>
+                        ) : p.multiline ? (
+                          <AutoTextarea id={id} value={v} onChange={(val) => setValue(p.key, val)} placeholder={p.example} />
+                        ) : (
+                          <Input id={id} value={v} onChange={(e) => setValue(p.key, e.target.value)} placeholder={p.example} />
+                        )}
+                      </Field>
+                    );
+                  })}
+                </>
+              )}
+            </div>
+
+            {visiblePerRecipient.length > 0 && persistence !== "loading" && (
+              <div className="mt-4 rounded-md border border-ui-line">
+                <Details label="Filled in per person" hint="· preview only" bare>
+                  <div className="flex flex-col gap-3">
+                    <p className="text-[12px] text-ui-muted">A real send fills these from each person&apos;s account.</p>
+                    {visiblePerRecipient.map((p) => (
+                      <Field key={p.key} label={p.label} htmlFor={`f-${p.key}`} info={p.help}>
+                        <Input id={`f-${p.key}`} value={values[p.key] ?? ""} onChange={(e) => setValue(p.key, e.target.value)} placeholder={p.example} />
+                      </Field>
+                    ))}
+                  </div>
+                </Details>
               </div>
-            </div>
-          )}
+            )}
 
-          <div className="mt-5 pt-5 border-t border-gray-100 space-y-3">
-            <div>
-              <label className={labelCls}>Subject{subjectMissing && <span className="text-red-400"> *</span>}</label>
-              <input className={`${inputCls} mt-1`} value={subject} onChange={e => setSubject(e.target.value)} placeholder="Subject line" />
+            <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-ui-line pt-4">
+              <Button variant="primary" size="sm" onClick={saveDraft} disabled={!!busy || persistence === "loading"}>
+                {busy === "save" ? "Saving…" : "Save draft"}
+              </Button>
+              <ConfirmButton
+                variant="ghost"
+                disabled={!!busy || persistence === "loading"}
+                question={`Reset ${tpl.name} to the built-in default? The saved draft is deleted${persistence === "db" ? " for the whole team" : ""}.`}
+                confirmLabel="Reset"
+                onConfirm={resetDraft}
+              >
+                Start over from default
+              </ConfirmButton>
             </div>
-            {visibleGlobal.map(p => (
-              <div key={p.key}>
-                <label className="block mb-1">
-                  <span className={labelCls}>{p.label} {p.required && <span className="text-red-400">*</span>}</span>
-                </label>
-                {p.type === "images" ? (
-                  <ImageGalleryField value={values[p.key] ?? ""} onChange={val => setValue(p.key, val)} ready={imageUploadReady} />
-                ) : p.type === "image" ? (
-                  <ImageField value={values[p.key] ?? ""} onChange={url => setValue(p.key, url)} ready={imageUploadReady} />
-                ) : p.type === "select" ? (
-                  <select className={inputCls} value={values[p.key] ?? ""} onChange={e => setValue(p.key, e.target.value)}>
-                    {(p.options ?? []).map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
-                  </select>
-                ) : p.multiline ? (
-                  <AutoTextarea className={inputCls} value={values[p.key] ?? ""} onChange={val => setValue(p.key, val)} placeholder={p.example} />
+            <StatusLine status={flashFor("write")} className="mt-2" />
+          </Step>
+
+          <Step id="check" n={3} title="Check" done={step3Done} info="Send a test to the team inboxes, then ask the server exactly who would get it. Neither emails anyone outside the team.">
+            <ul className="flex flex-col gap-1.5 text-[13px]">
+              <li className="flex items-center gap-2">
+                <span className={cx("h-2 w-2 shrink-0 rounded-full", contentReady ? "bg-ui-good" : "bg-ui-warn-mark")} aria-hidden="true" />
+                {contentReady ? (
+                  <span className="text-ui-fg-2">Every required field is filled</span>
                 ) : (
-                  <input className={inputCls} value={values[p.key] ?? ""} onChange={e => setValue(p.key, e.target.value)} placeholder={p.example} />
+                  <span className="text-ui-fg">
+                    Still needed: {missingLabels.join(", ")}{" "}
+                    <a href="#write" className="text-ui-accent-text hover:underline">
+                      Fill
+                    </a>
+                  </span>
                 )}
-                {p.help && p.type === "images" && <p className="text-[11px] text-gray-400 mt-2 leading-snug">{p.help}</p>}
-                {p.help && p.type !== "image" && p.type !== "images" && <p className="text-[11px] text-gray-400 mt-0.5 leading-snug">{p.help}</p>}
-              </div>
-            ))}
-          </div>
-
-          {visiblePerRecipient.length > 0 && (
-            <div className="mt-5 pt-4 border-t border-gray-100">
-              <p className={labelCls}>Filled in for each person</p>
-              <p className="font-[family-name:var(--font-eb-garamond)] text-[15px] text-gray-500 mt-1 mb-3">On a real send these come from each person&apos;s account. What you type here only changes the preview.</p>
-              <div className="space-y-3">
-                {visiblePerRecipient.map(p => (
-                  <div key={p.key}>
-                    <label className="block mb-1"><span className={labelCls}>{p.label}</span></label>
-                    <input className={inputCls} value={values[p.key] ?? ""} onChange={e => setValue(p.key, e.target.value)} placeholder={p.example} />
-                    {p.help && <p className="text-[11px] text-gray-400 mt-0.5 leading-snug">{p.help}</p>}
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <div className="mt-5 pt-4 border-t border-gray-100 flex items-center gap-2 flex-wrap">
-            <button onClick={saveDraft} disabled={busy} className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-black text-white hover:bg-gray-800 disabled:opacity-50">Save draft</button>
-            <button onClick={resetDraft} disabled={busy} className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50">Start over from the default</button>
-            <span className="text-[11px] text-gray-400">
-              {persistence === "db" ? "Drafts save for everyone on the team" : persistence === "local" ? "Drafts save in this browser only" : ""}
-            </span>
-          </div>
-        </div>
-
-        {/* Past sends */}
-        <div className={cardCls}>
-          <h2 className={h2Cls}>Past sends</h2>
-          {recentRuns.length === 0 ? (
-            <p className="font-[family-name:var(--font-eb-garamond)] text-[15px] text-gray-500 mt-1">Nothing sent from here yet.</p>
-          ) : (
-            <ul className="mt-2 divide-y divide-gray-100">
-              {recentRuns.map(r => (
-                <li key={`${r.campaignKey}-${r.at}`} className="py-2 flex items-baseline justify-between gap-3 text-sm">
-                  <div className="min-w-0">
-                    <p className="text-gray-900 truncate">{r.subject}</p>
-                    <p className="text-[11px] text-gray-400 truncate">{templatesById[r.templateId] ?? r.templateId} · {r.campaignKey}</p>
-                  </div>
-                  <div className="shrink-0 text-right">
-                    <p className="text-gray-700 tabular-nums">{r.count} {r.count === 1 ? "person" : "people"}</p>
-                    <p className="text-[11px] text-gray-400">{new Date(r.at).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}</p>
-                  </div>
-                </li>
-              ))}
+              </li>
+              <li className="flex items-center gap-2">
+                <span className={cx("h-2 w-2 shrink-0 rounded-full", tested ? "bg-ui-good" : "bg-ui-muted")} aria-hidden="true" />
+                <span className="text-ui-fg-2">{tested ? "Test of this version sent" : "No test of this version yet"}</span>
+              </li>
             </ul>
-          )}
+
+            <div className="mt-3 flex flex-wrap items-center gap-2">
+              {testInboxes > 0 ? (
+                <ConfirmButton
+                  disabled={!!busy}
+                  question={
+                    <>
+                      Email a [TEST] copy to {config.internalRecipients.join(", ")}?
+                    </>
+                  }
+                  confirmLabel="Send test"
+                  confirmVariant="primary"
+                  onConfirm={testSend}
+                >
+                  {busy === "test" ? "Sending test…" : `Send test to ${count(testInboxes, "team inbox", "team inboxes")}`}
+                </ConfirmButton>
+              ) : (
+                <span className="text-[13px] text-ui-warn">No test inbox: set GROWTH_EMAIL_TEST_RECIPIENTS</span>
+              )}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={runDry}
+                disabled={!!busy || recipients.length === 0 || !config.sendsEnabled}
+                title={!config.sendsEnabled ? "Real sends are off" : recipients.length === 0 ? "Pick people first" : undefined}
+              >
+                {busy === "check" ? "Checking…" : dryRunResult ? "Check again" : "Check recipients"}
+              </Button>
+              <InfoTip label="Check recipients">A dry run: the server works out who would get it and who is skipped. It sends and saves nothing.</InfoTip>
+            </div>
+            <p className="mt-1.5 truncate text-[12px] text-ui-muted">
+              From {fromLine}
+              {config.usingFallbackSender && <span className="text-ui-warn"> · set GROWTH_EMAIL_FROM for a dedicated sender</span>}
+            </p>
+
+            {staleCheck && !dryRunResult && <p className="mt-2 text-[13px] text-ui-warn">You edited since the last check: check again before sending.</p>}
+
+            {dryRunResult && <DryRunSummary r={dryRunResult} labelOf={(k) => tpl.placeholders.find((p) => p.key === k)?.label ?? k} />}
+
+            <div className="mt-3 rounded-md border border-ui-line">
+              <Details label="Campaign key" hint={<span className="font-mono text-[12px]">· {effectiveKey}</span>} bare>
+                <Field label="Campaign key" htmlFor="campaign-key" info="Nobody gets the same campaign key twice. Change it to send this again to people who already got it; reuse it to retry only those who didn't.">
+                  <Input
+                    id="campaign-key"
+                    className="font-mono text-[13px]"
+                    value={campaignKey}
+                    onChange={(e) => setCampaignKey(e.target.value)}
+                    placeholder={suggestedKey}
+                    spellCheck={false}
+                  />
+                </Field>
+              </Details>
+            </div>
+            <StatusLine status={flashFor("check")} className="mt-2" />
+          </Step>
         </div>
-      </div>
 
-      {/* ── Right: preview + send, stays in view while you edit ───────────── */}
-      <div className="space-y-6 min-w-0 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto lg:pr-1">
-        {/* Preview */}
-        <div className={cardCls}>
-          <div className="flex items-center justify-between gap-2 mb-3">
-            <p className={stepCls}>3 · check it</p>
-            <div className="flex gap-1">
-              <button onClick={() => setDevice("desktop")} className={`px-2.5 py-1 rounded-full text-xs font-semibold ${device === "desktop" ? "bg-black text-white" : "bg-gray-100 text-gray-600"}`}>Laptop</button>
-              <button onClick={() => setDevice("phone")} className={`px-2.5 py-1 rounded-full text-xs font-semibold ${device === "phone" ? "bg-black text-white" : "bg-gray-100 text-gray-600"}`}>Phone</button>
-              <span className="w-2" />
-              <button onClick={() => setPreviewMode("html")} className={`px-2.5 py-1 rounded-full text-xs font-semibold ${previewMode === "html" ? "bg-black text-white" : "bg-gray-100 text-gray-600"}`}>Email</button>
-              <button onClick={() => setPreviewMode("text")} className={`px-2.5 py-1 rounded-full text-xs font-semibold ${previewMode === "text" ? "bg-black text-white" : "bg-gray-100 text-gray-600"}`}>Text only</button>
+        {/* ── Right: sticky preview + 4 Send ─────────────────────────────────── */}
+        <div className="flex min-w-0 flex-col gap-3 lg:sticky lg:top-4 lg:max-h-[calc(100vh-2rem)] lg:overflow-y-auto" data-lenis-prevent>
+          <section aria-label="Preview" className="min-w-0 rounded-[10px] border border-ui-line bg-ui-surface">
+            <header className="flex min-h-[44px] flex-wrap items-center gap-2 px-4 pt-3 sm:px-5">
+              <h2 className="text-[14px] font-semibold text-ui-fg">Preview</h2>
+              <div className="ml-auto flex flex-wrap items-center gap-1.5">
+                <Segmented
+                  label="Device"
+                  value={device}
+                  onChange={setDevice}
+                  options={[
+                    { value: "desktop", label: "Laptop" },
+                    { value: "phone", label: "Phone" },
+                  ]}
+                />
+                <Segmented
+                  label="Format"
+                  value={previewMode}
+                  onChange={setPreviewMode}
+                  options={[
+                    { value: "html", label: "Email" },
+                    { value: "text", label: "Text only" },
+                  ]}
+                />
+              </div>
+            </header>
+            <div className="px-4 pb-4 pt-2 sm:px-5">
+              {/* How it looks in the inbox list */}
+              <div className="mb-2 rounded-md border border-ui-line px-3 py-2">
+                <div className="flex justify-between gap-3">
+                  <p className="truncate text-[13px] font-semibold text-ui-fg">{fromLine.replace(/\s*<[^>]+>$/, "") || fromLine}</p>
+                  <p className="shrink-0 text-[12px] text-ui-muted">now</p>
+                </div>
+                <p className="truncate text-[13px] text-ui-fg">{subject || <span className="italic text-ui-bad">No subject yet</span>}</p>
+                <p className="truncate text-[13px] text-ui-muted">{preheaderLine || <span className="opacity-70">No preview text: inboxes show the first line</span>}</p>
+              </div>
+              {!contentReady && persistence !== "loading" && (
+                <p className="mb-2 text-[12px] text-ui-warn">Still needed: {missingLabels.join(", ")}</p>
+              )}
+              <div className={cx("mx-auto transition-[max-width]", device === "phone" ? "max-w-[390px]" : "max-w-none")}>
+                <div className="mb-1 flex items-center gap-1 text-[12px] text-ui-muted" aria-hidden="true">
+                  {device === "phone" ? <Smartphone size={12} /> : <Laptop size={12} />}
+                  {device === "phone" ? "390px" : "Full width"}
+                </div>
+                {previewMode === "html" ? (
+                  <iframe
+                    title="Email preview"
+                    srcDoc={html}
+                    sandbox="allow-popups allow-popups-to-escape-sandbox"
+                    className="h-[max(360px,calc(100vh-520px))] w-full rounded-md border border-ui-line bg-white"
+                  />
+                ) : (
+                  <pre className="h-[max(360px,calc(100vh-520px))] w-full overflow-auto whitespace-pre-wrap rounded-md border border-ui-line bg-ui-sunken p-3 text-[12px] text-ui-fg-2" tabIndex={0} data-lenis-prevent>
+                    {text}
+                  </pre>
+                )}
+              </div>
             </div>
-          </div>
+          </section>
 
-          {/* What it looks like in the inbox list */}
-          <div className="rounded-xl border border-gray-200 px-3.5 py-2.5 mb-3">
-            <div className="flex justify-between gap-3">
-              <p className="text-sm font-semibold text-gray-900 truncate">{fromLine.replace(/\s*<[^>]+>$/, "") || fromLine}</p>
-              <p className="text-[11px] text-gray-400 shrink-0">now</p>
-            </div>
-            <p className="text-sm text-gray-900 truncate">{subject || <span className="text-red-400 italic">No subject yet</span>}</p>
-            <p className="text-sm text-gray-500 truncate">{preheaderLine || <span className="text-gray-300">no preview text: the inbox shows the first line instead</span>}</p>
-          </div>
-
-          {(missing.length > 0 || subjectMissing) && (
-            <div className="mb-3 text-xs text-amber-700 bg-amber-50 border border-amber-100 rounded-lg px-3 py-2">
-              Still needed: {[...(subjectMissing ? ["Subject"] : []), ...missing.map(m => tpl.placeholders.find(p => p.key === m)?.label ?? m)].join(", ")}
-            </div>
-          )}
-          <div className={`mx-auto transition-all ${device === "phone" ? "max-w-[390px]" : "max-w-none"}`}>
-            {previewMode === "html" ? (
-              <iframe title="Email preview" srcDoc={html} className="w-full h-[max(380px,calc(100vh-400px))] border border-gray-200 rounded-lg bg-white" />
-            ) : (
-              <pre className="w-full h-[max(380px,calc(100vh-400px))] overflow-auto border border-gray-200 rounded-lg bg-gray-50 p-3 text-xs text-gray-700 whitespace-pre-wrap">{text}</pre>
-            )}
-          </div>
-        </div>
-
-        {/* Send */}
-        <div className={cardCls}>
-          <p className={stepCls}>4 · send it</p>
-
-          {/* Test */}
-          <div className="mt-2 flex items-center justify-between gap-3 flex-wrap">
-            <div className="min-w-0">
-              <p className="text-sm text-gray-900 font-medium">Send a test first</p>
-              <p className="text-xs text-gray-500 truncate">
-                {hasInternalRecipients ? <>to {internalRecipients.join(", ")} · subject starts with [TEST]</> : <span className="text-amber-600">No test inbox set: add GROWTH_EMAIL_TEST_RECIPIENTS</span>}
-              </p>
-            </div>
-            <button onClick={testSend} disabled={busy || !hasInternalRecipients} className="px-4 py-2 rounded-full text-sm font-semibold bg-gray-100 text-gray-900 hover:bg-gray-200 disabled:opacity-50 disabled:cursor-not-allowed">
-              {busy ? "Working…" : "Send test"}
-            </button>
-          </div>
-          <p className="text-[11px] text-gray-400 mt-1">From {fromLine}{usingFallbackSender && <span className="text-amber-600"> · set GROWTH_EMAIL_FROM for a dedicated sender</span>}</p>
-
-          <div className="mt-4 pt-4 border-t border-gray-100">
-            {!sendsEnabled ? (
-              <p className="font-[family-name:var(--font-eb-garamond)] text-[15px] text-gray-600 leading-relaxed">
-                Real sends are off. Set <span className="font-mono text-xs bg-gray-100 px-1 rounded">ENABLE_GROWTH_EMAIL_SENDS=true</span> on the server to turn them on.
+          <Step id="send" n={4} title="Send" info="Real email to real people. Needs a fresh recipient check and the typed phrase; the server re-checks both.">
+            {!config.sendsEnabled ? (
+              <p className="flex items-center gap-2 text-[13px] text-ui-fg-2">
+                <Pill>off</Pill>
+                Real sends are off: set <code className="font-mono text-[12px]">ENABLE_GROWTH_EMAIL_SENDS=true</code>
               </p>
             ) : recipients.length === 0 ? (
-              <p className="font-[family-name:var(--font-eb-garamond)] text-[15px] text-gray-500">Pick people in step 1 to send for real.</p>
+              <p className="text-[13px] text-ui-muted">Pick people in step 1</p>
+            ) : !dryRunResult ? (
+              <p className="text-[13px] text-ui-muted">
+                {staleCheck ? "Edited since the check: " : ""}
+                <a href="#check" className="font-medium text-ui-accent-text hover:underline">
+                  Check recipients
+                </a>{" "}
+                (step 3) to unlock sending
+              </p>
+            ) : willSend === 0 ? (
+              <p className="text-[13px] text-ui-fg-2">No one left to send to: everyone was skipped</p>
+            ) : dryBlocked ? (
+              <p className="text-[13px] text-ui-bad">Fix what step 3 flags, then check again</p>
             ) : (
-              <div className="space-y-3">
-                <div className="flex items-center justify-between gap-3 flex-wrap">
-                  <div>
-                    <p className="text-sm text-gray-900 font-medium">Send to {recipients.length} {recipients.length === 1 ? "person" : "people"}</p>
-                    <p className="text-xs text-gray-500">First check who it will actually reach. Nothing sends yet.</p>
-                  </div>
-                  <button onClick={runDry} disabled={busy} className="px-4 py-2 rounded-full text-sm font-semibold bg-black text-white hover:bg-gray-800 disabled:opacity-50 disabled:cursor-not-allowed">
-                    {busy && !dryRunResult ? "Checking…" : "Check recipients"}
-                  </button>
-                </div>
-
-                {dryRunResult && (
-                  <div className="text-xs text-gray-600 bg-gray-50 border border-gray-200 rounded-lg p-3 space-y-1">
-                    <div className="text-sm text-gray-900"><strong>{dryRunResult.counts.willSend}</strong> will get it</div>
-                    {dryRunResult.counts.skippedDuplicate > 0 && <div>{dryRunResult.counts.skippedDuplicate} already got this one, skipped: {dryRunResult.skippedDuplicate.join(", ")}</div>}
-                    {dryRunResult.skippedUnknown.length > 0 && <div className="text-amber-700">{dryRunResult.skippedUnknown.length} aren&apos;t xyra users, skipped: {dryRunResult.skippedUnknown.join(", ")}</div>}
-                    {dryRunResult.skippedInvalid.length > 0 && <div className="text-red-600">Not real email addresses, skipped: {dryRunResult.skippedInvalid.join(", ")}</div>}
-                    {dryRunResult.counts.placeholderName > 0 && <div className="text-gray-500">{dryRunResult.counts.placeholderName} have no name on file and get &quot;Hey,&quot; instead of &quot;Hi Alex,&quot;.</div>}
-                    {dryRunResult.inviteFallback && dryRunResult.inviteFallback.people > 0 && (
-                      dryRunResult.inviteFallback.code
-                        ? dryRunResult.inviteFallback.live
-                          ? <div>{dryRunResult.inviteFallback.people} don&apos;t have an account, so their invite link uses the shared code {dryRunResult.inviteFallback.code}.</div>
-                          : <div className="text-red-600">The code {dryRunResult.inviteFallback.code} isn&apos;t a working code, so {dryRunResult.inviteFallback.people} people would get a dead invite link. Fix it in “Code for people without an account”.</div>
-                        : <div>{dryRunResult.inviteFallback.people} don&apos;t have an account and no shared code is set, so they get no invite block.</div>
-                    )}
-                    {(dryRunResult.missingGlobals?.length ?? 0) > 0 && <div className="text-red-600">Fill these in first: {dryRunResult.missingGlobals!.map(k => tpl.placeholders.find(p => p.key === k)?.label ?? k).join(", ")}</div>}
-                  </div>
-                )}
-
-                {dryRunResult && dryRunResult.counts.willSend > 0 && (
-                  <>
-                    <div>
-                      <label className={labelCls}>Type <span className="font-mono text-red-600 normal-case">{tpl.confirmPhrase}</span> to send</label>
-                      <input className={`${inputCls} mt-1`} value={confirmText} onChange={e => setConfirmText(e.target.value)} placeholder={tpl.confirmPhrase} />
-                    </div>
-                    <button onClick={realSend} disabled={!canRealSend} className="w-full px-4 py-2.5 rounded-full text-sm font-semibold bg-red-600 text-white hover:bg-red-700 disabled:opacity-40 disabled:cursor-not-allowed">
-                      Send to {dryRunResult.counts.willSend} {dryRunResult.counts.willSend === 1 ? "person" : "people"}
-                    </button>
-                  </>
-                )}
-
-                <details className="text-[11px] text-gray-400">
-                  <summary className="cursor-pointer">Campaign key: {effectiveKey}</summary>
-                  <p className="mt-1">Nobody gets the same campaign twice. Change it to send this again to people who already got it.</p>
-                  <input className={`${inputCls} mt-1`} value={campaignKey} onChange={e => setCampaignKey(e.target.value)} placeholder={suggestedKey} />
-                </details>
+              <div className="flex flex-col gap-2.5">
+                <Fields
+                  items={[
+                    { label: "Email", value: subject },
+                    { label: "From", value: fromLine },
+                    { label: "To", value: <strong className="font-semibold">{people(willSend)}</strong> },
+                    { label: "Campaign", value: effectiveKey, mono: true },
+                  ]}
+                />
+                <ConfirmButton
+                  block
+                  size="md"
+                  variant="danger"
+                  phrase={tpl.confirmPhrase}
+                  disabled={!canRealSend}
+                  question={`Email ${people(willSend)} now? It can't be undone.`}
+                  confirmLabel={`Send to ${people(willSend)}`}
+                  onConfirm={(typed) => void realSend(typed)}
+                >
+                  {busy === "send" ? "Sending…" : `Send to ${people(willSend)}…`}
+                </ConfirmButton>
               </div>
             )}
-          </div>
+            <StatusLine status={flashFor("send")} className="mt-2" />
+          </Step>
         </div>
-
-        {message && <div className="bg-white rounded-2xl border border-gray-200 p-4 text-sm text-gray-700">{message}</div>}
       </div>
+
+      <div className="mt-3">
+        <SentHistory
+          runs={runs}
+          logged={data.logged}
+          error={data.runsError}
+          templateName={(id) => TEMPLATE_NAMES[id] ?? id}
+          canRetry={(id) => getGrowthTemplate(id) !== null}
+        />
+      </div>
+    </>
+  );
+}
+
+function DryRunSummary({ r, labelOf }: { r: DryRunResult; labelOf: (key: string) => string }) {
+  const lines: { tone: "good" | "warn" | "bad" | "info"; text: ReactNode }[] = [];
+  lines.push({ tone: r.counts.willSend > 0 ? "good" : "warn", text: <strong className="font-semibold">{people(r.counts.willSend)} will get it</strong> });
+  if (r.counts.skippedDuplicate > 0) lines.push({ tone: "info", text: `${r.counts.skippedDuplicate} already got this campaign: skipped` });
+  if (r.skippedUnknown.length > 0) lines.push({ tone: "warn", text: `${r.skippedUnknown.length} aren't xyra users: skipped` });
+  if (r.skippedInvalid.length > 0) lines.push({ tone: "bad", text: `${r.skippedInvalid.length} aren't real addresses: skipped` });
+  if ((r.skippedExcluded?.length ?? 0) > 0) lines.push({ tone: "info", text: `${r.skippedExcluded!.length} are team, test or hidden: skipped (they get tests)` });
+  if (r.counts.placeholderName > 0) lines.push({ tone: "info", text: `${r.counts.placeholderName} have no name: greeting says “Hey,”` });
+  const f = r.inviteFallback;
+  if (f && f.people > 0) {
+    if (!f.code) lines.push({ tone: "info", text: `${f.people} have no account and no shared code is set: no invite block` });
+    else if (f.live) lines.push({ tone: "info", text: `${f.people} have no account: their invite link uses ${f.code}` });
+    else lines.push({ tone: "bad", text: `${f.code} isn't a working code: ${f.people} would get a dead invite link` });
+  }
+  if ((r.missingGlobals?.length ?? 0) > 0) lines.push({ tone: "bad", text: `Fill first: ${r.missingGlobals!.map(labelOf).join(", ")}` });
+  const DOT = { good: "bg-ui-good", warn: "bg-ui-warn-mark", bad: "bg-ui-bad", info: "bg-ui-muted" } as const;
+  const skippedAny = r.skippedDuplicate.length + r.skippedUnknown.length + r.skippedInvalid.length + (r.skippedExcluded?.length ?? 0) > 0;
+
+  return (
+    <div className="mt-3 rounded-md border border-ui-line bg-ui-sunken/50 px-3 py-2" role="status">
+      <ul className="flex flex-col gap-1 text-[13px]">
+        {lines.map((l, i) => (
+          <li key={i} className="flex items-start gap-2">
+            <span className={cx("mt-1.5 h-2 w-2 shrink-0 rounded-full", DOT[l.tone])} aria-hidden="true" />
+            <span className={cx(l.tone === "bad" ? "text-ui-bad" : "text-ui-fg")}>{l.text}</span>
+          </li>
+        ))}
+      </ul>
+      {(r.willSend.length > 0 || skippedAny) && (
+        <details className="mt-1.5 text-[12px]">
+          <summary className="cursor-pointer text-ui-accent-text">Show addresses</summary>
+          <div className="mt-1 flex max-h-40 flex-col gap-1.5 overflow-y-auto font-mono text-ui-fg-2" data-lenis-prevent>
+            {r.willSend.length > 0 && <p><span className="font-sans text-ui-muted">Will get it: </span>{r.willSend.join(", ")}</p>}
+            {r.skippedDuplicate.length > 0 && <p><span className="font-sans text-ui-muted">Already had it: </span>{r.skippedDuplicate.join(", ")}</p>}
+            {r.skippedUnknown.length > 0 && <p><span className="font-sans text-ui-muted">Not xyra users: </span>{r.skippedUnknown.join(", ")}</p>}
+            {r.skippedInvalid.length > 0 && <p><span className="font-sans text-ui-muted">Not real addresses: </span>{r.skippedInvalid.join(", ")}</p>}
+            {(r.skippedExcluded?.length ?? 0) > 0 && <p><span className="font-sans text-ui-muted">Team, test or hidden: </span>{r.skippedExcluded!.join(", ")}</p>}
+          </div>
+        </details>
+      )}
     </div>
   );
 }

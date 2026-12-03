@@ -2,329 +2,550 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { X } from "lucide-react";
 import { parseRecipientText } from "@/lib/recipientParsing";
+import {
+  Button,
+  CellStack,
+  ConfirmButton,
+  DataTable,
+  Drawer,
+  EmptyState,
+  Field,
+  Fields,
+  Input,
+  Notice,
+  Pill,
+  Section,
+  Segmented,
+  Skeleton,
+  Stack,
+  StatusLine,
+  Textarea,
+  count,
+  fmtDate,
+  fmtInt,
+  type Column,
+  type Row,
+  type Status,
+} from "../../../_ui";
 import type { GroupSummary, GroupDetail, CampaignSummary } from "../recipient-groups/types";
 
-// API lives under a sibling segment (recipient-groups) because this page owns
-// the /groups path — a page and a route handler can't share one segment.
+// Recipient groups: reusable send lists. Groups only fill the Email Ops list;
+// nothing here sends. Delete and member removal ask first; Archive is the
+// recoverable option. The API lives under the sibling `recipient-groups`
+// segment (a page and a route handler can't share one segment).
+
 const API = "/admin/growth/email/recipient-groups";
+const PASTE_HINT = "One per line, comma or semicolon separated, or Name <email>. Duplicates and invalid addresses are dropped.";
 
-const card = "bg-white rounded-2xl border border-gray-200 p-5";
-const h2 = "font-[family-name:var(--font-playfair)] text-lg text-gray-900";
-const label = "font-[family-name:var(--font-jetbrains)] text-[10px] uppercase tracking-[0.12em] text-gray-400";
-const input = "w-full px-3 py-2 rounded-lg border border-gray-200 text-sm text-gray-800 focus:outline-none focus:border-gray-400 bg-white";
-const btnDark = "px-3.5 py-1.5 rounded-full text-xs font-semibold bg-black text-white hover:bg-gray-800 disabled:opacity-50";
-const btnLight = "px-3.5 py-1.5 rounded-full text-xs font-semibold bg-gray-100 text-gray-700 hover:bg-gray-200 disabled:opacity-50";
-
-function fmt(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+function people(n: number) {
+  return count(n, "person", "people");
 }
 
-// Live valid/duplicate/invalid counts for a paste box.
+/** Live valid / duplicate / invalid counts for a paste box. */
 function ParseCounts({ text }: { text: string }) {
   const r = useMemo(() => parseRecipientText(text), [text]);
   if (!text.trim()) return null;
   return (
-    <div className="mt-1.5 text-xs text-gray-500 flex flex-wrap gap-x-3 gap-y-0.5">
-      <span className="text-green-600 font-medium">{r.validCount} valid</span>
-      {r.duplicateCount > 0 && <span>{r.duplicateCount} duplicate{r.duplicateCount === 1 ? "" : "s"} removed</span>}
+    <p className="mt-1 flex flex-wrap gap-x-3 text-[12px] text-ui-muted" aria-live="polite">
+      <span className="font-medium text-ui-good">{r.validCount} valid</span>
+      {r.duplicateCount > 0 && <span>{count(r.duplicateCount, "duplicate")} removed</span>}
       {r.invalidCount > 0 && (
-        <span className="text-red-600">
+        <span className="text-ui-bad">
           {r.invalidCount} invalid: <span className="font-mono">{r.invalid.slice(0, 5).join(", ")}{r.invalid.length > 5 ? "…" : ""}</span>
         </span>
       )}
-    </div>
+    </p>
   );
 }
 
-export default function RecipientGroups() {
-  const [groups, setGroups] = useState<GroupSummary[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [setupNeeded, setSetupNeeded] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
-  const [msg, setMsg] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  // Create form
+function GroupEditor({ id, onChanged, onGone }: { id: number; onChanged: () => void; onGone: () => void }) {
+  const [detail, setDetail] = useState<GroupDetail | null>(null);
+  const [loadErr, setLoadErr] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [desc, setDesc] = useState("");
-  const [paste, setPaste] = useState("");
-
-  // Edit state
-  const [editId, setEditId] = useState<number | null>(null);
-  const [detail, setDetail] = useState<GroupDetail | null>(null);
-  const [editName, setEditName] = useState("");
-  const [editDesc, setEditDesc] = useState("");
   const [addPaste, setAddPaste] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [flash, setFlash] = useState<Status | null>(null);
 
-  // Campaign import
-  const [campaigns, setCampaigns] = useState<CampaignSummary[] | null>(null);
-
-  const refresh = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`${API}?archived=${showArchived}`);
-      const json = await res.json();
-      if (json.setupNeeded) { setSetupNeeded(true); setGroups([]); }
-      else { setSetupNeeded(false); setGroups(json.groups ?? []); }
-    } catch (e) {
-      setMsg(`Failed to load groups: ${String(e)}`);
-    } finally {
-      setLoading(false);
-    }
-  }, [showArchived]);
-
-  useEffect(() => { void refresh(); }, [refresh]);
-
-  const createGroup = useCallback(async () => {
-    if (!name.trim()) { setMsg("Give the group a name first."); return; }
-    setBusy(true); setMsg(null);
-    try {
-      const res = await fetch(API, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, description: desc, emailsText: paste }),
-      });
-      const json = await res.json();
-      if (!res.ok) { setMsg(json.error ?? `Create failed (${res.status})`); return; }
-      setMsg(`Created “${json.name}” with ${json.memberCount} recipient(s).`);
-      setName(""); setDesc(""); setPaste("");
-      await refresh();
-    } catch (e) { setMsg(`Create error: ${String(e)}`); } finally { setBusy(false); }
-  }, [name, desc, paste, refresh]);
-
-  const openEdit = useCallback(async (id: number) => {
-    if (editId === id) { setEditId(null); setDetail(null); return; }
-    setEditId(id); setDetail(null); setMsg(null);
+  const load = useCallback(async () => {
+    setLoadErr(null);
     try {
       const res = await fetch(`${API}/${id}`);
       const json = await res.json();
-      if (!res.ok) { setMsg(json.error ?? "Failed to open group"); return; }
+      if (!res.ok) {
+        setLoadErr(json.error ?? `Couldn't open the group (${res.status})`);
+        return;
+      }
       const d = json.group as GroupDetail;
-      setDetail(d); setEditName(d.name); setEditDesc(d.description ?? ""); setAddPaste("");
-    } catch (e) { setMsg(`Open error: ${String(e)}`); }
-  }, [editId]);
+      setDetail(d);
+      setName(d.name);
+      setDesc(d.description ?? "");
+    } catch (e) {
+      setLoadErr(String(e));
+    }
+  }, [id]);
+  useEffect(() => {
+    void load();
+  }, [load]);
 
-  const patch = useCallback(async (id: number, payload: Record<string, unknown>, note?: string) => {
-    setBusy(true); setMsg(null);
-    try {
-      const res = await fetch(`${API}/${id}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload),
-      });
-      const json = await res.json();
-      if (!res.ok) { setMsg(json.error ?? `Update failed (${res.status})`); return; }
-      if (json.group) { setDetail(json.group as GroupDetail); }
-      if (note) setMsg(note);
-      await refresh();
-    } catch (e) { setMsg(`Update error: ${String(e)}`); } finally { setBusy(false); }
-  }, [refresh]);
+  const patch = useCallback(
+    async (payload: Record<string, unknown>, note: string) => {
+      setBusy(true);
+      setFlash(null);
+      try {
+        const res = await fetch(`${API}/${id}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+        const json = await res.json();
+        if (!res.ok) {
+          setFlash({ tone: "bad", text: json.error ?? `Update failed (${res.status})` });
+          return false;
+        }
+        if (json.group) setDetail(json.group as GroupDetail);
+        setFlash({ tone: "good", text: note });
+        onChanged();
+        return true;
+      } catch (e) {
+        setFlash({ tone: "bad", text: `Update error: ${String(e)}` });
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [id, onChanged],
+  );
 
-  const saveEdit = useCallback((id: number) => {
-    void patch(id, { name: editName, description: editDesc, addEmailsText: addPaste }, "Saved group.");
-    setAddPaste("");
-  }, [patch, editName, editDesc, addPaste]);
-
-  const archive = useCallback((id: number, archived: boolean) => {
-    void patch(id, { archived }, archived ? "Archived." : "Restored.");
-  }, [patch]);
-
-  const removeMember = useCallback((id: number, email: string) => {
-    void patch(id, { removeEmails: [email] });
-  }, [patch]);
-
-  const del = useCallback(async (id: number, gname: string) => {
-    if (!window.confirm(`Permanently delete “${gname}” and its recipients? This cannot be undone. (Tip: Archive keeps it recoverable.)`)) return;
-    setBusy(true); setMsg(null);
+  const del = useCallback(async () => {
+    setBusy(true);
+    setFlash(null);
     try {
       const res = await fetch(`${API}/${id}`, { method: "DELETE" });
       const json = await res.json();
-      if (!res.ok) { setMsg(json.error ?? "Delete failed"); return; }
-      if (editId === id) { setEditId(null); setDetail(null); }
-      setMsg("Deleted.");
-      await refresh();
-    } catch (e) { setMsg(`Delete error: ${String(e)}`); } finally { setBusy(false); }
-  }, [editId, refresh]);
+      if (!res.ok) {
+        setFlash({ tone: "bad", text: json.error ?? "Delete failed" });
+        return;
+      }
+      onGone();
+    } catch (e) {
+      setFlash({ tone: "bad", text: `Delete error: ${String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  }, [id, onGone]);
 
-  const loadCampaigns = useCallback(async () => {
-    setBusy(true); setMsg(null);
-    try {
-      const res = await fetch(`${API}/from-campaign`);
-      const json = await res.json();
-      if (!res.ok) { setMsg(json.error ?? "Failed to load campaigns"); return; }
-      setCampaigns(json.campaigns ?? []);
-    } catch (e) { setMsg(`Campaigns error: ${String(e)}`); } finally { setBusy(false); }
-  }, []);
+  if (loadErr)
+    return (
+      <EmptyState compact title="Couldn't open this group" hint={loadErr} action={<Button size="sm" onClick={load}>Try again</Button>} />
+    );
+  if (!detail)
+    return (
+      <div className="flex flex-col gap-3" role="status" aria-label="Loading group">
+        <Skeleton className="h-8" />
+        <Skeleton className="h-8" />
+        <Skeleton className="h-24" />
+      </div>
+    );
 
-  const createFromCampaign = useCallback(async (c: CampaignSummary) => {
-    const gname = window.prompt(`Name the group created from campaign “${c.campaignKey}” (${c.recipientCount} recipients):`, c.campaignKey);
-    if (gname === null) return;
-    setBusy(true); setMsg(null);
-    try {
-      const res = await fetch(`${API}/from-campaign`, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ campaignKey: c.campaignKey, name: gname }),
-      });
-      const json = await res.json();
-      if (!res.ok) { setMsg(json.error ?? "Import failed"); return; }
-      setMsg(`Created “${json.name}” with ${json.memberCount} recipient(s) from ${c.campaignKey}.`);
-      setCampaigns(null);
-      await refresh();
-    } catch (e) { setMsg(`Import error: ${String(e)}`); } finally { setBusy(false); }
-  }, [refresh]);
-
+  const archived = !!detail.archivedAt;
   return (
-    <div className="space-y-6">
-      {setupNeeded && (
-        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 leading-snug">
-          Recipient groups need a one-time database setup — apply <span className="font-mono">supabase/setup.sql §12</span> (creates the
-          <span className="font-mono"> growth_recipient_groups</span> tables). Until then, saving/loading groups is unavailable.
-        </div>
+    <Stack className="gap-4">
+      <Fields
+        items={[
+          { label: "People", value: fmtInt(detail.members.length) },
+          { label: "Last used", value: fmtDate(detail.lastUsedAt) },
+          { label: "Created", value: fmtDate(detail.createdAt) },
+          { label: "Updated", value: fmtDate(detail.updatedAt) },
+        ]}
+      />
+      {!archived && (
+        <Link href={`/admin/growth/email?group=${detail.id}#who`} className="text-[13px] font-medium text-ui-accent-text hover:underline">
+          Use in Email Ops →
+        </Link>
       )}
 
-      {/* Create */}
-      <div className={card}>
-        <h2 className={h2}>New group</h2>
-        <p className="font-[family-name:var(--font-eb-garamond)] text-sm text-gray-500 mt-0.5 mb-3">
-          Paste recipients in any common format — one per line, comma/semicolon separated, or <span className="font-mono">Name &lt;email&gt;</span>. Duplicates and invalid addresses are handled automatically.
-        </p>
-        <div className="grid sm:grid-cols-2 gap-3">
-          <div>
-            <label className={label}>Group name</label>
-            <input className={`${input} mt-1`} value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Alpha Group 1" />
-          </div>
-          <div>
-            <label className={label}>Description (optional)</label>
-            <input className={`${input} mt-1`} value={desc} onChange={e => setDesc(e.target.value)} placeholder="e.g. First cohort invited June 2026" />
-          </div>
+      <div className="flex flex-col gap-3">
+        <Field label="Name" htmlFor={`g-name-${id}`} required missing={!name.trim()}>
+          <Input id={`g-name-${id}`} value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Description" htmlFor={`g-desc-${id}`}>
+          <Input id={`g-desc-${id}`} value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" />
+        </Field>
+        <Field label="Add people" htmlFor={`g-add-${id}`} info={PASTE_HINT}>
+          <Textarea
+            id={`g-add-${id}`}
+            className="font-mono text-[12px]"
+            rows={3}
+            value={addPaste}
+            onChange={(e) => setAddPaste(e.target.value)}
+            placeholder="Paste emails to add…"
+          />
+          <ParseCounts text={addPaste} />
+        </Field>
+        <div>
+          <Button
+            variant="primary"
+            size="sm"
+            disabled={busy || !name.trim()}
+            onClick={async () => {
+              if (await patch({ name, description: desc, addEmailsText: addPaste }, "Saved")) setAddPaste("");
+            }}
+          >
+            Save changes
+          </Button>
         </div>
-        <div className="mt-3">
-          <label className={label}>Recipients</label>
-          <textarea className={`${input} mt-1 resize-y font-mono text-xs`} rows={5} value={paste} onChange={e => setPaste(e.target.value)}
-            placeholder={"alice@example.com\nBob Smith <bob@example.com>\ncarol@example.com, dan@example.com"} />
-          <ParseCounts text={paste} />
-        </div>
-        <button onClick={createGroup} disabled={busy || setupNeeded} className={`${btnDark} mt-3`}>Create group</button>
       </div>
 
-      {/* Create from previous campaign */}
-      <div className={card}>
-        <div className="flex items-center justify-between">
-          <h2 className={h2}>Create from a previous send</h2>
-          <button onClick={loadCampaigns} disabled={busy} className={btnLight}>{campaigns ? "Refresh" : "Show past campaigns"}</button>
-        </div>
-        <p className="font-[family-name:var(--font-eb-garamond)] text-sm text-gray-500 mt-0.5">
-          Rebuild a group from a real send that was logged (e.g. the first Alpha invite). Recipient emails aren&apos;t shown here — only the count.
-        </p>
-        {campaigns && (
-          campaigns.length === 0 ? (
-            <p className="text-sm text-gray-400 italic mt-3">No logged campaigns found.</p>
-          ) : (
-            <ul className="mt-3 divide-y divide-gray-100">
-              {campaigns.map(c => (
-                <li key={c.campaignKey} className="flex items-center justify-between py-2 gap-3">
-                  <div className="min-w-0">
-                    <span className="font-mono text-sm text-gray-800">{c.campaignKey}</span>
-                    <span className="text-xs text-gray-400 ml-2">{c.templateId} · {c.recipientCount} recipient(s) · {fmt(c.lastSentAt)}</span>
-                  </div>
-                  <button onClick={() => createFromCampaign(c)} disabled={busy} className={btnLight}>Create group</button>
-                </li>
-              ))}
-            </ul>
-          )
-        )}
-      </div>
-
-      {/* List */}
-      <div className={card}>
-        <div className="flex items-center justify-between mb-3">
-          <h2 className={h2}>Saved groups</h2>
-          <label className="flex items-center gap-1.5 text-xs text-gray-500">
-            <input type="checkbox" checked={showArchived} onChange={e => setShowArchived(e.target.checked)} /> Show archived
-          </label>
-        </div>
-
-        {loading ? (
-          <p className="text-sm text-gray-400 italic">Loading…</p>
-        ) : groups.length === 0 ? (
-          <p className="text-sm text-gray-400 italic">No groups yet. Create one above, or import from a previous send.</p>
+      <div>
+        <p className="mb-1 text-[13px] font-medium text-ui-fg-2">Members · {fmtInt(detail.members.length)}</p>
+        {detail.members.length === 0 ? (
+          <p className="text-[13px] text-ui-muted">No one in this group yet</p>
         ) : (
-          <ul className="space-y-2">
-            {groups.map(g => (
-              <li key={g.id} className={`rounded-xl border ${g.archivedAt ? "border-gray-100 bg-gray-50" : "border-gray-200"}`}>
-                <div className="flex items-center justify-between gap-3 p-3">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-gray-900 truncate">{g.name}</span>
-                      <span className="shrink-0 text-xs text-gray-500 bg-gray-100 rounded-full px-2 py-0.5">{g.memberCount}</span>
-                      {g.archivedAt && <span className="shrink-0 text-[10px] uppercase tracking-wide text-gray-400">archived</span>}
-                    </div>
-                    {g.description && <p className="text-xs text-gray-500 truncate mt-0.5">{g.description}</p>}
-                    <p className="text-[11px] text-gray-400 mt-0.5">
-                      Created {fmt(g.createdAt)} · Updated {fmt(g.updatedAt)} · Last used {fmt(g.lastUsedAt)}
-                    </p>
-                  </div>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    <button onClick={() => openEdit(g.id)} className={btnLight}>{editId === g.id ? "Close" : "Edit"}</button>
-                    <button onClick={() => archive(g.id, !g.archivedAt)} disabled={busy} className={btnLight}>{g.archivedAt ? "Restore" : "Archive"}</button>
-                    <button onClick={() => del(g.id, g.name)} disabled={busy} className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-red-50 text-red-600 hover:bg-red-100 disabled:opacity-50">Delete</button>
-                  </div>
-                </div>
-
-                {/* Inline editor */}
-                {editId === g.id && (
-                  <div className="border-t border-gray-100 p-3 space-y-3">
-                    {!detail ? (
-                      <p className="text-sm text-gray-400 italic">Loading members…</p>
-                    ) : (
-                      <>
-                        <div className="grid sm:grid-cols-2 gap-3">
-                          <div>
-                            <label className={label}>Name</label>
-                            <input className={`${input} mt-1`} value={editName} onChange={e => setEditName(e.target.value)} />
-                          </div>
-                          <div>
-                            <label className={label}>Description</label>
-                            <input className={`${input} mt-1`} value={editDesc} onChange={e => setEditDesc(e.target.value)} />
-                          </div>
-                        </div>
-                        <div>
-                          <label className={label}>Add recipients (paste)</label>
-                          <textarea className={`${input} mt-1 resize-y font-mono text-xs`} rows={3} value={addPaste} onChange={e => setAddPaste(e.target.value)} placeholder="Paste more emails to add…" />
-                          <ParseCounts text={addPaste} />
-                        </div>
-                        <button onClick={() => saveEdit(g.id)} disabled={busy} className={btnDark}>Save changes</button>
-
-                        <div>
-                          <div className="flex items-center justify-between mb-1">
-                            <span className={label}>Members ({detail.members.length})</span>
-                          </div>
-                          <div className="max-h-56 overflow-y-auto border border-gray-100 rounded-lg divide-y divide-gray-50">
-                            {detail.members.map(m => (
-                              <div key={m.email} className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs">
-                                <span className="min-w-0 truncate">
-                                  <span className="font-mono text-gray-700">{m.email}</span>
-                                  {m.name && <span className="text-gray-400 ml-2">{m.name}</span>}
-                                </span>
-                                <button onClick={() => removeMember(g.id, m.email)} disabled={busy} className="shrink-0 text-red-500 hover:text-red-700" title="Remove">✕</button>
-                              </div>
-                            ))}
-                          </div>
-                        </div>
-                      </>
-                    )}
-                  </div>
-                )}
+          <ul className="max-h-64 divide-y divide-ui-line overflow-y-auto rounded-md border border-ui-line" data-lenis-prevent>
+            {detail.members.map((m) => (
+              <li key={m.email} className="flex min-h-9 items-center gap-2 px-2.5 py-1 text-[13px]">
+                <span className="min-w-0 flex-1 truncate">
+                  <span className="font-mono text-[12px] text-ui-fg">{m.email}</span>
+                  {m.name && <span className="ml-2 text-ui-muted">{m.name}</span>}
+                </span>
+                <ConfirmButton
+                  variant="ghost"
+                  className="px-1.5 text-ui-muted hover:text-ui-bad"
+                  disabled={busy}
+                  question="Remove from this group?"
+                  confirmLabel="Remove"
+                  onConfirm={() => void patch({ removeEmails: [m.email] }, `Removed ${m.email}`)}
+                >
+                  <X size={14} aria-hidden="true" />
+                  <span className="sr-only">Remove {m.email}</span>
+                </ConfirmButton>
               </li>
             ))}
           </ul>
         )}
       </div>
 
-      {msg && <div className={`${card} text-sm text-gray-700`}>{msg}</div>}
+      <div className="flex flex-wrap items-center gap-2 border-t border-ui-line pt-4">
+        <Button size="sm" disabled={busy} onClick={() => patch({ archived: !archived }, archived ? "Restored" : "Archived")}>
+          {archived ? "Restore" : "Archive"}
+        </Button>
+        <ConfirmButton
+          variant="ghost"
+          className="text-ui-bad"
+          disabled={busy}
+          question={`Delete “${detail.name}” and its ${people(detail.members.length)} for good? Archive keeps it recoverable.`}
+          confirmLabel="Delete for good"
+          onConfirm={del}
+        >
+          Delete…
+        </ConfirmButton>
+      </div>
+      <StatusLine status={flash} />
+    </Stack>
+  );
+}
 
-      <p className="text-xs text-gray-400">
-        Loading a group into the composer happens in <Link href="/admin/growth/email" className="underline">Email Ops</Link>. Groups only populate the recipient list — they never send.
-      </p>
-    </div>
+export default function RecipientGroups() {
+  const [groups, setGroups] = useState<GroupSummary[]>([]);
+  const [state, setState] = useState<"loading" | "ready" | "setup" | "error">("loading");
+  const [error, setError] = useState<string | null>(null);
+  const [scope, setScope] = useState<"active" | "all">("active");
+  const [flash, setFlash] = useState<Status | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // New group drawer
+  const [creating, setCreating] = useState(false);
+  const [name, setName] = useState("");
+  const [desc, setDesc] = useState("");
+  const [paste, setPaste] = useState("");
+
+  // Rebuild from a past send
+  const [campaigns, setCampaigns] = useState<CampaignSummary[] | null>(null);
+  const [naming, setNaming] = useState<{ key: string; name: string } | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      const res = await fetch(`${API}?archived=${scope === "all"}`);
+      const json = await res.json();
+      if (json.setupNeeded) {
+        setState("setup");
+        setGroups([]);
+      } else if (!res.ok) {
+        setState("error");
+        setError(json.detail ?? json.error ?? `HTTP ${res.status}`);
+      } else {
+        setGroups(json.groups ?? []);
+        setState("ready");
+      }
+    } catch (e) {
+      setState("error");
+      setError(String(e));
+    }
+  }, [scope]);
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const createGroup = useCallback(async () => {
+    if (!name.trim()) return;
+    setBusy(true);
+    try {
+      const res = await fetch(API, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name, description: desc, emailsText: paste }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFlash({ tone: "bad", text: json.error ?? `Create failed (${res.status})` });
+        return;
+      }
+      setFlash({ tone: "good", text: `Created “${json.name}” with ${people(json.memberCount)}` });
+      setName("");
+      setDesc("");
+      setPaste("");
+      setCreating(false);
+      await refresh();
+    } catch (e) {
+      setFlash({ tone: "bad", text: `Create error: ${String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  }, [name, desc, paste, refresh]);
+
+  const loadCampaigns = useCallback(async () => {
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/from-campaign`);
+      const json = await res.json();
+      if (!res.ok) {
+        setFlash({ tone: "bad", text: json.error ?? "Couldn't load past sends" });
+        return;
+      }
+      setCampaigns(json.campaigns ?? []);
+    } catch (e) {
+      setFlash({ tone: "bad", text: `Past sends error: ${String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  }, []);
+
+  const createFromCampaign = useCallback(async () => {
+    if (!naming || !naming.name.trim()) return;
+    setBusy(true);
+    try {
+      const res = await fetch(`${API}/from-campaign`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ campaignKey: naming.key, name: naming.name }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFlash({ tone: "bad", text: json.error ?? "Import failed" });
+        return;
+      }
+      setFlash({ tone: "good", text: `Created “${json.name}” with ${people(json.memberCount)} from ${naming.key}` });
+      setNaming(null);
+      setCampaigns(null);
+      await refresh();
+    } catch (e) {
+      setFlash({ tone: "bad", text: `Import error: ${String(e)}` });
+    } finally {
+      setBusy(false);
+    }
+  }, [naming, refresh]);
+
+  const onChanged = useCallback(() => void refresh(), [refresh]);
+  const onGone = useCallback(() => {
+    setFlash({ tone: "good", text: "Deleted" });
+    void refresh();
+  }, [refresh]);
+
+  const cols: Column[] = [
+    { key: "name", header: "Group", sortable: true },
+    { key: "members", header: "People", numeric: true, sortable: true },
+    { key: "used", header: "Last used", numeric: true, sortable: true },
+    { key: "updated", header: "Updated", numeric: true, sortable: true, hideBelow: "sm" },
+  ];
+  const rows: Row[] = groups.map((g) => ({
+    id: String(g.id),
+    muted: !!g.archivedAt,
+    cells: {
+      name: (
+        <div className="flex min-w-0 max-w-[150px] items-center gap-2 sm:max-w-[460px]">
+          <CellStack primary={g.name} secondary={g.description ?? undefined} />
+          {g.archivedAt && <Pill>archived</Pill>}
+        </div>
+      ),
+      members: fmtInt(g.memberCount),
+      used: fmtDate(g.lastUsedAt),
+      updated: fmtDate(g.updatedAt),
+    },
+    sort: { name: g.name, members: g.memberCount, used: g.lastUsedAt, updated: g.updatedAt },
+    detail: <GroupEditor key={g.id} id={g.id} onChanged={onChanged} onGone={onGone} />,
+    detailTitle: g.name,
+    detailSubtitle: `${people(g.memberCount)}${g.archivedAt ? " · archived" : ""}`,
+  }));
+  const totalPeople = groups.reduce((n, g) => n + g.memberCount, 0);
+
+  return (
+    <Stack>
+      <StatusLine status={flash} />
+      {state === "setup" && (
+        <Notice tone="warn" more={<>Apply <code className="font-mono">supabase/setup.sql §12</code> (creates the growth_recipient_groups tables).</>}>
+          Recipient groups need a one-time database setup
+        </Notice>
+      )}
+      {state === "error" && (
+        <Notice tone="bad">
+          Couldn&apos;t load groups: {error}{" "}
+          <button type="button" className="underline underline-offset-2" onClick={() => void refresh()}>
+            Try again
+          </button>
+        </Notice>
+      )}
+
+      <Section
+        id="groups"
+        title="Groups"
+        info="Click a group to edit it, add or remove people, archive or delete it."
+        aside={
+          <>
+            {state === "ready" && <span className="ui-num hidden sm:inline">{count(groups.length, "group")} · {people(totalPeople)}</span>}
+            <Segmented
+              label="Show"
+              value={scope}
+              onChange={setScope}
+              options={[
+                { value: "active", label: "Active" },
+                { value: "all", label: "With archived" },
+              ]}
+            />
+            <Button variant="primary" size="sm" onClick={() => setCreating(true)} disabled={state === "setup"}>
+              New group
+            </Button>
+          </>
+        }
+        flush
+      >
+        {state === "loading" ? (
+          <div className="flex flex-col gap-3 px-4 pb-4 sm:px-5" role="status" aria-label="Loading groups">
+            <Skeleton className="h-5" />
+            <Skeleton className="h-5" />
+            <Skeleton className="h-5" />
+          </div>
+        ) : groups.length === 0 ? (
+          <EmptyState
+            compact
+            title={state === "ready" ? "No groups yet" : "No groups to show"}
+            hint={state === "ready" ? "Create one, or rebuild one from a past send below" : undefined}
+            action={state === "ready" ? <Button size="sm" onClick={() => setCreating(true)}>New group</Button> : undefined}
+          />
+        ) : (
+          <DataTable columns={cols} rows={rows} defaultSort={{ key: "used", dir: "desc" }} caption="Recipient groups" />
+        )}
+      </Section>
+
+      <Section
+        title="Rebuild from a past send"
+        info="Makes a group from the people a logged send went to. Addresses aren't shown here, only counts."
+        aside={
+          <Button size="sm" onClick={loadCampaigns} disabled={busy || state === "setup"}>
+            {campaigns ? "Refresh" : "Show past sends"}
+          </Button>
+        }
+      >
+        {!campaigns ? (
+          <p className="text-[13px] text-ui-muted">Show past sends to pick one</p>
+        ) : campaigns.length === 0 ? (
+          <p className="text-[13px] text-ui-muted">No logged sends yet</p>
+        ) : (
+          <ul className="divide-y divide-ui-line">
+            {campaigns.map((c) => (
+              <li key={c.campaignKey} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-mono text-[13px] text-ui-fg">{c.campaignKey}</p>
+                  <p className="text-[12px] text-ui-muted">
+                    {c.templateId} · {people(c.recipientCount)} · {fmtDate(c.lastSentAt)}
+                  </p>
+                </div>
+                {naming?.key === c.campaignKey ? (
+                  <form
+                    className="flex w-full flex-wrap items-center gap-2 sm:w-auto"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      void createFromCampaign();
+                    }}
+                  >
+                    <label htmlFor="from-campaign-name" className="sr-only">
+                      Group name
+                    </label>
+                    <Input
+                      id="from-campaign-name"
+                      className="sm:w-56"
+                      value={naming.name}
+                      onChange={(e) => setNaming({ key: c.campaignKey, name: e.target.value })}
+                      autoFocus
+                    />
+                    <Button type="submit" variant="primary" size="sm" disabled={busy || !naming.name.trim()}>
+                      Create group
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => setNaming(null)}>
+                      Cancel
+                    </Button>
+                  </form>
+                ) : (
+                  <Button size="sm" disabled={busy} onClick={() => setNaming({ key: c.campaignKey, name: c.campaignKey })}>
+                    Make a group
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+      </Section>
+
+      <Drawer
+        open={creating}
+        onClose={() => setCreating(false)}
+        title="New group"
+        subtitle="Paste the people; nothing is sent"
+        footer={
+          <div className="flex items-center gap-2">
+            <Button variant="primary" onClick={createGroup} disabled={busy || !name.trim()}>
+              {busy ? "Creating…" : "Create group"}
+            </Button>
+            <Button variant="ghost" onClick={() => setCreating(false)}>
+              Cancel
+            </Button>
+          </div>
+        }
+      >
+        <form
+          className="flex flex-col gap-3"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void createGroup();
+          }}
+        >
+          <Field label="Group name" htmlFor="new-name" required missing={!name.trim()}>
+            <Input id="new-name" data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Alpha Group 1" />
+          </Field>
+          <Field label="Description" htmlFor="new-desc">
+            <Input id="new-desc" value={desc} onChange={(e) => setDesc(e.target.value)} placeholder="Optional" />
+          </Field>
+          <Field label="People" htmlFor="new-paste" info={PASTE_HINT}>
+            <Textarea
+              id="new-paste"
+              className="font-mono text-[12px]"
+              rows={8}
+              value={paste}
+              onChange={(e) => setPaste(e.target.value)}
+              placeholder={"alice@example.com\nBob Smith <bob@example.com>"}
+            />
+            <ParseCounts text={paste} />
+          </Field>
+        </form>
+      </Drawer>
+    </Stack>
   );
 }
