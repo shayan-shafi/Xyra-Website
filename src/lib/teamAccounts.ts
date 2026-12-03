@@ -5,7 +5,9 @@
 //
 //   team   – @xyraconsult.com, plus RETENTION_INTERNAL_EMAILS="a@x.com,b@y.com"
 //   test   – QA runs, smoke tests, demo seeds: "test" anywhere, @example.com,
-//            @xyra.dev, @xyraapp.test, shayan+anything
+//            @xyra.dev, @xyraapp.test, shayan+anything, and Shayan's test
+//            inboxes (@xyra.now, @puppy.tools, @xrpdomains.xyz, @xrplre.quest,
+//            shayanshafi@gmail.com, puppygamingdev@gmail.com)
 //   hidden – anyone an admin hid by hand (Users → Hide from stats), kept in the
 //            site table admin_hidden_people. The server loads it with
 //            loadHiddenPeople() (src/lib/hiddenPeople.ts) and passes it here.
@@ -23,7 +25,8 @@ export const isTeamInbox = (email: string) => INTERNAL_DOMAINS.some((d) => email
 
 export const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`));
 
-export const TEST_EMAIL = /test|@example\.com$|@xyra\.dev$|@xyraapp\.test$|^shayan\+/i;
+export const TEST_EMAIL =
+  /test|@example\.com$|@xyra\.dev$|@xyraapp\.test$|^shayan\+|@xyra\.now$|@puppy\.tools$|@xrpdomains\.xyz$|@xrplre\.quest$|^shayanshafi@gmail\.com$|^puppygamingdev@gmail\.com$/i;
 
 export const isTeamOrTest = (email: string) => {
   const e = email.trim().toLowerCase();

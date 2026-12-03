@@ -1,5 +1,8 @@
 import type { AlphaUser, Overview, Plan, UseMode, UserStatus, UsersData } from "./data";
-import { buildActivation, type ActionKind } from "./activation";
+import { buildActivation, normalizeAiApp, type ActionKind, type AiApp } from "./activation";
+import { isPaying } from "./plans";
+import { AREAS, UsageTally, emptyUsage, usageOverview } from "./usage";
+import { chicagoDay, recentDays } from "./recent";
 
 // Synthetic UsersData (fake people) for /admin/users?demo=1, so the populated
 // layout can be checked without the app database. Never used by the real tab.
@@ -31,7 +34,18 @@ export function sampleUsers(): UsersData {
     const aiAt = ai && !idle ? t0 + (0.5 + rnd() * 3) * DAY : null;
     const last = activity.length ? Math.max(...activity) : null;
     const since = last ? Math.floor((now - last) / DAY) : null;
-    const plan: Plan = i === 20 || i === 24 || i === 27 ? "paying" : i === 31 ? "trial" : i === 9 ? "lapsed" : "free";
+    const plan: Plan = i === 20 || i === 27 ? "paying" : i === 24 ? "canceling" : i === 31 ? "trial" : i === 9 ? "lapsed" : "free";
+    // Areas + who wrote: a couple of favourite areas per person, some AI and connector writes.
+    const tally = new UsageTally();
+    if (!idle) {
+      const fav = [AREAS[i % 7], AREAS[(i * 3 + 1) % 7]];
+      const nMem = 5 + Math.round(rnd() * 40);
+      for (let m = 0; m < nMem; m++) {
+        const r = rnd();
+        tally.memory(r < 0.6 ? fav[0] : r < 0.85 ? fav[1] : AREAS[m % 8], ai && r < 0.3 ? "agent:claude" : r > 0.92 ? "connector:granola" : "chat");
+      }
+      for (let b = 0; b < 1 + (i % 3); b++) tally.board({ type: ["todo", "workout", "budget", "homework", "journal"][(i + b) % 5] });
+    }
     const status: UserStatus = idle ? "idle" : since !== null && since <= 7 ? "active" : since !== null && since <= 30 ? "cooling" : "dormant";
     const mode: UseMode = idle ? "none" : ai ? (i % 3 === 0 ? "ai" : "both") : "app";
     const email = `${name.split(" ")[0].toLowerCase()}@example.org`;
@@ -47,6 +61,7 @@ export function sampleUsers(): UsersData {
       lastActiveAt: last ? new Date(last).toISOString() : null,
       daysSinceActive: plan === "paying" && i === 27 ? 11 : since,
       activeDays30: activeDays.length,
+      recent7: recentDays(new Set(activity.map(chicagoDay)), now),
       webOpens30: Math.round(rnd() * 12),
       phoneOpens30: Math.round(rnd() * 20),
       memories: Math.round(rnd() * 80),
@@ -64,8 +79,13 @@ export function sampleUsers(): UsersData {
       dumps: Math.round(rnd() * 8),
       feedback: i % 9 === 0 ? 1 : 0,
       pushEnabled: i % 3 !== 0,
-      subscription: plan === "paying" ? "active" : plan === "trial" ? "trialing" : plan === "lapsed" ? "canceled" : i === 12 ? "incomplete" : null,
+      subscription: isPaying(plan) ? "active" : plan === "trial" ? "trialing" : plan === "lapsed" ? "canceled" : i === 12 ? "incomplete" : null,
       plan,
+      // i 5 and 16: the app says active, Stripe has nothing (the drift Cole saw).
+      appSubscription: isPaying(plan) || i === 5 || i === 16 ? "active" : null,
+      planMismatch: i === 5 || i === 16,
+      usage: idle ? emptyUsage() : tally.done(),
+      aisConnected: ai && !idle ? [normalizeAiApp(ai) ?? "other"] : [],
       internal: false,
       hidden: false,
       hiddenReason: null,
@@ -109,8 +129,13 @@ export function sampleUsers(): UsersData {
       signedUpAt: null,
       lastActiveAt: null,
       daysSinceActive: null,
+      recent7: Array(7).fill(false),
       plan: "free",
       subscription: null,
+      appSubscription: null,
+      planMismatch: false,
+      usage: emptyUsage(),
+      aisConnected: [],
       act: null,
       onWaitlist: true,
       waitlistedAt: new Date(now - (10 + w * 7) * DAY).toISOString(),
@@ -119,7 +144,9 @@ export function sampleUsers(): UsersData {
     });
 
   const real = users.filter((u) => u.hasAccount);
-  const paying = real.filter((u) => u.plan === "paying");
+  const paying = real.filter((u) => isPaying(u.plan));
+  const aiConnected = new Map<AiApp, number>();
+  for (const u of real) for (const a of u.aisConnected) aiConnected.set(a, (aiConnected.get(a) ?? 0) + 1);
   const modes = (list: AlphaUser[]) => {
     const m: Record<UseMode, number> = { app: 0, ai: 0, both: 0, none: 0 };
     for (const u of list) m[u.mode30] += 1;
@@ -136,6 +163,7 @@ export function sampleUsers(): UsersData {
   const overview: Overview = {
     accounts: real.length,
     paying: paying.length,
+    canceling: real.filter((u) => u.plan === "canceling").length,
     trial: real.filter((u) => u.plan === "trial").length,
     comped: 0,
     lapsed: real.filter((u) => u.plan === "lapsed").length,
@@ -155,6 +183,10 @@ export function sampleUsers(): UsersData {
       { name: "chatgpt", users: 5 },
       { name: "cursor", users: 2 },
     ],
+    aiConnected: [...aiConnected.entries()].map(([app, users]) => ({ app, users })).sort((a, b) => b.users - a.users),
+    aiConnectedUsers: real.filter((u) => u.aisConnected.length > 0).length,
+    usage: usageOverview(real),
+    planMismatch: real.filter((u) => u.planMismatch).map((u) => ({ key: u.key, name: u.name ?? u.email })),
     weekly,
   };
   const byStatus: Record<UserStatus, number> = { active: 0, cooling: 0, dormant: 0, idle: 0, invited: 0, waitlist: 0 };
@@ -166,6 +198,7 @@ export function sampleUsers(): UsersData {
     overview,
     activationLive: false,
     hiddenReady: false,
+    planSource: "stripe",
     generatedAt: new Date(now).toISOString(),
   };
 }

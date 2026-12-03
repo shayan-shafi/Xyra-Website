@@ -1,12 +1,13 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ChevronRight, X } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Bell, ChevronRight, Laptop, Smartphone, Sparkles, StickyNote, X } from "lucide-react";
 import {
   Button,
   CellStack,
   Chip,
   DataTable,
+  DayStrip,
   Fields,
   Input,
   Pill,
@@ -15,21 +16,25 @@ import {
   Stack,
   StatusLine,
   count,
-  fmtAgo,
   fmtDate,
+  fmtDateTime,
+  fmtDayKey,
   fmtInt,
   type Column,
   type Row,
 } from "../_ui";
 import type { AlphaUser, UserStatus } from "./data";
 import { SEGMENTS } from "./signups";
-import { AI_LABEL, ActivationTimeline, MODE_LABEL, PLAN_META, STATUS_META, Source } from "./ui";
+import { AI_LABEL, ActivationTimeline, AreasCell, MODE_HINT, MODE_LABEL, PLAN_META, STATUS_META, Source, UsageDetail } from "./ui";
+import { AREA_LABEL, topAreas } from "./usage";
 import { normalizeAiApp } from "./activation";
 import { HiddenList, PersonActions } from "./PersonActions";
+import { fmtLastActive, lastDayKeys } from "./recent";
 
 // The roster: every account and waitlist row, filterable, with the actions
-// Cole uses (email these, copy, CSV, save as a group). Collapsed by default;
-// a "Do this" link (#roster-<segment>) opens it filtered to those people.
+// Cole uses (email these, copy, CSV, save as a group). The main view of the
+// tab, open by default, most recently active first, with a last-7-days strip
+// per person; a "Do this" link (#roster-<segment>) filters it to those people.
 
 // sessionStorage key the Email Ops page reads to prefill recipients.
 const RECIPIENTS_KEY = "xyra_growth_recipients";
@@ -45,6 +50,64 @@ function csvCell(val: unknown): string {
 
 // Checkbox inside a clickable row: don't let the click or Space open the drawer.
 
+/** A count in a table cell: zero is muted so the real numbers stand out. */
+const num = (n: number) => (n ? fmtInt(n) : <span className="text-ui-muted">0</span>);
+
+function Sig({ children, title }: { children: ReactNode; title: string }) {
+  return (
+    <span title={title} className="inline-flex items-center gap-0.5 whitespace-nowrap">
+      {children}
+    </span>
+  );
+}
+
+/**
+ * Web / phone opens, outside AIs, push, admin note (the old Signals column),
+ * one compact line of icons; the tooltip on each says what it means.
+ */
+function Signals({ u }: { u: AlphaUser }) {
+  const ais = [...new Set(u.agentNames.map((n) => AI_LABEL[normalizeAiApp(n) ?? "other"] ?? n))];
+  if (!u.webOpens30 && !u.phoneOpens30 && !ais.length && !u.pushEnabled && !u.adminNotes) return <span className="text-ui-muted">—</span>;
+  const I = { size: 13, "aria-hidden": true } as const;
+  return (
+    <span className="ui-num inline-flex items-center gap-2 whitespace-nowrap text-[12px] text-ui-fg-2">
+      {u.webOpens30 > 0 && (
+        <Sig title={`Opened the web app ${u.webOpens30}× in the last 30 days`}>
+          <Laptop {...I} />
+          {u.webOpens30}
+          <span className="sr-only"> web opens</span>
+        </Sig>
+      )}
+      {u.phoneOpens30 > 0 && (
+        <Sig title={`Opened the phone app ${u.phoneOpens30}× in the last 30 days`}>
+          <Smartphone {...I} />
+          {u.phoneOpens30}
+          <span className="sr-only"> phone opens</span>
+        </Sig>
+      )}
+      {ais.length > 0 && (
+        <Sig title={`${ais.join(", ")} used their brain in the last 30 days · ${u.agentActions30} AI writes${u.agentLastUsedAt ? ` · last call ${fmtDate(u.agentLastUsedAt)}` : ""}`}>
+          <Sparkles {...I} />
+          {ais.length}
+          <span className="sr-only"> outside AIs</span>
+        </Sig>
+      )}
+      {u.pushEnabled && (
+        <Sig title="Push notifications on">
+          <Bell {...I} />
+          <span className="sr-only">push on</span>
+        </Sig>
+      )}
+      {u.adminNotes && (
+        <Sig title={`Note: ${u.adminNotes}`}>
+          <StickyNote {...I} />
+          <span className="sr-only">has a note</span>
+        </Sig>
+      )}
+    </span>
+  );
+}
+
 const lastEmailedField = (u: AlphaUser) => ({
   label: "Last emailed",
   value: u.lastEmailed ? `${u.lastEmailed.subject} · ${fmtDate(u.lastEmailed.at)}` : "never (from Email Ops)",
@@ -56,20 +119,26 @@ function AccountDetail({ u, now }: { u: AlphaUser; now: number }) {
       <div className="flex flex-wrap items-center gap-2">
         <Pill tone={STATUS_META[u.status].tone}>{STATUS_META[u.status].label}</Pill>
         {PLAN_META[u.plan].tone && <Pill tone={PLAN_META[u.plan].tone!}>{PLAN_META[u.plan].label}</Pill>}
+        {u.planMismatch && <Pill tone="warn">app says paid</Pill>}
         {u.hidden ? <Pill>hidden</Pill> : u.internal && <Pill>team / test</Pill>}
       </div>
+      <UsageDetail usage={u.usage} ais={u.aisConnected} />
       {u.act && <ActivationTimeline act={u.act} source={u.source} now={now} />}
       <Fields
         items={[
-          { label: "Last active", value: u.lastActiveAt ? `${fmtAgo(u.lastActiveAt, now)} · ${fmtDate(u.lastActiveAt)}` : "never" },
+          { label: "Last active", value: u.lastActiveAt ? `${fmtLastActive(u.lastActiveAt, now)} · ${fmtDateTime(u.lastActiveAt)}` : "never" },
+          { label: "Last 7 days", value: <DayStrip days={u.recent7} titles={lastDayKeys(now).map((k) => fmtDayKey(k))} /> },
+          { label: "Boards · items", value: `${u.dashboards} · ${u.items}` },
           { label: "Days used (30d)", value: `${u.activeDays30} · ${u.appDays30} app · ${u.aiDays30} AI` },
           { label: "Outside AIs (30d)", value: u.agentNames.length ? u.agentNames.map((n) => AI_LABEL[normalizeAiApp(n) ?? "other"] ?? n).join(", ") : "—" },
           { label: "AI writes (30d)", value: fmtInt(u.agentActions30) },
           { label: "Memories stored", value: `${fmtInt(u.stored)} (${u.storedFacts} facts · ${u.storedRows} rows · ${u.storedNoteMemories} from notes)` },
-          { label: "Boards · chats · dumps", value: `${u.dashboards} · ${u.chats} · ${u.dumps}` },
+          { label: "Chats · dumps", value: `${u.chats} · ${u.dumps}` },
           { label: "Opens (30d)", value: `${u.webOpens30} web · ${u.phoneOpens30} phone` },
           { label: "Push", value: u.pushEnabled ? "on" : "off" },
-          { label: "Subscription", value: u.subscription ?? "none" },
+          { label: "Who adds (30d)", value: MODE_LABEL[u.mode30] },
+          { label: "Subscription", value: `${u.subscription ?? "none"}${u.appSubscription !== u.subscription ? ` · app says ${u.appSubscription ?? "none"}` : ""}` },
+          { label: "Signed up", value: fmtDateTime(u.signedUpAt) },
           { label: "Feedback tickets", value: fmtInt(u.feedback) },
           lastEmailedField(u),
           ...(u.onWaitlist ? [{ label: "Waitlist", value: fmtDate(u.waitlistedAt) }] : []),
@@ -103,7 +172,7 @@ function WaitlistDetail({ u }: { u: AlphaUser }) {
 
 export default function Roster({ users: all, now, initialView }: { users: AlphaUser[]; now: number; initialView?: View }) {
   // ?view=waitlist (where the retired /admin/growth lands) opens the roster on the waitlist.
-  const [open, setOpen] = useState(!!initialView);
+  const [open, setOpen] = useState(true);
   const [view, setView] = useState<View>(initialView ?? "accounts");
   const [showTeam, setShowTeam] = useState(false);
   const [search, setSearch] = useState("");
@@ -194,9 +263,9 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
   };
 
   const exportCsv = useCallback(() => {
-    const header = ["email", "name", "status", "signed_up", "last_active", "days_since_active", "active_days_30", "dashboards", "items", "chats", "dumps", "feedback", "web_opens_30", "phone_opens_30", "memories_stored", "stored_facts", "stored_board_rows", "stored_note_memories", "memories", "notes", "agent_actions_30", "agent_last_used", "agents", "push", "subscription", "last_emailed", "last_emailed_subject", "source", "tour", "first_action", "first_action_secs", "first_ai", "back_d1", "back_d7"];
+    const header = ["email", "name", "status", "signed_up", "last_active", "days_since_active", "active_days_30", "active_days_last_7", "last_7_days", "dashboards", "items", "chats", "dumps", "feedback", "web_opens_30", "phone_opens_30", "memories_stored", "stored_facts", "stored_board_rows", "stored_note_memories", "memories", "notes", "agent_actions_30", "agent_last_used", "agents", "push", "plan", "subscription", "app_subscription", "plan_mismatch", "uses_for", "areas", "memories_by_hand", "memories_by_ai", "memories_by_connectors", "ais_connected", "admin_notes", "last_emailed", "last_emailed_subject", "source", "tour", "first_action", "first_action_secs", "first_ai", "back_d1", "back_d7"];
     const rows = targets.map((u) =>
-      [u.email, u.name, u.status, u.signedUpAt?.slice(0, 10), u.lastActiveAt?.slice(0, 10), u.daysSinceActive, u.activeDays30, u.dashboards, u.items, u.chats, u.dumps, u.feedback, u.webOpens30, u.phoneOpens30, u.stored, u.storedFacts, u.storedRows, u.storedNoteMemories, u.memories, u.notes, u.agentActions30, u.agentLastUsedAt?.slice(0, 10), u.agentNames.join(" / "), u.pushEnabled ? "on" : "off", u.subscription, u.lastEmailed?.at.slice(0, 10), u.lastEmailed?.subject, u.source, u.act?.tour, u.act?.firstKind, u.act?.firstSecs == null ? "" : Math.round(u.act.firstSecs), u.act?.aiApp, u.act?.backD1, u.act?.backD7]
+      [u.email, u.name, u.status, u.signedUpAt?.slice(0, 10), u.lastActiveAt?.slice(0, 10), u.daysSinceActive, u.activeDays30, u.recent7.filter(Boolean).length, u.recent7.map((d) => (d ? "1" : "0")).join(""), u.dashboards, u.items, u.chats, u.dumps, u.feedback, u.webOpens30, u.phoneOpens30, u.stored, u.storedFacts, u.storedRows, u.storedNoteMemories, u.memories, u.notes, u.agentActions30, u.agentLastUsedAt?.slice(0, 10), u.agentNames.join(" / "), u.pushEnabled ? "on" : "off", u.plan, u.subscription, u.appSubscription, u.planMismatch ? "yes" : "", topAreas(u.usage).map((k) => AREA_LABEL[k]).join(" / "), u.usage.areas.map((a) => `${AREA_LABEL[a.key]} ${a.memories + a.boards}`).join(" / "), u.usage.written.hand, u.usage.written.ai, u.usage.written.connector, u.aisConnected.map((a) => AI_LABEL[a]).join(" / "), u.adminNotes, u.lastEmailed?.at.slice(0, 10), u.lastEmailed?.subject, u.source, u.act?.tour, u.act?.firstKind, u.act?.firstSecs == null ? "" : Math.round(u.act.firstSecs), u.act?.aiApp, u.act?.backD1, u.act?.backD7]
         .map(csvCell)
         .join(","),
     );
@@ -259,13 +328,17 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
     view === "accounts"
       ? [
           { key: "who", header: "Person", sortable: true },
-          { key: "status", header: "Status", sortable: true },
-          { key: "plan", header: "Plan", sortable: true, hideBelow: "sm" },
-          { key: "via", header: "Uses via", sortable: true, hideBelow: "md" },
+          { key: "status", header: <span title={`Status, plan, and who adds. ${MODE_HINT}`}>Status</span>, sortable: true, hideBelow: "sm" },
+          { key: "uses", header: <span title="The life areas most of their memories and boards are filed under">Used for</span>, sortable: true, hideBelow: "md" },
+          { key: "week", header: <span title="Active each of the last 7 days, Chicago time. Today is on the right.">Last 7 days</span>, sortable: true },
           { key: "last", header: "Last active", numeric: true, sortable: true },
-          { key: "days", header: "Days/30", numeric: true, sortable: true, hideBelow: "sm" },
-          { key: "mem", header: "Memories", numeric: true, sortable: true, hideBelow: "md" },
-          { key: "signed", header: "Signed up", numeric: true, sortable: true, hideBelow: "lg" },
+          { key: "days", header: <span title="Days active in the last 30">Days/30</span>, numeric: true, sortable: true, hideBelow: "sm" },
+          { key: "mem", header: <span title="Memory meter: 1 per fact, 1 per board row, 1 per 280 characters of a note">Memories</span>, numeric: true, sortable: true, hideBelow: "md" },
+          { key: "boards", header: "Boards", numeric: true, sortable: true, hideBelow: "md" },
+          { key: "items", header: <span title="Board items">Items</span>, numeric: true, sortable: true, hideBelow: "lg" },
+          { key: "chats", header: <span title="Chat messages + brain dumps">Chats</span>, numeric: true, sortable: true, hideBelow: "md" },
+          { key: "fb", header: <span title="Feedback tickets">Feedback</span>, numeric: true, sortable: true, hideBelow: "lg" },
+          { key: "signals", header: <span title="Last 30 days: web and phone app opens, outside AIs, push on, admin note">Signals</span>, hideBelow: "lg" },
         ]
       : [
           { key: "who", header: "Person", sortable: true },
@@ -276,6 +349,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
         ];
 
   const STATUS_RANK: Record<UserStatus, number> = { active: 0, cooling: 1, dormant: 2, idle: 3, invited: 4, waitlist: 5 };
+  const dayTitles = lastDayKeys(now).map((k, i, all) => (i === all.length - 1 ? `Today, ${fmtDayKey(k)}` : i === all.length - 2 ? `Yesterday, ${fmtDayKey(k)}` : fmtDayKey(k)));
   const rows: Row[] = filtered.map((u) => {
     const who = (
       <CellStack
@@ -288,7 +362,27 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
         secondary={<span className="font-mono text-[11px]">{u.email}</span>}
       />
     );
-    const status = <Pill tone={STATUS_META[u.status].tone}>{STATUS_META[u.status].label}</Pill>;
+    const plan = PLAN_META[u.plan];
+    const status = (
+      <span className="inline-flex flex-wrap items-center gap-1">
+        <Pill tone={STATUS_META[u.status].tone}>{STATUS_META[u.status].label}</Pill>
+        {plan.tone && (
+          <span title={u.subscription ? `Stripe: ${u.subscription}` : undefined}>
+            <Pill tone={plan.tone}>{plan.label}</Pill>
+          </span>
+        )}
+        {u.planMismatch && (
+          <span title={`The app says ${u.appSubscription}; Stripe has no paying subscription`}>
+            <Pill tone="warn">app says paid</Pill>
+          </span>
+        )}
+        {u.hasAccount && u.mode30 !== "none" && (
+          <span className="basis-full whitespace-nowrap text-[11px] text-ui-muted" title={MODE_HINT}>
+            {MODE_LABEL[u.mode30]}
+          </span>
+        )}
+      </span>
+    );
     const t = (iso: string | null) => (iso ? new Date(iso).getTime() : null);
     if (view === "waitlist")
       return {
@@ -314,18 +408,41 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
       cells: {
         who,
         status,
-        plan: PLAN_META[u.plan].tone ? <Pill tone={PLAN_META[u.plan].tone!}>{PLAN_META[u.plan].label}</Pill> : <span className="text-ui-muted">Free</span>,
-        via: (
-          <span className="whitespace-nowrap text-ui-fg-2" title={u.agentNames.length ? u.agentNames.join(", ") : undefined}>
-            {MODE_LABEL[u.mode30]}
+        uses: <AreasCell usage={u.usage} />,
+        week: (
+          <DayStrip
+            days={u.recent7}
+            titles={dayTitles}
+            label={`Active on ${u.recent7.filter(Boolean).length} of the last 7 days${u.recent7[6] ? ", including today" : u.recent7[5] ? ", including yesterday" : ""}`}
+          />
+        ),
+        last: (
+          <span className="whitespace-nowrap text-ui-fg-2" title={u.lastActiveAt ? fmtDateTime(u.lastActiveAt) : undefined}>
+            {fmtLastActive(u.lastActiveAt, now)}
           </span>
         ),
-        last: <span className="text-ui-fg-2">{u.lastActiveAt ? fmtAgo(u.lastActiveAt, now) : "never"}</span>,
-        days: u.activeDays30,
-        mem: fmtInt(u.stored),
-        signed: fmtDate(u.signedUpAt),
+        days: num(u.activeDays30),
+        mem: <span title={`${fmtInt(u.storedFacts)} facts · ${fmtInt(u.storedRows)} board rows · ${fmtInt(u.storedNoteMemories)} from notes`}>{num(u.stored)}</span>,
+        boards: num(u.dashboards),
+        items: num(u.items),
+        chats: <span title={`${fmtInt(u.chats)} chat messages · ${fmtInt(u.dumps)} brain dumps`}>{num(u.chats + u.dumps)}</span>,
+        fb: num(u.feedback),
+        signals: <Signals u={u} />,
       },
-      sort: { who: u.name ?? u.email, status: STATUS_RANK[u.status], plan: u.plan, via: u.mode30, last: t(u.lastActiveAt), days: u.activeDays30, mem: u.stored, signed: t(u.signedUpAt) },
+      sort: {
+        who: u.name ?? u.email,
+        status: STATUS_RANK[u.status],
+        uses: topAreas(u.usage)[0] ?? null,
+        // Most recent day weighs most: active today sorts above active 6 days ago.
+        week: u.recent7.reduce((n, d, i) => n + (d ? 2 ** i : 0), 0),
+        last: t(u.lastActiveAt),
+        days: u.activeDays30,
+        mem: u.stored,
+        boards: u.dashboards,
+        items: u.items,
+        chats: u.chats + u.dumps,
+        fb: u.feedback,
+      },
       detail: <AccountDetail u={u} now={now} />,
       detailTitle: u.name ?? u.email,
       detailSubtitle: u.name ? u.email : undefined,

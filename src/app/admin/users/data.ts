@@ -7,8 +7,12 @@ import { lastEmailedByEmail } from "../growth/email/audiences";
 import { loadRuns, loadSendRows } from "../growth/email/history";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution } from "@/lib/classifySource";
-import { buildActivation, earliest, type Activation } from "./activation";
+import { buildActivation, earliest, normalizeAiApp, type Activation, type AiApp } from "./activation";
 import { fetchActivationView } from "./activationFetch";
+import { chicagoDay, recentDays } from "./recent";
+import { fetchStripeSubs, type RevenueSub } from "../revenue/data";
+import { isPaying, resolvePlan, stripePlan, type Plan } from "./plans";
+import { UsageTally, emptyUsage, usageOverview, type Usage, type UsageOverview } from "./usage";
 
 // Acquisition source, one model for every admin tab (src/lib/classifySource.ts):
 //   account made through xyra.dev → its first touch from signup_attribution
@@ -68,8 +72,8 @@ export type UserStatus = "active" | "cooling" | "dormant" | "idle" | "invited" |
  */
 export type UseMode = "app" | "ai" | "both" | "none";
 
-/** Billing bucket from subscriptions.status. */
-export type Plan = "paying" | "trial" | "comped" | "lapsed" | "free";
+/** Billing bucket: from Stripe when the admin has a key, else the app's subscriptions.status (plans.ts). */
+export type { Plan };
 
 export type AlphaUser = {
   key: string; // auth user id, or `wl:<waitlist id>` for waitlist-only rows
@@ -83,6 +87,8 @@ export type AlphaUser = {
   lastActiveAt: string | null; // max(created_at) across activity tables and app opens
   daysSinceActive: number | null;
   activeDays30: number; // distinct days with activity or an app open in the last 30 days
+  /** Active on each of the last 7 Chicago calendar days, oldest first, today last. */
+  recent7: boolean[];
   webOpens30: number; // app_opened from the laptop web app, last 30 days
   phoneOpens30: number; // app_opened from the phone app, last 30 days
   memories: number; // user_facts the user (or their AI) added — background connector syncs excluded
@@ -103,8 +109,16 @@ export type AlphaUser = {
   dumps: number; // ingestion_events (brain dumps / voice)
   feedback: number;
   pushEnabled: boolean;
-  subscription: string | null;
+  subscription: string | null; // Stripe's subscription status (or the app's, without Stripe)
   plan: Plan;
+  /** The app's own subscriptions.status, whatever Stripe says. */
+  appSubscription: string | null;
+  /** The app gives paid features (status active) but Stripe has nothing paying. */
+  planMismatch: boolean;
+  /** Life areas of their memories and boards, and who wrote their memories. Counts only, no content. */
+  usage: Usage;
+  /** Outside AIs connected to their brain (agent_tokens not revoked), any time. */
+  aisConnected: AiApp[];
   internal: boolean; // team / test / hidden: left out of every number (isExcluded, src/lib/teamAccounts.ts)
   hidden: boolean; // hidden by hand (admin_hidden_people), so Unhide applies
   hiddenReason: string | null;
@@ -140,13 +154,16 @@ export type UsersData = {
   activationLive: boolean;
   /** admin_hidden_people exists (false = migration not run, Hide is unavailable). */
   hiddenReady: boolean;
+  /** Where Plan came from: Stripe (source of truth) or the app's table (no Stripe key, or the read failed). */
+  planSource: "stripe" | "app";
   generatedAt: string;
 };
 
 /** The "where are we" numbers. Team/test accounts are excluded throughout. */
 export type Overview = {
   accounts: number;
-  paying: number;
+  paying: number; // paying now, canceling included (as Revenue counts them)
+  canceling: number; // paying, set to end at the period's close
   trial: number;
   comped: number;
   lapsed: number; // canceled / past_due: had a subscription, not paying now
@@ -162,6 +179,14 @@ export type Overview = {
   modes: Record<UseMode, number>; // accounts by 30-day use mode
   payingModes: Record<UseMode, number>; // same, paying only
   agents: { name: string; users: number }[]; // outside AIs used in the last 30 days
+  /** Outside AIs connected (any time, not revoked): people per AI. */
+  aiConnected: { app: AiApp; users: number }[];
+  /** Real accounts with at least one AI connected. */
+  aiConnectedUsers: number;
+  /** What people use xyra for: areas, and who writes the memories. */
+  usage: UsageOverview;
+  /** Real accounts the app treats as paid while Stripe doesn't (planMismatch). */
+  planMismatch: { key: string; name: string }[];
   weekly: { label: string; app: number; ai: number; both: number; signups: number }[]; // 8 rolling weeks, oldest first
 };
 
@@ -176,22 +201,6 @@ type Stamp = { user_id: string; created_at: string };
 const isBackgroundSource = (src: string | null) => !!src && src.startsWith("connector");
 // Written by an outside AI over MCP ("agent:claude", "agent:chatgpt" …).
 const isAgentSource = (src: string | null) => !!src && src.startsWith("agent");
-
-function planOf(status: string | null | undefined): Plan {
-  switch (status) {
-    case "active":
-      return "paying";
-    case "trialing":
-      return "trial";
-    case "comped":
-      return "comped";
-    case null:
-    case undefined:
-      return "free";
-    default:
-      return "lapsed"; // past_due, canceled, incomplete, unpaid …
-  }
-}
 
 const isoDay = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
@@ -274,6 +283,8 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     triggerRows,
     tokenCreatedRows,
     activationView,
+    boardFilingRows,
+    stripeSubs,
   ] = await Promise.all([
     // Alpha scale: one page of up to 1000 auth users.
     app.auth.admin
@@ -297,11 +308,11 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       app.from("product_events").select("user_id, created_at, props").eq("event_name", "app_opened")
         .order("created_at", { ascending: false }).range(from, to), "product_events/app_opened"),
     // The brain: memories and notes, minus background connector syncs.
-    fetchAll<Stamp & { source: string | null }>((from, to) =>
-      app.from("user_facts").select("user_id, created_at, source")
+    fetchAll<Stamp & { source: string | null; bucket: string | null; status: string | null }>((from, to) =>
+      app.from("user_facts").select("user_id, created_at, source, bucket, status")
         .order("created_at", { ascending: false }).range(from, to), "user_facts"),
-    fetchAll<Stamp & { source: string | null }>((from, to) =>
-      app.from("brain_notes").select("user_id, created_at, source")
+    fetchAll<Stamp & { source: string | null; bucket: string | null; status: string | null }>((from, to) =>
+      app.from("brain_notes").select("user_id, created_at, source, bucket, status")
         .order("created_at", { ascending: false }).range(from, to), "brain_notes"),
     // Outside AIs (Claude, ChatGPT, …) through the brain MCP. Every write is
     // logged in agent_events (edits/moves/forgets included); reads only bump
@@ -351,9 +362,19 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     stamps("triggers"),
     // When each outside AI was connected. Separate from the read above so a
     // missing column can't take last_used_at down with it.
-    fetchAll<{ user_id: string; name: string | null; created_at: string | null }>((from, to) =>
-      app.from("agent_tokens").select("user_id, name, created_at").range(from, to), "agent_tokens/created"),
+    fetchAll<{ user_id: string; name: string | null; created_at: string | null; revoked_at: string | null }>((from, to) =>
+      app.from("agent_tokens").select("user_id, name, created_at, revoked_at").range(from, to), "agent_tokens/created"),
     fetchActivationView(app),
+    // Board filing for "what people use xyra for": its own read, so a missing
+    // column only loses the areas, never the board counts above. The title is
+    // matched against area words in usage.ts and never leaves this function.
+    fetchAll<{ user_id: string; type: string | null; title: string | null; life_area: string | null; brain_bucket: string | null; deleted: boolean | null }>((from, to) =>
+      app.from("dashboards").select("user_id, type, title, life_area, brain_bucket:metadata->>brain_bucket, deleted").range(from, to), "dashboards/filing"),
+    // Stripe is the source of truth for plans (Revenue tab); null = no key.
+    fetchStripeSubs().catch((e) => {
+      console.error("users/stripe subscriptions:", e);
+      return null;
+    }),
   ]);
 
   const [hidden, { runs: sendRuns }, sendRows] = await sitePending;
@@ -420,6 +441,23 @@ export async function fetchUsersData(): Promise<UsersData | null> {
 
   const meterByUser = new Map(meterRows.map((m) => [m.user_id, m]));
 
+  // Chicago calendar days with any activity in the last ~8 days, for the
+  // roster's 7-day strip. Same sources as lastActiveAt.
+  const recentCut = now - 8 * DAY;
+  const recentByUser = new Map<string, Set<string>>();
+  const markRecent = (u: string, at: string | null | undefined) => {
+    if (!at) return;
+    const t = new Date(at).getTime();
+    if (!(t >= recentCut)) return;
+    let s = recentByUser.get(u);
+    if (!s) recentByUser.set(u, (s = new Set()));
+    s.add(chicagoDay(t));
+  };
+  for (const rows of [dashRows, itemRows, chatRows, dumpRows, openRows, agentEventRows]) for (const r of rows) markRecent(r.user_id, r.created_at);
+  for (const r of [...factRows, ...noteRows]) if (!isBackgroundSource(r.source)) markRecent(r.user_id, r.created_at);
+  for (const t of agentTokenRows) markRecent(t.user_id, t.last_used_at);
+  const NO_RECENT: ReadonlySet<string> = new Set();
+
   // Per-user timestamps for the activation record (activation.ts): every
   // moment of activity, and the earliest of each kind of first action.
   const toMs = (iso: string) => new Date(iso).getTime();
@@ -459,6 +497,45 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   for (const p of profileRows) if (p.auth_id) profileByAuth.set(p.auth_id, { name: p.name, created_at: p.created_at });
   const pushUsers = new Set(pushRows.map((r) => r.user_id));
   const subByUser = new Map(subRows.map((r) => [r.user_id, r.status]));
+
+  // Stripe subscriptions per account: by the app user id the app stamps on
+  // the customer at checkout, else by email.
+  const stripeOn = stripeSubs !== null;
+  const stripeById = new Map<string, RevenueSub[]>();
+  const stripeByEmail = new Map<string, RevenueSub[]>();
+  const push = <K,>(m: Map<K, RevenueSub[]>, k: K, v: RevenueSub) => {
+    const l = m.get(k);
+    if (l) l.push(v);
+    else m.set(k, [v]);
+  };
+  for (const sub of stripeSubs ?? []) {
+    if (sub.userId) push(stripeById, sub.userId, sub);
+    else if (sub.email) push(stripeByEmail, sub.email.trim().toLowerCase(), sub);
+  }
+  const planFor = (id: string, email: string) => {
+    const subs = [...(stripeById.get(id) ?? []), ...(stripeByEmail.get(email) ?? [])];
+    return resolvePlan(subByUser.get(id), stripePlan(subs), stripeOn);
+  };
+
+  // What people use xyra for: areas (memories by bucket, boards by the app's
+  // Brain filing) and who wrote each memory. Live memories only.
+  const usageBy = new Map<string, UsageTally>();
+  const tally = (u: string) => {
+    let t = usageBy.get(u);
+    if (!t) usageBy.set(u, (t = new UsageTally()));
+    return t;
+  };
+  for (const r of [...factRows, ...noteRows]) if ((r.status ?? "active") === "active") tally(r.user_id).memory(r.bucket, r.source);
+  for (const d of boardFilingRows) if (!d.deleted) tally(d.user_id).board({ type: d.type, title: d.title, life_area: d.life_area, bucket: d.brain_bucket });
+  const aisById = new Map<string, Set<AiApp>>();
+  for (const t of tokenCreatedRows) {
+    if (t.revoked_at) continue;
+    const a = normalizeAiApp(t.name) ?? "other";
+    let set = aisById.get(t.user_id);
+    if (!set) aisById.set(t.user_id, (set = new Set()));
+    set.add(a);
+  }
+
   const waitlistByEmail = new Map(waitlistRows.map((w) => [w.email.trim().toLowerCase(), w]));
 
   const users: AlphaUser[] = [];
@@ -526,6 +603,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       lastActiveAt,
       daysSinceActive: since,
       activeDays30: activeDaySet.size,
+      recent7: recentDays(recentByUser.get(id) ?? NO_RECENT, now),
       webOpens30: webOpens.get(id) ?? 0,
       phoneOpens30: phoneOpens.get(id) ?? 0,
       memories: nFacts,
@@ -543,8 +621,13 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       dumps: nDumps,
       feedback: fb.count.get(id) ?? 0,
       pushEnabled: pushUsers.has(id),
-      subscription: subByUser.get(id) ?? null,
-      plan: planOf(subByUser.get(id)),
+      ...(() => {
+        const p = planFor(id, email);
+        return { subscription: p.subscription, plan: p.plan, planMismatch: p.mismatch };
+      })(),
+      appSubscription: subByUser.get(id) ?? null,
+      usage: usageBy.get(id)?.done() ?? emptyUsage(),
+      aisConnected: [...(aisById.get(id) ?? [])],
       internal: isExcluded(email, hidden, id),
       hidden: isHidden(email, hidden, id),
       hiddenReason: hiddenReason.get(email) ?? hiddenById.get(id) ?? null,
@@ -608,6 +691,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       lastActiveAt: null,
       daysSinceActive: null,
       activeDays30: 0,
+      recent7: Array(7).fill(false),
       webOpens30: 0,
       phoneOpens30: 0,
       memories: 0,
@@ -627,6 +711,10 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       pushEnabled: false,
       subscription: null,
       plan: "free",
+      appSubscription: null,
+      planMismatch: false,
+      usage: emptyUsage(),
+      aisConnected: [],
       internal: isExcluded(email, hidden),
       hidden: isHidden(email, hidden),
       hiddenReason: hiddenReason.get(email) ?? null,
@@ -658,7 +746,9 @@ export async function fetchUsersData(): Promise<UsersData | null> {
 
   const accounts = users.filter((u) => u.hasAccount);
   const real = accounts.filter((u) => !u.internal);
-  const paying = real.filter((u) => u.plan === "paying");
+  const paying = real.filter((u) => isPaying(u.plan));
+  const aiConnected = new Map<AiApp, number>();
+  for (const u of real) for (const a of u.aisConnected) aiConnected.set(a, (aiConnected.get(a) ?? 0) + 1);
   const countModes = (list: AlphaUser[]) => {
     const m: Record<UseMode, number> = { app: 0, ai: 0, both: 0, none: 0 };
     for (const u of list) m[u.mode30] += 1;
@@ -697,6 +787,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   const overview: Overview = {
     accounts: real.length,
     paying: paying.length,
+    canceling: real.filter((u) => u.plan === "canceling").length,
     trial: real.filter((u) => u.plan === "trial").length,
     comped: real.filter((u) => u.plan === "comped").length,
     lapsed: real.filter((u) => u.plan === "lapsed" && u.subscription !== "incomplete").length,
@@ -712,6 +803,10 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     modes: countModes(real),
     payingModes: countModes(paying),
     agents: [...agentUsers.entries()].map(([name, users]) => ({ name, users })).sort((a, b) => b.users - a.users),
+    aiConnected: [...aiConnected.entries()].map(([app, users]) => ({ app, users })).sort((a, b) => b.users - a.users),
+    aiConnectedUsers: real.filter((u) => u.aisConnected.length > 0).length,
+    usage: usageOverview(real),
+    planMismatch: real.filter((u) => u.planMismatch).map((u) => ({ key: u.key, name: u.name ?? u.email })),
     weekly,
   };
 
@@ -729,6 +824,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     overview,
     activationLive: activationView !== null,
     hiddenReady: hidden.ready,
+    planSource: stripeOn ? "stripe" : "app",
     generatedAt: new Date(now).toISOString(),
   };
 }

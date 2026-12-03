@@ -1,5 +1,6 @@
 import {
   ActionList,
+  BarList,
   CellStack,
   DataTable,
   DayStrip,
@@ -10,6 +11,7 @@ import {
   InfoTip,
   KpiRow,
   KpiTile,
+  Notice,
   Overview,
   Section,
   SMALL_N,
@@ -29,15 +31,19 @@ import {
 import type { UseMode, UsersData } from "./data";
 import { fmtWait, type ActionKind, type AiApp } from "./activation";
 import { USER_RANGES, ageDays, signedUpBetween, signupSeries, signupStats, usersRules, type Ratio, type UserRangeKey } from "./signups";
+import { AREA_COLOR, MODE_HINT, WRITER_COLOR, WRITER_HINT } from "./ui";
+import { AREA_LABEL, WRITER_LABEL } from "./usage";
 import { AI_COLOR, AI_LABEL, MODE_LABEL, ActivationTimeline, AiCell, FirstActionCell, KIND_COLOR, KIND_LABEL, NONE_COLOR, Platform, Source, TOUR_META, TourCell } from "./ui";
 import Roster, { type View as RosterView } from "./Roster";
+import { didFromCounts } from "./recent";
 
 // Users: who signed up, how their first days went, who's using xyra, and who
 // needs a nudge. Server component; the kit's client pieces (table sorting,
 // drawers, charts, tooltips) and the Roster hydrate themselves.
 //
-// Band order (SPEC §1): 4 tiles → Do this → new signups (the focus) →
-// weekly actives + funnel → roster (collapsed) → Details.
+// Band order (SPEC §1): 4 tiles → Do this → roster (open: who's engaged,
+// today / yesterday / this week) → new signups → weekly actives + funnel →
+// Details.
 
 const ratio = (r: Ratio) => (r.of > 0 ? r.kept / r.of : null);
 /** "62%" on a big base, "3 of 7" under SMALL_N. */
@@ -92,7 +98,7 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
         source: <Source source={u.source} />,
         platform: <Platform act={a} />,
         tour: <TourCell act={a} />,
-        first: <FirstActionCell act={a} ageHours={ageH} />,
+        first: <FirstActionCell act={a} ageHours={ageH} did={didFromCounts(u)} />,
         ai: <AiCell act={a} />,
         week: a ? (
           <span className="inline-flex items-center gap-2">
@@ -170,8 +176,12 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
             <KpiTile
               label="Paying"
               value={fmtInt(o.paying)}
-              info="Stripe subscription active. Quiet = nothing in 8+ days."
-              foot={`${o.payingActive7} used it this week${o.payingQuiet ? ` · ${o.payingQuiet} quiet` : ""}`}
+              info={
+                data.planSource === "stripe"
+                  ? "Paying now in Stripe, the same count as Revenue (canceling included: they pay until the period ends). Quiet = nothing in 8+ days."
+                  : "From the app's subscriptions table (no Stripe key here), which can drift from Stripe. Quiet = nothing in 8+ days."
+              }
+              foot={`${o.payingActive7} used it this week${o.payingQuiet ? ` · ${o.payingQuiet} quiet` : ""}${o.canceling ? ` · ${o.canceling} canceling` : ""}`}
               attention={o.payingQuiet > 0}
               href="#roster-paying"
             />
@@ -181,6 +191,18 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
       />
 
       <Stack>
+        {o.planMismatch.length > 0 && (
+          <Notice tone="warn">
+            The app gives paid features to {count(o.planMismatch.length, "person", "people")} Stripe isn&apos;t charging:{" "}
+            {o.planMismatch.slice(0, 8).map((p) => p.name).join(", ")}
+            {o.planMismatch.length > 8 && ` +${o.planMismatch.length - 8} more`}. The fix is in the app&apos;s subscriptions table.{" "}
+            <a href="#roster-plan-mismatch" className="font-medium underline underline-offset-2">
+              Show them
+            </a>
+          </Notice>
+        )}
+        <Roster users={data.users} now={now} initialView={rosterView} />
+
         <Section
           id="signups"
           title="New signups"
@@ -222,9 +244,9 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
               x="label"
               height={200}
               series={[
-                { key: "app", label: "App only", kind: "bar", color: 1 },
-                { key: "both", label: "App + AI", kind: "bar", color: 6 },
-                { key: "ai", label: "AI only", kind: "bar", color: 3 },
+                { key: "app", label: MODE_LABEL.app, kind: "bar", color: 1 },
+                { key: "both", label: MODE_LABEL.both, kind: "bar", color: 6 },
+                { key: "ai", label: MODE_LABEL.ai, kind: "bar", color: 3 },
                 { key: "signups", label: "New accounts", kind: "line", color: "other" },
               ]}
               label="Weekly active accounts by how they used xyra, last 8 weeks"
@@ -243,31 +265,67 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
           </Section>
         </Grid>
 
-        <Roster users={data.users} now={now} initialView={rosterView} />
-
-        <Details label="How people use xyra" hint="last 30 days">
+        <Section
+          id="uses"
+          title="What people use xyra for"
+          info="Counts only, never what anyone wrote. Areas are the folders the app files memories and boards under."
+          aside={<span className="ui-num">{count(o.accounts, "account")}</span>}
+        >
           <div className="grid gap-5 sm:grid-cols-2">
-            <SplitBar title="All accounts" parts={MODE_ORDER.map((m) => ({ key: m, label: MODE_LABEL[m], n: o.modes[m], color: MODE_COLOR[m] }))} />
-            <SplitBar title="Paying" parts={MODE_ORDER.map((m) => ({ key: m, label: MODE_LABEL[m], n: o.payingModes[m], color: MODE_COLOR[m] }))} empty="No one is paying yet" />
-          </div>
-          <div className="mt-4">
-            <p className="mb-1.5 text-[13px] font-medium text-ui-fg-2">Outside AIs used</p>
-            {o.agents.length === 0 ? (
-              <p className="text-[13px] text-ui-muted">None in the last 30 days</p>
-            ) : (
-              <ul className="flex flex-wrap gap-1.5">
-                {o.agents.map((a) => (
-                  <li key={a.name} className="inline-flex items-center gap-1.5 rounded bg-ui-sunken px-2 text-[12px] leading-6 text-ui-fg capitalize">
-                    {a.name} <span className="ui-num text-ui-muted">{a.users}</span>
-                  </li>
-                ))}
-              </ul>
-            )}
+            <div className="min-w-0">
+              <p className="mb-1.5 text-[13px] font-medium text-ui-fg-2">People with something in each area</p>
+              <BarList
+                items={o.usage.areas.map((a) => ({
+                  key: a.key,
+                  label: <span title={`${fmtInt(a.memories)} memories · ${fmtInt(a.boards)} boards`}>{AREA_LABEL[a.key]}</span>,
+                  value: a.users,
+                  color: AREA_COLOR[a.key],
+                }))}
+                limit={8}
+                empty="Nothing filed yet"
+              />
+            </div>
+            <div className="flex min-w-0 flex-col gap-4">
+              <div>
+                <SplitBar
+                  title="Who writes the memories"
+                  parts={(["hand", "ai", "connector"] as const).map((k) => ({ key: k, label: WRITER_LABEL[k], n: o.usage.written[k], color: WRITER_COLOR[k] }))}
+                  empty="No memories yet"
+                />
+                <p className="mt-1 text-[12px] text-ui-muted">
+                  All memories, any account <InfoTip label="Who writes the memories">{WRITER_HINT}</InfoTip>
+                </p>
+              </div>
+              <div>
+                <SplitBar title="Who adds, last 30 days" parts={MODE_ORDER.map((m) => ({ key: m, label: MODE_LABEL[m], n: o.modes[m], color: MODE_COLOR[m] }))} />
+                <p className="mt-1 text-[12px] text-ui-muted">
+                  Accounts <InfoTip label="Who adds">{MODE_HINT}</InfoTip>
+                </p>
+              </div>
+              <SplitBar title="Who adds, paying" parts={MODE_ORDER.map((m) => ({ key: m, label: MODE_LABEL[m], n: o.payingModes[m], color: MODE_COLOR[m] }))} empty="No one is paying yet" />
+              <div>
+                <p className="mb-1.5 text-[13px] font-medium text-ui-fg-2">
+                  AIs connected <span className="ui-num font-normal text-ui-muted">{count(o.aiConnectedUsers, "person", "people")}</span>
+                </p>
+                {o.aiConnected.length === 0 ? (
+                  <p className="text-[13px] text-ui-muted">No one has connected an AI yet</p>
+                ) : (
+                  <ul className="flex flex-wrap gap-1.5">
+                    {o.aiConnected.map((a) => (
+                      <li key={a.app} className="inline-flex items-center gap-1.5 rounded bg-ui-sunken px-2 text-[12px] leading-6 text-ui-fg">
+                        {AI_LABEL[a.app]} <span className="ui-num text-ui-muted">{a.users}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
           </div>
           <p className="mt-4 text-[12px] text-ui-muted">
-            Plans: {o.trial} trial · {o.comped} comped · {o.lapsed} lapsed · {o.checkoutUnfinished} unfinished checkout
+            Plans{data.planSource === "stripe" ? " (Stripe)" : " (app table)"}: {o.paying} paying · {o.canceling} canceling · {o.trial} trial · {o.comped} comped · {o.lapsed} lapsed ·{" "}
+            {o.checkoutUnfinished} unfinished checkout
           </p>
-        </Details>
+        </Section>
 
         <Details label="How these numbers are counted">
           <ul className="list-disc space-y-1 pl-4 text-[13px] text-ui-fg-2">
@@ -275,6 +333,9 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
             <li>Activity: a board, item, chat, dump, memory or note (connector syncs excluded), an app open, or an outside AI using the brain.</li>
             <li>Active ≤ 7 days · Cooling 8–30 · Dormant 30+ · Never used = an account that made nothing.</li>
             <li>Memories = the memory meter: 1 per fact, 1 per board row, 1 per 280 characters of a note, any source.</li>
+            <li>
+              Plan: {data.planSource === "stripe" ? "from Stripe, matched by the app user id on the customer, else by email; the app's own table only flags drift (\"app says paid\")." : "from the app's subscriptions table; set STRIPE_ADMIN_KEY to read Stripe instead."}
+            </li>
             <li>
               Back next day = active in hours 24–48 after signup; back in week 2 = active on days 7–13.
               <InfoTip label="Activation source">

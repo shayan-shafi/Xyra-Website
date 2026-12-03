@@ -11,6 +11,7 @@ export function sampleRevenue(): RevenueData {
   const sub = (i: number, email: string, monthly: number, daysAgo: number, extra: Partial<RevenueSub> = {}): RevenueSub => ({
     id: `sub_demo${i}`,
     email,
+    userId: null,
     status: "active",
     listMonthly: monthly,
     monthly,
