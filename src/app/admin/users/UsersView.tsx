@@ -36,6 +36,7 @@ import { AREA_LABEL, WRITER_LABEL } from "./usage";
 import { AI_COLOR, AI_LABEL, MODE_LABEL, ActivationTimeline, AiCell, FirstActionCell, KIND_COLOR, KIND_LABEL, NONE_COLOR, Platform, Source, TOUR_META, TourCell } from "./ui";
 import Roster, { type View as RosterView } from "./Roster";
 import WriterSplit from "./WriterSplit";
+import ActivesChart from "./ActivesChart";
 import { didFromCounts } from "./recent";
 
 // Users: who signed up, how their first days went, who's using xyra, and who
@@ -135,7 +136,6 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
     .sort((a, b) => b.n - a.n)
     .concat([{ key: "none", label: "None yet", n: s.ai.none, color: NONE_COLOR }]);
 
-  const weekly = o.weekly.map((w) => ({ x: w.label, app: w.app, both: w.both, ai: w.ai, signups: w.signups }));
 
   if (o.accounts === 0) {
     return (
@@ -235,24 +235,7 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
         </Section>
 
         <Grid>
-          <Section
-            title="Weekly actives"
-            info="Rolling 7-day weeks, each person counted once by how they used xyra that week. AI reads only stamp a connection's latest call, so older weeks undercount AI-only use."
-            aside={<span className="ui-num">{fmtInt(o.active30)} in 30d</span>}
-          >
-            <TrendChart
-              data={weekly}
-              x="label"
-              height={200}
-              series={[
-                { key: "app", label: MODE_LABEL.app, kind: "bar", color: 1 },
-                { key: "both", label: MODE_LABEL.both, kind: "bar", color: 6 },
-                { key: "ai", label: MODE_LABEL.ai, kind: "bar", color: 3 },
-                { key: "signups", label: "New accounts", kind: "line", color: "other" },
-              ]}
-              label="Weekly active accounts by how they used xyra, last 8 weeks"
-            />
-          </Section>
+          <ActivesChart activity={o.activity} active30={o.active30} />
           <Section title="Accounts funnel" info="Share of every real account, all time. Paying is shown beside the funnel, not as a step." aside={`${o.newThisWeek} new this week`}>
             <FunnelChart
               steps={[

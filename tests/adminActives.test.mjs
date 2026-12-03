@@ -1,0 +1,42 @@
+// Users tab: actives over any range (users/actives.ts).
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { activeBuckets, autoGrain, dayIso, dayNum } from "../src/app/admin/users/actives.ts";
+
+const act = {
+  start: "2026-01-01",
+  today: 40,
+  users: [
+    { a: [1, 2, 38], i: [], s: 0 }, // by hand
+    { a: [], i: [39], s: 30 }, // only their AI
+    { a: [40], i: [36], s: null }, // both in the last week, on different days
+  ],
+};
+
+test("dayIso / dayNum round-trip", () => {
+  assert.equal(dayIso("2026-01-01", 31), "2026-02-01");
+  assert.equal(dayNum("2026-01-01", "2026-02-01"), 31);
+});
+
+test("autoGrain: day, week, month by span", () => {
+  assert.equal(autoGrain(30), "day");
+  assert.equal(autoGrain(90), "week");
+  assert.equal(autoGrain(365), "month");
+});
+
+test("activeBuckets by week: each person once per bar, by how", () => {
+  const w = activeBuckets(act, 34, 40, "week");
+  assert.equal(w.length, 1);
+  assert.deepEqual({ app: w[0].app, ai: w[0].ai, both: w[0].both, signups: w[0].signups }, { app: 1, ai: 1, both: 1, signups: 0 });
+  assert.equal(w[0].label, "This wk");
+});
+
+test("activeBuckets by day and month", () => {
+  const d = activeBuckets(act, 0, 2, "day");
+  assert.deepEqual(d.map((b) => b.app), [0, 1, 1]);
+  assert.equal(d[0].signups, 1);
+  const m = activeBuckets(act, 0, 40, "month");
+  assert.deepEqual(m.map((b) => [b.from, b.to]), [["2026-01-01", "2026-01-31"], ["2026-02-01", "2026-02-10"]]);
+  assert.equal(m[0].app, 1);
+  assert.equal(m[1].both, 1);
+});

@@ -194,6 +194,22 @@ export function sampleUsers(): UsersData {
     })(),
     planMismatch: real.filter((u) => u.planMismatch).map((u) => ({ key: u.key, name: u.name ?? u.email })),
     weekly,
+    // Demo: made-up active days over the last ~200 days for each sample account.
+    activity: (() => {
+      const today = 729;
+      let seed = 7;
+      const rnd = () => ((seed = (seed * 9301 + 49297) % 233280) / 233280);
+      const users = real.map(() => {
+        const s = today - Math.floor(rnd() * 200);
+        const a: number[] = [], i: number[] = [];
+        for (let d = s; d <= today; d++) {
+          if (rnd() < 0.18) a.push(d);
+          if (rnd() < 0.12) i.push(d);
+        }
+        return { a, i, s };
+      });
+      return { start: new Date(now - 729 * DAY).toISOString().slice(0, 10), today, users };
+    })(),
   };
   const byStatus: Record<UserStatus, number> = { active: 0, cooling: 0, dormant: 0, idle: 0, invited: 0, waitlist: 0 };
   for (const u of users) byStatus[u.status] += 1;
