@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { stripePlan, resolvePlan, appPlan, isPaying } from "../src/app/admin/users/plans.ts";
-import { boardArea, writerOf, UsageTally, topAreas, usageOverview, asArea } from "../src/app/admin/users/usage.ts";
+import { boardArea, writerOf, UsageTally, topAreas, usageOverview, asArea, writtenByWindow } from "../src/app/admin/users/usage.ts";
 
 const sub = (status, monthly = 1000, cancelAtPeriodEnd = false) => ({ status, monthly, cancelAtPeriodEnd });
 
@@ -68,4 +68,22 @@ test("UsageTally + topAreas + usageOverview", () => {
   const o = usageOverview([{ usage: u }, { usage: t2.done() }]);
   assert.equal(o.areas.find((a) => a.key === "work").users, 1);
   assert.deepEqual(o.written, { hand: 16, ai: 3, connector: 1 });
+});
+
+test("writtenByWindow: counts live memories per writer per window, real accounts only", () => {
+  const now = Date.parse("2026-12-03T12:00:00Z");
+  const ago = (d) => new Date(now - d * 86_400_000).toISOString();
+  const rows = [
+    { user_id: "a", created_at: ago(1), source: "agent:claude" },
+    { user_id: "a", created_at: ago(10), source: "chat" },
+    { user_id: "a", created_at: ago(45), source: "connector:calendar" },
+    { user_id: "a", created_at: ago(200), source: null },
+    { user_id: "a", created_at: ago(2), source: "agent:chatgpt", status: "deleted" },
+    { user_id: "team", created_at: ago(1), source: "agent:claude" },
+  ];
+  const w = writtenByWindow(rows, new Set(["a"]), now);
+  assert.deepEqual(w["7"], { hand: 0, ai: 1, connector: 0 });
+  assert.deepEqual(w["30"], { hand: 1, ai: 1, connector: 0 });
+  assert.deepEqual(w["60"], { hand: 1, ai: 1, connector: 1 });
+  assert.deepEqual(w.all, { hand: 2, ai: 1, connector: 1 });
 });

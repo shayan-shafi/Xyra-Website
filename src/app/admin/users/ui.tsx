@@ -250,7 +250,7 @@ export const WRITER_COLOR: Record<Writer, string> = {
   connector: "rgb(var(--ui-series-other))",
 };
 export const WRITER_HINT =
-  "Who put their memories in: In xyra = they did, in the app (typing, chat, brain dumps). Their AI = an outside AI over their brain connection. Connected apps = synced in (calendar, Granola…).";
+  "Who put their memories in. In xyra = made inside xyra: typed, or through xyra's built-in AI (chat, brain dumps), web or phone. Their AI = an outside AI (Claude, ChatGPT…) saving automatically over their brain connection. Connected apps = synced in (calendar, Granola…). Counts memories and notes still in their brains, by the day they were saved.";
 
 /** "Work · Health": the 1–2 areas someone mostly uses xyra for. */
 export function AreasCell({ usage }: { usage: Usage }) {

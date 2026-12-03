@@ -12,7 +12,7 @@ import { fetchActivationView } from "./activationFetch";
 import { chicagoDay, recentDays } from "./recent";
 import { fetchStripeSubs, type RevenueSub } from "../revenue/data";
 import { isPaying, resolvePlan, stripePlan, type Plan } from "./plans";
-import { UsageTally, emptyUsage, usageOverview, type Usage, type UsageOverview } from "./usage";
+import { UsageTally, emptyUsage, usageOverview, writtenByWindow, type Usage, type UsageOverview, type Writer, type WriterWindow } from "./usage";
 
 // Acquisition source, one model for every admin tab (src/lib/classifySource.ts):
 //   account made through xyra.dev → its first touch from signup_attribution
@@ -185,6 +185,8 @@ export type Overview = {
   aiConnectedUsers: number;
   /** What people use xyra for: areas, and who writes the memories. */
   usage: UsageOverview;
+  /** Who wrote the memories saved in the last 7 / 30 / 60 / 90 days and all time. */
+  writtenWindows: Record<WriterWindow, Record<Writer, number>>;
   /** Real accounts the app treats as paid while Stripe doesn't (planMismatch). */
   planMismatch: { key: string; name: string }[];
   weekly: { label: string; app: number; ai: number; both: number; signups: number }[]; // 8 rolling weeks, oldest first
@@ -809,6 +811,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     aiConnected: [...aiConnected.entries()].map(([app, users]) => ({ app, users })).sort((a, b) => b.users - a.users),
     aiConnectedUsers: real.filter((u) => u.aisConnected.length > 0).length,
     usage: usageOverview(real),
+    writtenWindows: writtenByWindow([...factRows, ...noteRows], new Set(real.map((u) => u.key)), now),
     planMismatch: real.filter((u) => u.planMismatch).map((u) => ({ key: u.key, name: u.name ?? u.email })),
     weekly,
   };

@@ -35,6 +35,7 @@ import { AREA_COLOR, MODE_HINT, WRITER_COLOR, WRITER_HINT } from "./ui";
 import { AREA_LABEL, WRITER_LABEL } from "./usage";
 import { AI_COLOR, AI_LABEL, MODE_LABEL, ActivationTimeline, AiCell, FirstActionCell, KIND_COLOR, KIND_LABEL, NONE_COLOR, Platform, Source, TOUR_META, TourCell } from "./ui";
 import Roster, { type View as RosterView } from "./Roster";
+import WriterSplit from "./WriterSplit";
 import { didFromCounts } from "./recent";
 
 // Users: who signed up, how their first days went, who's using xyra, and who
@@ -286,16 +287,7 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
               />
             </div>
             <div className="flex min-w-0 flex-col gap-4">
-              <div>
-                <SplitBar
-                  title="Who writes the memories"
-                  parts={(["hand", "ai", "connector"] as const).map((k) => ({ key: k, label: WRITER_LABEL[k], n: o.usage.written[k], color: WRITER_COLOR[k] }))}
-                  empty="No memories yet"
-                />
-                <p className="mt-1 text-[12px] text-ui-muted">
-                  All memories, any account <InfoTip label="Who writes the memories">{WRITER_HINT}</InfoTip>
-                </p>
-              </div>
+              <WriterSplit windows={o.writtenWindows} />
               <div>
                 <SplitBar title="Who adds, last 30 days" parts={MODE_ORDER.map((m) => ({ key: m, label: MODE_LABEL[m], n: o.modes[m], color: MODE_COLOR[m] }))} />
                 <p className="mt-1 text-[12px] text-ui-muted">
