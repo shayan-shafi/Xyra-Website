@@ -33,6 +33,7 @@ import { fmtWait, type ActionKind, type AiApp } from "./activation";
 import { USER_RANGES, ageDays, signedUpBetween, signupSeries, signupStats, usersRules, type Ratio, type UserRangeKey } from "./signups";
 import { AREA_COLOR, MODE_HINT, WRITER_COLOR, WRITER_HINT } from "./ui";
 import { AREA_LABEL, WRITER_LABEL } from "./usage";
+import { APP_LABEL } from "./apps";
 import { AI_COLOR, AI_LABEL, MODE_LABEL, ActivationTimeline, AiCell, FirstActionCell, KIND_COLOR, KIND_LABEL, NONE_COLOR, Platform, Source, TOUR_META, TourCell } from "./ui";
 import Roster, { type View as RosterView } from "./Roster";
 import WriterSplit from "./WriterSplit";
@@ -287,8 +288,39 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
                 ) : (
                   <ul className="flex flex-wrap gap-1.5">
                     {o.aiConnected.map((a) => (
-                      <li key={a.app} className="inline-flex items-center gap-1.5 rounded bg-ui-sunken px-2 text-[12px] leading-6 text-ui-fg">
+                      <li
+                        key={a.app}
+                        className="inline-flex items-center gap-1.5 rounded bg-ui-sunken px-2 text-[12px] leading-6 text-ui-fg"
+                        title={a.app === "other" && o.aiOther.length ? `What they call themselves:\n${o.aiOther.map((n) => `${n.name} (${n.users})`).join("\n")}` : undefined}
+                      >
                         {AI_LABEL[a.app]} <span className="ui-num text-ui-muted">{a.users}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {o.aiOther.length > 0 && (
+                  <p className="mt-1.5 text-[12px] text-ui-muted">
+                    Other AI = {o.aiOther.slice(0, 6).map((n) => `“${n.name}”${n.users > 1 ? ` ×${n.users}` : ""}`).join(", ")}
+                    {o.aiOther.length > 6 && ` +${o.aiOther.length - 6} more`}
+                  </p>
+                )}
+              </div>
+              <div>
+                <p className="mb-1.5 text-[13px] font-medium text-ui-fg-2">
+                  Apps connected <span className="ui-num font-normal text-ui-muted">{count(o.appsConnectedUsers, "person", "people")}</span>
+                </p>
+                {o.appsConnected.length === 0 ? (
+                  <p className="text-[13px] text-ui-muted">No one has connected an app yet</p>
+                ) : (
+                  <ul className="flex flex-wrap gap-1.5">
+                    {o.appsConnected.map((a) => (
+                      <li
+                        key={a.app}
+                        className="inline-flex items-center gap-1.5 rounded bg-ui-sunken px-2 text-[12px] leading-6 text-ui-fg"
+                        title={a.needsReconnect ? `${a.needsReconnect} of them need to reconnect` : undefined}
+                      >
+                        {APP_LABEL[a.app]} <span className="ui-num text-ui-muted">{a.users}</span>
+                        {a.needsReconnect > 0 && <span className="ui-num text-ui-warn">({a.needsReconnect} broken)</span>}
                       </li>
                     ))}
                   </ul>
@@ -308,6 +340,11 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
             <li>Activity: a board, item, chat, dump, memory or note (connector syncs excluded), an app open, or an outside AI using the brain.</li>
             <li>Active ≤ 7 days · Cooling 8–30 · Dormant 30+ · Never used = an account that made nothing.</li>
             <li>Memories = the memory meter: 1 per fact, 1 per board row, 1 per 280 characters of a note, any source.</li>
+            <li>
+              AIs connected: live brain connections, named from what the AI&apos;s app said when it connected, its OAuth registration (name, where its sign-in returns), or the
+              connection&apos;s own name. Anything unrecognised is &quot;Other AI&quot; with its raw name. Apps connected: the app&apos;s connectors (revoked ones left out) plus Apple
+              Calendar and Apple Health synced from the phone.
+            </li>
             <li>
               Plan: {data.planSource === "stripe" ? "from Stripe, matched by the app user id on the customer, else by email; the app's own table only flags drift (\"app says paid\")." : "from the app's subscriptions table; set STRIPE_ADMIN_KEY to read Stripe instead."}
             </li>

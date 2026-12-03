@@ -17,7 +17,11 @@ export type ActionKind = (typeof ACTION_KINDS)[number];
 export const TOUR_OUTCOMES = ["completed", "skipped", "timed_out"] as const;
 export type TourOutcome = (typeof TOUR_OUTCOMES)[number];
 
-export const AI_APPS = ["claude", "chatgpt", "gemini", "cursor", "other"] as const;
+/** Outside AIs we can name. Order = how the overview lists ties; "other" last. */
+export const AI_APPS = [
+  "claude", "chatgpt", "gemini", "cursor", "perplexity", "grok", "copilot", "windsurf", "codex", "mistral", "raycast", "zed",
+  "cline", "goose", "hermes", "n8n", "zapier", "make", "poke", "manus", "muse", "instinct", "inspector", "other",
+] as const;
 export type AiApp = (typeof AI_APPS)[number];
 
 /** One row of public.user_activation_v1. Everything optional: the view is not live yet. */
@@ -68,8 +72,8 @@ export type ActivityTrail = {
   firsts: Partial<Record<ActionKind, number | null | undefined>>;
   /** Every moment of activity: creations, app opens, outside-AI reads and writes. Any order. */
   activity: number[];
-  /** Outside-AI connections (token created) or, failing that, first MCP use. */
-  aiConnects?: { name: string | null; at: number }[];
+  /** Outside-AI connections (token created) or, failing that, first MCP use. `app` = classifyAi on every stored signal. */
+  aiConnects?: { name: string | null; at: number; app?: AiApp | null }[];
   boards?: number[];
   memories?: number[];
   /** The tab's own "activated" rule, if it has one; else any first action counts. */
@@ -97,6 +101,8 @@ export type Activation = {
   firstSecs: number | null;
   firstSource: string | null;
   aiApp: AiApp | null;
+  /** What the first connection called itself (token name), so "Other AI" can say what it is. */
+  aiName: string | null;
   aiAt: string | null;
   activated: boolean;
   /** Came back the next day (hours 24–48). null = not 48h old yet. */
@@ -132,15 +138,160 @@ export function normalizeKind(v: unknown): ActionKind | null {
   return s && (ACTION_KINDS as readonly string[]).includes(s) ? (s as ActionKind) : null;
 }
 
-/** "Claude Desktop", "agent:claude", "ChatGPT (OpenAI)" → claude / chatgpt / … */
+// ── Which outside AI a connection is ─────────────────────────────────────────
+//
+// What the app (xyrav2) stores about each brain connection:
+//   agent_tokens.name             personal token: typed by the user ("claude code"
+//                                 by default); OAuth app: its self-registered
+//                                 client_name, copied at consent
+//   agent_tokens.oauth_client_id  → Supabase Auth's OAuth client (auth.admin.oauth):
+//                                 client_name, redirect_uris, client_uri
+//   agent_tokens.mcp_client_name  MCP initialize clientInfo.name, and the
+//   agent_tokens.user_agent       User-Agent, recorded from 2026-12 (api/mcp.ts)
+//   agent_events.agent_name, user_facts.source "agent:<name>": copies of the name
+// classifyAi tries them most telling first; the first that names a known AI
+// wins. Nothing matches → "other", and the UI shows the raw name.
+
+/** Name patterns, checked in order (first match wins), on lowercased text. */
+const AI_NAME_RULES: [RegExp, AiApp][] = [
+  [/mcp[\s_-]?inspector|^inspector\b/, "inspector"],
+  // Before cursor: Grok Bot's OAuth runs on Cursor's connector backend.
+  [/grok|\bx\.?ai\b/, "grok"],
+  // Before copilot: Cursor's MCP client calls itself "cursor-vscode".
+  [/cursor/, "cursor"],
+  [/windsurf|codeium/, "windsurf"],
+  // Before chatgpt: "OpenAI Codex", "codex-mcp-client".
+  [/\bcodex\b/, "codex"],
+  [/claude|anthropic/, "claude"],
+  [/chatgpt|openai|gpt/, "chatgpt"],
+  [/perplexity|\bcomet\b/, "perplexity"],
+  [/gemini|\bbard\b|antigravity/, "gemini"],
+  [/copilot|visual studio code|\bvs ?code\b|vscode/, "copilot"],
+  [/mistral|\ble ?chat\b/, "mistral"],
+  [/raycast/, "raycast"],
+  [/\bzed\b/, "zed"],
+  [/\bcline\b|\broo[\s-]?(code|cline)\b|\bkilo[\s-]?code\b/, "cline"],
+  [/\bgoose\b/, "goose"],
+  [/hermes|nous ?research/, "hermes"],
+  [/\bn8n\b/, "n8n"],
+  [/zapier/, "zapier"],
+  [/^make\b|make\.com|integromat/, "make"],
+  [/\bpoke\b|interaction ?co\b/, "poke"],
+  [/\bmanus\b/, "manus"],
+  [/\bmuse\b/, "muse"],
+  [/instinct/, "instinct"],
+  [/google/, "gemini"],
+];
+
+/** Redirect / client URI hosts (the host itself or any subdomain). */
+const AI_HOST_RULES: [string, AiApp][] = [
+  ["claude.ai", "claude"], ["claude.com", "claude"], ["anthropic.com", "claude"],
+  ["chatgpt.com", "chatgpt"], ["chat.openai.com", "chatgpt"], ["openai.com", "chatgpt"],
+  ["gemini.google.com", "gemini"],
+  ["perplexity.ai", "perplexity"],
+  ["grok.com", "grok"], ["x.ai", "grok"],
+  ["cursor.com", "cursor"], ["cursor.sh", "cursor"],
+  ["vscode.dev", "copilot"], ["github.com", "copilot"],
+  ["windsurf.com", "windsurf"], ["codeium.com", "windsurf"],
+  ["mistral.ai", "mistral"],
+  ["raycast.com", "raycast"],
+  ["zed.dev", "zed"],
+  ["n8n.cloud", "n8n"], ["n8n.io", "n8n"],
+  ["zapier.com", "zapier"],
+  ["make.com", "make"], ["integromat.com", "make"],
+  ["poke.com", "poke"], ["interaction.co", "poke"],
+  ["manus.im", "manus"], ["manus.ai", "manus"],
+  ["instinct.com", "instinct"],
+];
+/** Desktop apps that take the OAuth code on their own URL scheme. */
+const AI_SCHEMES: Record<string, AiApp> = {
+  cursor: "cursor", vscode: "copilot", "vscode-insiders": "copilot", windsurf: "windsurf", raycast: "raycast", zed: "zed", claude: "claude",
+};
+
+function ruleFor(s: string): AiApp | null {
+  for (const [re, app] of AI_NAME_RULES) if (re.test(s)) return app;
+  return null;
+}
+
+/** "Claude Desktop", "agent:claude", "ChatGPT (OpenAI)", "cursor-vscode" → claude / chatgpt / cursor / …; unknown → "other". */
 export function normalizeAiApp(v: unknown): AiApp | null {
   const s = str(v)?.toLowerCase();
   if (!s) return null;
-  if (s.includes("claude") || s.includes("anthropic")) return "claude";
-  if (s.includes("chatgpt") || s.includes("openai") || s.includes("gpt")) return "chatgpt";
-  if (s.includes("gemini") || s.includes("google")) return "gemini";
-  if (s.includes("cursor")) return "cursor";
-  return "other";
+  return ruleFor(s) ?? "other";
+}
+
+/** A redirect or client URI → its AI and host ("claude.ai", "cursor://"). Localhost names no one, except the MCP Inspector's port. */
+export function aiFromUri(v: unknown): { app: AiApp | null; host: string | null } {
+  const s = str(v);
+  if (!s) return { app: null, host: null };
+  let u: URL;
+  try {
+    u = new URL(s);
+  } catch {
+    return { app: null, host: null };
+  }
+  const scheme = u.protocol.replace(/:$/, "").toLowerCase();
+  if (scheme !== "http" && scheme !== "https") return { app: AI_SCHEMES[scheme] ?? null, host: `${scheme}://` };
+  const host = u.hostname.toLowerCase();
+  if (host === "localhost" || host === "127.0.0.1" || host === "[::1]") {
+    return { app: u.port === "6274" ? "inspector" : null, host: `${host}${u.port ? `:${u.port}` : ""}` };
+  }
+  if (u.pathname.includes("/rest/oauth2-credential/callback")) return { app: "n8n", host };
+  for (const [h, app] of AI_HOST_RULES) if (host === h || host.endsWith(`.${h}`)) return { app, host };
+  return { app: null, host };
+}
+
+/** Everything stored about one brain connection (see above). */
+export type AiSignals = {
+  /** agent_tokens.name */
+  name?: string | null;
+  /** The OAuth client's registered client_name. */
+  clientName?: string | null;
+  redirectUris?: (string | null)[] | null;
+  clientUri?: string | null;
+  /** agent_tokens.mcp_client_name (MCP initialize clientInfo.name). */
+  mcpClient?: string | null;
+  userAgent?: string | null;
+};
+export type AiVia = "mcp client" | "oauth app" | "token name" | "redirect" | "user agent";
+export type AiIdentity = {
+  app: AiApp;
+  /** Which signal named it; null = none did ("other"). */
+  via: AiVia | null;
+  /** The value that matched; for "other", the most telling raw value there is. */
+  evidence: string | null;
+  /** The OAuth app's redirect host, if any ("claude.ai", "cursor://", "localhost:33418"). */
+  host: string | null;
+};
+
+/**
+ * Which AI a connection is, from every stored signal, most telling first:
+ * what the MCP client said at initialize, the OAuth app's registered name,
+ * the token's name, where the OAuth app sends its code, the User-Agent.
+ */
+export function classifyAi(sig: AiSignals): AiIdentity {
+  let host: string | null = null;
+  let byHost: { app: AiApp; where: string } | null = null;
+  for (const uri of [...(sig.redirectUris ?? []), sig.clientUri]) {
+    const r = aiFromUri(uri);
+    host ??= r.host;
+    if (r.app && !byHost) byHost = { app: r.app, where: r.host ?? String(uri) };
+  }
+  const named: [AiVia, string | null | undefined][] = [
+    ["mcp client", sig.mcpClient],
+    ["oauth app", sig.clientName],
+    ["token name", sig.name],
+  ];
+  for (const [via, v] of named) {
+    const s = str(v);
+    const app = s ? ruleFor(s.toLowerCase()) : null;
+    if (app) return { app, via, evidence: s, host };
+  }
+  if (byHost) return { app: byHost.app, via: "redirect", evidence: byHost.where, host };
+  const ua = str(sig.userAgent);
+  const uaApp = ua ? ruleFor(ua.toLowerCase()) : null;
+  if (ua && uaApp) return { app: uaApp, via: "user agent", evidence: ua, host };
+  return { app: "other", via: null, evidence: str(sig.name) ?? str(sig.clientName) ?? str(sig.mcpClient) ?? host ?? ua, host };
 }
 
 /** "phone" | "web" from whatever the app stored at signup. */
@@ -193,7 +344,7 @@ export function buildActivation(view: ActivationViewRow | null | undefined, trai
     }
   }
 
-  let ai: { name: string | null; at: number } | null = null;
+  let ai: { name: string | null; at: number; app?: AiApp | null } | null = null;
   for (const c of trail.aiConnects ?? []) if (!ai || c.at < ai.at) ai = c;
 
   const firstKind = pick("first_action_kind", normalizeKind(view?.first_action_kind), fKind);
@@ -231,7 +382,8 @@ export function buildActivation(view: ActivationViewRow | null | undefined, trai
     firstAt,
     firstSecs,
     firstSource: str(view?.first_action_source),
-    aiApp: pick("first_ai_connected_app", normalizeAiApp(view?.first_ai_connected_app), ai ? normalizeAiApp(ai.name) ?? "other" : null),
+    aiApp: pick("first_ai_connected_app", normalizeAiApp(view?.first_ai_connected_app), ai ? ai.app ?? normalizeAiApp(ai.name) ?? "other" : null),
+    aiName: str(view?.first_ai_connected_app) ?? str(ai?.name),
     aiAt: pick("first_ai_connected_at", str(view?.first_ai_connected_at), ai ? iso(ai.at) : null),
     activated: pick("activated", view?.activated, trail.activated ?? fAt !== null) ?? false,
     backD1,

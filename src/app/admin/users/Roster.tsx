@@ -25,9 +25,10 @@ import {
 } from "../_ui";
 import type { AlphaUser, UserStatus } from "./data";
 import { SEGMENTS } from "./signups";
-import { AI_LABEL, ActivationTimeline, AreasCell, MODE_HINT, MODE_LABEL, PLAN_META, STATUS_META, Source, UsageDetail } from "./ui";
+import { AI_LABEL, ActivationTimeline, AreasCell, ConnectedCell, ConnectionsDetail, MODE_HINT, MODE_LABEL, PLAN_META, STATUS_META, Source, UsageDetail, aiName } from "./ui";
 import { AREA_LABEL, topAreas } from "./usage";
 import { normalizeAiApp } from "./activation";
+import { APP_LABEL, aiForName } from "./apps";
 import { HiddenList, PersonActions } from "./PersonActions";
 import { fmtLastActive, lastDayKeys } from "./recent";
 import { ActivityChart } from "./ActivityChart";
@@ -63,12 +64,15 @@ function Sig({ children, title }: { children: ReactNode; title: string }) {
   );
 }
 
+/** A raw agent name ("claude code") as the AI it is: its connection's classification, else the name alone. */
+const agentLabel = (u: AlphaUser, n: string) => aiName(aiForName(n, u.aiConnections) ?? normalizeAiApp(n) ?? "other", n);
+
 /**
  * Web / phone opens, outside AIs, push, admin note (the old Signals column),
  * one compact line of icons; the tooltip on each says what it means.
  */
 function Signals({ u }: { u: AlphaUser }) {
-  const ais = [...new Set(u.agentNames.map((n) => AI_LABEL[normalizeAiApp(n) ?? "other"] ?? n))];
+  const ais = [...new Set(u.agentNames.map((n) => agentLabel(u, n)))];
   if (!u.webOpens30 && !u.phoneOpens30 && !ais.length && !u.pushEnabled && !u.adminNotes) return <span className="text-ui-muted">—</span>;
   const I = { size: 13, "aria-hidden": true } as const;
   return (
@@ -125,7 +129,8 @@ function AccountDetail({ u, now }: { u: AlphaUser; now: number }) {
         {u.hidden ? <Pill>hidden</Pill> : u.internal && <Pill>team / test</Pill>}
       </div>
       <ActivityChart userId={u.key} />
-      <UsageDetail usage={u.usage} ais={u.aisConnected} />
+      <UsageDetail usage={u.usage} />
+      <ConnectionsDetail ais={u.aiConnections} apps={u.apps} now={now} />
       {u.act && <ActivationTimeline act={u.act} source={u.source} now={now} />}
       <Fields
         items={[
@@ -133,7 +138,7 @@ function AccountDetail({ u, now }: { u: AlphaUser; now: number }) {
           { label: "Last 7 days", value: <DayStrip days={u.recent7} titles={lastDayKeys(now).map((k) => fmtDayKey(k))} /> },
           { label: "Boards · items", value: `${u.dashboards} · ${u.items}` },
           { label: "Days used (30d)", value: `${u.activeDays30} · ${u.appDays30} app · ${u.aiDays30} AI` },
-          { label: "Outside AIs (30d)", value: u.agentNames.length ? u.agentNames.map((n) => AI_LABEL[normalizeAiApp(n) ?? "other"] ?? n).join(", ") : "—" },
+          { label: "Outside AIs (30d)", value: u.agentNames.length ? [...new Set(u.agentNames.map((n) => agentLabel(u, n)))].join(", ") : "—" },
           { label: "AI writes (30d)", value: fmtInt(u.agentActions30) },
           { label: "Memories stored", value: `${fmtInt(u.stored)} (${u.storedFacts} facts · ${u.storedRows} rows · ${u.storedNoteMemories} from notes)` },
           { label: "Chats · dumps", value: `${u.chats} · ${u.dumps}` },
@@ -281,9 +286,9 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
   };
 
   const exportCsv = useCallback(() => {
-    const header = ["email", "name", "status", "signed_up", "last_active", "days_since_active", "active_days_30", "active_days_last_7", "last_7_days", "dashboards", "items", "chats", "dumps", "feedback", "web_opens_30", "phone_opens_30", "memories_stored", "stored_facts", "stored_board_rows", "stored_note_memories", "memories", "notes", "agent_actions_30", "agent_last_used", "agents", "push", "plan", "subscription", "app_subscription", "plan_mismatch", "uses_for", "areas", "memories_by_hand", "memories_by_ai", "memories_by_connectors", "ais_connected", "admin_notes", "last_emailed", "last_emailed_subject", "source", "tour", "first_action", "first_action_secs", "first_ai", "back_d1", "back_d7"];
+    const header = ["email", "name", "status", "signed_up", "last_active", "days_since_active", "active_days_30", "active_days_last_7", "last_7_days", "dashboards", "items", "chats", "dumps", "feedback", "web_opens_30", "phone_opens_30", "memories_stored", "stored_facts", "stored_board_rows", "stored_note_memories", "memories", "notes", "agent_actions_30", "agent_last_used", "agents", "push", "plan", "subscription", "app_subscription", "plan_mismatch", "uses_for", "areas", "memories_by_hand", "memories_by_ai", "memories_by_connectors", "ais_connected", "ai_connection_names", "apps_connected", "admin_notes", "last_emailed", "last_emailed_subject", "source", "tour", "first_action", "first_action_secs", "first_ai", "back_d1", "back_d7"];
     const rows = targets.map((u) =>
-      [u.email, u.name, u.status, u.signedUpAt?.slice(0, 10), u.lastActiveAt?.slice(0, 10), u.daysSinceActive, u.activeDays30, u.recent7.filter(Boolean).length, u.recent7.map((d) => (d ? "1" : "0")).join(""), u.dashboards, u.items, u.chats, u.dumps, u.feedback, u.webOpens30, u.phoneOpens30, u.stored, u.storedFacts, u.storedRows, u.storedNoteMemories, u.memories, u.notes, u.agentActions30, u.agentLastUsedAt?.slice(0, 10), u.agentNames.join(" / "), u.pushEnabled ? "on" : "off", u.plan, u.subscription, u.appSubscription, u.planMismatch ? "yes" : "", topAreas(u.usage).map((k) => AREA_LABEL[k]).join(" / "), u.usage.areas.map((a) => `${AREA_LABEL[a.key]} ${a.memories + a.boards}`).join(" / "), u.usage.written.hand, u.usage.written.ai, u.usage.written.connector, u.aisConnected.map((a) => AI_LABEL[a]).join(" / "), u.adminNotes, u.lastEmailed?.at.slice(0, 10), u.lastEmailed?.subject, u.source, u.act?.tour, u.act?.firstKind, u.act?.firstSecs == null ? "" : Math.round(u.act.firstSecs), u.act?.aiApp, u.act?.backD1, u.act?.backD7]
+      [u.email, u.name, u.status, u.signedUpAt?.slice(0, 10), u.lastActiveAt?.slice(0, 10), u.daysSinceActive, u.activeDays30, u.recent7.filter(Boolean).length, u.recent7.map((d) => (d ? "1" : "0")).join(""), u.dashboards, u.items, u.chats, u.dumps, u.feedback, u.webOpens30, u.phoneOpens30, u.stored, u.storedFacts, u.storedRows, u.storedNoteMemories, u.memories, u.notes, u.agentActions30, u.agentLastUsedAt?.slice(0, 10), u.agentNames.join(" / "), u.pushEnabled ? "on" : "off", u.plan, u.subscription, u.appSubscription, u.planMismatch ? "yes" : "", topAreas(u.usage).map((k) => AREA_LABEL[k]).join(" / "), u.usage.areas.map((a) => `${AREA_LABEL[a.key]} ${a.memories + a.boards}`).join(" / "), u.usage.written.hand, u.usage.written.ai, u.usage.written.connector, u.aisConnected.map((a) => AI_LABEL[a]).join(" / "), u.aiConnections.map((c) => c.name).join(" / "), u.apps.map((a) => (a.app === "other" ? a.provider : APP_LABEL[a.app])).join(" / "), u.adminNotes, u.lastEmailed?.at.slice(0, 10), u.lastEmailed?.subject, u.source, u.act?.tour, u.act?.firstKind, u.act?.firstSecs == null ? "" : Math.round(u.act.firstSecs), u.act?.aiApp, u.act?.backD1, u.act?.backD7]
         .map(csvCell)
         .join(","),
     );
@@ -348,6 +353,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
           { key: "who", header: "Person", sortable: true },
           { key: "status", header: <span title={`Status, plan, and who adds. ${MODE_HINT}`}>Status</span>, sortable: true, hideBelow: "sm" },
           { key: "uses", header: <span title="The life areas most of their memories and boards are filed under">Used for</span>, sortable: true, hideBelow: "md" },
+          { key: "conn", header: <span title="Outside AIs (Claude, ChatGPT…) and apps (calendars, Gmail, Granola…) connected to their brain now. Hover a cell for dates.">Connected</span>, sortable: true, hideBelow: "lg" },
           { key: "week", header: <span title="Active each of the last 7 days, Chicago time. Today is on the right.">Last 7 days</span>, sortable: true },
           { key: "last", header: "Last active", numeric: true, sortable: true },
           { key: "days", header: <span title="Days active in the last 30">Days/30</span>, numeric: true, sortable: true, hideBelow: "sm" },
@@ -427,6 +433,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
         who,
         status,
         uses: <AreasCell usage={u.usage} />,
+        conn: <ConnectedCell ais={u.aiConnections} apps={u.apps} />,
         week: (
           <DayStrip
             days={u.recent7}
@@ -451,6 +458,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
         who: u.name ?? u.email,
         status: STATUS_RANK[u.status],
         uses: topAreas(u.usage)[0] ?? null,
+        conn: u.aisConnected.length + u.apps.length,
         // Most recent day weighs most: active today sorts above active 6 days ago.
         week: u.recent7.reduce((n, d, i) => n + (d ? 2 ** i : 0), 0),
         last: t(u.lastActiveAt),
