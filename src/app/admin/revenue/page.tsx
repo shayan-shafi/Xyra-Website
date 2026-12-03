@@ -22,7 +22,7 @@ export const metadata: Metadata = { title: "Revenue" };
 
 const RANGE_OPTIONS = RANGES.map((r) => ({
   key: r.key,
-  label: r.key === "all" ? "All" : r.key === "365" ? "12m" : `${r.key}d`,
+  label: r.key === "all" ? "All" : r.key === "365" ? "12m" : r.key === "mtd" ? "This month" : r.key === "lastmonth" ? "Last month" : `${r.key}d`,
   title: r.label,
 }));
 

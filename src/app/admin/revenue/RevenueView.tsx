@@ -118,8 +118,10 @@ export default function RevenueView({ data }: { data: RevenueData }) {
   const c = data.currency;
   const w = data.window;
   const range = RANGES.find((r) => r.key === data.range)!;
-  const period = range.days ? `${range.days >= 365 ? "12 months" : `${range.days} days`}` : "all time";
-  const vs = range.days ? `vs prev ${range.days >= 365 ? "12m" : `${range.days}d`}` : undefined;
+  const month = range.key === "mtd" ? "this month" : range.key === "lastmonth" ? "last month" : null;
+  const period = month ?? (range.days ? `${range.days >= 365 ? "12 months" : `${range.days} days`}` : "all time");
+  const vs =
+    range.key === "mtd" ? "vs same days last month" : range.key === "lastmonth" ? "vs the month before" : range.days ? `vs prev ${range.days >= 365 ? "12m" : `${range.days}d`}` : undefined;
   const now = data.generatedAt;
 
   // ── KPI inputs ────────────────────────────────────────────────────────────
@@ -278,10 +280,10 @@ export default function RevenueView({ data }: { data: RevenueData }) {
             <KpiTile
               label="Revenue"
               value={fmtMoney(w.net, c)}
-              info={`Money kept in the last ${period}: successful charges minus refunds and Stripe fees.`}
+              info={`Money kept ${month ? `in ${period}` : `in the last ${period}`}: successful charges minus refunds and Stripe fees.`}
               delta={data.prevWindow ? { value: w.net - data.prevWindow.net, format: "money", currency: c, base: w.paidCount + data.prevWindow.paidCount, vs } : undefined}
               spark={cumNet.some((v) => v > 0) ? { values: sample(cumNet), label: `Revenue collected over ${period}` } : undefined}
-              foot={range.days ? undefined : `${fmtMoney(w.gross, c)} gross`}
+              foot={range.days || month ? undefined : `${fmtMoney(w.gross, c)} gross`}
             />
             <KpiTile
               label="Net new MRR"
@@ -360,7 +362,7 @@ export default function RevenueView({ data }: { data: RevenueData }) {
             />
           }
         >
-          <DataTable columns={txnCols} rows={txnRows} defaultSort={{ key: "when", dir: "desc" }} limit={10} empty={`No payments in the last ${period}`} caption="Payments" />
+          <DataTable columns={txnCols} rows={txnRows} defaultSort={{ key: "when", dir: "desc" }} limit={10} empty={`No payments ${month ? `in ${period}` : `in the last ${period}`}`} caption="Payments" />
         </Section>
 
         <Details label="How these numbers are counted">
