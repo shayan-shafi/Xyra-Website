@@ -2,11 +2,12 @@ import { cx } from "../cx";
 
 // A person's activity at a glance, small enough for a table cell.
 //   DayStrip   one cell per day (first 7 days): filled = active, empty = not,
-//              dashed = still to come.
+//              dashed = still to come. `titles` names each cell (default
+//              "Day 1"…), e.g. "Today" for a last-7-days strip.
 //   HourStrip  72 hour-of-life cells in three day groups: filled = active that
 //              hour, outlined = still to come.
 
-export function DayStrip({ days, label }: { days: (boolean | null)[]; label?: string }) {
+export function DayStrip({ days, label, titles }: { days: (boolean | null)[]; label?: string; titles?: string[] }) {
   const active = days.filter(Boolean).length;
   const future = days.filter((d) => d === null).length;
   return (
@@ -18,7 +19,7 @@ export function DayStrip({ days, label }: { days: (boolean | null)[]; label?: st
       {days.map((d, i) => (
         <span
           key={i}
-          title={`Day ${i + 1}: ${d === null ? "not yet" : d ? "active" : "not active"}`}
+          title={`${titles?.[i] ?? `Day ${i + 1}`}: ${d === null ? "not yet" : d ? "active" : "not active"}`}
           className={cx(
             "h-3.5 w-2 rounded-[2px]",
             d === true && "bg-ui-accent",

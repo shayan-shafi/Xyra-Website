@@ -1,5 +1,6 @@
 import type { AlphaUser, Overview, Plan, UseMode, UserStatus, UsersData } from "./data";
 import { buildActivation, type ActionKind } from "./activation";
+import { chicagoDay, recentDays } from "./recent";
 
 // Synthetic UsersData (fake people) for /admin/users?demo=1, so the populated
 // layout can be checked without the app database. Never used by the real tab.
@@ -47,6 +48,7 @@ export function sampleUsers(): UsersData {
       lastActiveAt: last ? new Date(last).toISOString() : null,
       daysSinceActive: plan === "paying" && i === 27 ? 11 : since,
       activeDays30: activeDays.length,
+      recent7: recentDays(new Set(activity.map(chicagoDay)), now),
       webOpens30: Math.round(rnd() * 12),
       phoneOpens30: Math.round(rnd() * 20),
       memories: Math.round(rnd() * 80),
@@ -109,6 +111,7 @@ export function sampleUsers(): UsersData {
       signedUpAt: null,
       lastActiveAt: null,
       daysSinceActive: null,
+      recent7: Array(7).fill(false),
       plan: "free",
       subscription: null,
       act: null,

@@ -31,13 +31,15 @@ import { fmtWait, type ActionKind, type AiApp } from "./activation";
 import { USER_RANGES, ageDays, signedUpBetween, signupSeries, signupStats, usersRules, type Ratio, type UserRangeKey } from "./signups";
 import { AI_COLOR, AI_LABEL, MODE_LABEL, ActivationTimeline, AiCell, FirstActionCell, KIND_COLOR, KIND_LABEL, NONE_COLOR, Platform, Source, TOUR_META, TourCell } from "./ui";
 import Roster, { type View as RosterView } from "./Roster";
+import { didFromCounts } from "./recent";
 
 // Users: who signed up, how their first days went, who's using xyra, and who
 // needs a nudge. Server component; the kit's client pieces (table sorting,
 // drawers, charts, tooltips) and the Roster hydrate themselves.
 //
-// Band order (SPEC §1): 4 tiles → Do this → new signups (the focus) →
-// weekly actives + funnel → roster (collapsed) → Details.
+// Band order (SPEC §1): 4 tiles → Do this → roster (open: who's engaged,
+// today / yesterday / this week) → new signups → weekly actives + funnel →
+// Details.
 
 const ratio = (r: Ratio) => (r.of > 0 ? r.kept / r.of : null);
 /** "62%" on a big base, "3 of 7" under SMALL_N. */
@@ -92,7 +94,7 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
         source: <Source source={u.source} />,
         platform: <Platform act={a} />,
         tour: <TourCell act={a} />,
-        first: <FirstActionCell act={a} ageHours={ageH} />,
+        first: <FirstActionCell act={a} ageHours={ageH} did={didFromCounts(u)} />,
         ai: <AiCell act={a} />,
         week: a ? (
           <span className="inline-flex items-center gap-2">
@@ -181,6 +183,8 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
       />
 
       <Stack>
+        <Roster users={data.users} now={now} initialView={rosterView} />
+
         <Section
           id="signups"
           title="New signups"
@@ -242,8 +246,6 @@ export default function UsersView({ data, range, rosterView }: { data: UsersData
             />
           </Section>
         </Grid>
-
-        <Roster users={data.users} now={now} initialView={rosterView} />
 
         <Details label="How people use xyra" hint="last 30 days">
           <div className="grid gap-5 sm:grid-cols-2">

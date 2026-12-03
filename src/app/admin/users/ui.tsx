@@ -110,10 +110,21 @@ export function TourCell({ act }: { act: Activation | null }) {
   return <Pill tone={m.tone}>{m.label}</Pill>;
 }
 
-export function FirstActionCell({ act, ageHours }: { act: Activation | null; ageHours?: number }) {
+/**
+ * `did` = what the activity counts show ("made a board"), for accounts with no
+ * tracked or inferred first action: older accounts have only the backfill.
+ */
+export function FirstActionCell({ act, ageHours, did }: { act: Activation | null; ageHours?: number; did?: string | null }) {
   if (!act) return <span className="text-ui-muted">—</span>;
-  if (!act.firstKind)
+  if (!act.firstKind) {
+    if (did)
+      return (
+        <Approx on title="From their activity counts: no first action was recorded">
+          <span className="whitespace-nowrap text-ui-fg-2">{did[0].toUpperCase() + did.slice(1)}</span>
+        </Approx>
+      );
     return <span className={(ageHours ?? 99) >= 24 ? "text-ui-warn" : "text-ui-muted"}>Nothing yet</span>;
+  }
   return (
     <Approx on={inferred(act, "first_action_kind")}>
       <span className="whitespace-nowrap">

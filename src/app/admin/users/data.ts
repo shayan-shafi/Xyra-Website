@@ -9,6 +9,7 @@ import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution } from "@/lib/classifySource";
 import { buildActivation, earliest, type Activation } from "./activation";
 import { fetchActivationView } from "./activationFetch";
+import { chicagoDay, recentDays } from "./recent";
 
 // Acquisition source, one model for every admin tab (src/lib/classifySource.ts):
 //   account made through xyra.dev → its first touch from signup_attribution
@@ -83,6 +84,8 @@ export type AlphaUser = {
   lastActiveAt: string | null; // max(created_at) across activity tables and app opens
   daysSinceActive: number | null;
   activeDays30: number; // distinct days with activity or an app open in the last 30 days
+  /** Active on each of the last 7 Chicago calendar days, oldest first, today last. */
+  recent7: boolean[];
   webOpens30: number; // app_opened from the laptop web app, last 30 days
   phoneOpens30: number; // app_opened from the phone app, last 30 days
   memories: number; // user_facts the user (or their AI) added — background connector syncs excluded
@@ -420,6 +423,23 @@ export async function fetchUsersData(): Promise<UsersData | null> {
 
   const meterByUser = new Map(meterRows.map((m) => [m.user_id, m]));
 
+  // Chicago calendar days with any activity in the last ~8 days, for the
+  // roster's 7-day strip. Same sources as lastActiveAt.
+  const recentCut = now - 8 * DAY;
+  const recentByUser = new Map<string, Set<string>>();
+  const markRecent = (u: string, at: string | null | undefined) => {
+    if (!at) return;
+    const t = new Date(at).getTime();
+    if (!(t >= recentCut)) return;
+    let s = recentByUser.get(u);
+    if (!s) recentByUser.set(u, (s = new Set()));
+    s.add(chicagoDay(t));
+  };
+  for (const rows of [dashRows, itemRows, chatRows, dumpRows, openRows, agentEventRows]) for (const r of rows) markRecent(r.user_id, r.created_at);
+  for (const r of [...factRows, ...noteRows]) if (!isBackgroundSource(r.source)) markRecent(r.user_id, r.created_at);
+  for (const t of agentTokenRows) markRecent(t.user_id, t.last_used_at);
+  const NO_RECENT: ReadonlySet<string> = new Set();
+
   // Per-user timestamps for the activation record (activation.ts): every
   // moment of activity, and the earliest of each kind of first action.
   const toMs = (iso: string) => new Date(iso).getTime();
@@ -526,6 +546,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       lastActiveAt,
       daysSinceActive: since,
       activeDays30: activeDaySet.size,
+      recent7: recentDays(recentByUser.get(id) ?? NO_RECENT, now),
       webOpens30: webOpens.get(id) ?? 0,
       phoneOpens30: phoneOpens.get(id) ?? 0,
       memories: nFacts,
@@ -608,6 +629,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       lastActiveAt: null,
       daysSinceActive: null,
       activeDays30: 0,
+      recent7: Array(7).fill(false),
       webOpens30: 0,
       phoneOpens30: 0,
       memories: 0,
