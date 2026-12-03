@@ -12,9 +12,6 @@ export function absoluteUrl(path: string): string {
   return `${SITE_URL}${path.startsWith("/") ? path : `/${path}`}`;
 }
 
-/** The alpha application — the in-site form that replaced the Google Form (2026-09-27). */
-export const APPLY_PATH = "/apply";
-
 /** The web app. "start your brain" lands on its create-account page (google, github or email);
  *  from there: the brain, a short tour, a first connection, then the $10 a seat ask. */
 export const APP_ORIGIN = "https://app.xyra.dev";

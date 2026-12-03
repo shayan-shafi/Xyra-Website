@@ -8,6 +8,9 @@ import { clipStr, creditReferrer, generateRefCode, pickFirstTouch, safeVisitorId
 import { sendXConversion } from "@/lib/xConversions";
 
 // ─── POST /api/alpha-apply ───────────────────────────────────────────────────
+// RETIRED (2026-12): /apply redirects to the home page and nothing on the site
+// posts here anymore. Left in place so an old cached /apply tab can still submit.
+//
 // The alpha application (the /apply conversation — same five questions as the
 // Google Form it replaced, 2026-09-27). Answers land on the applicant's
 // waitlist row: created if they weren't on the list yet (with a ref code and
