@@ -123,6 +123,8 @@ export default function RevenueView({ data }: { data: RevenueData }) {
   const vs =
     range.key === "mtd" ? "vs same days last month" : range.key === "lastmonth" ? "vs the month before" : range.days ? `vs prev ${range.days >= 365 ? "12m" : `${range.days}d`}` : undefined;
   const now = data.generatedAt;
+  // "Last month" shows MRR as it stood on the month's last day (Stripe's month-end number), not today's.
+  const mrrShown = range.key === "lastmonth" ? data.mrrSeries[data.mrrSeries.length - 1]?.mrr ?? data.mrr : data.mrr;
 
   // ── KPI inputs ────────────────────────────────────────────────────────────
   const mrrStart = data.mrrSeries[0]?.mrr ?? data.mrr;
@@ -263,12 +265,12 @@ export default function RevenueView({ data }: { data: RevenueData }) {
         kpis={
           <KpiRow>
             <KpiTile
-              label="MRR"
-              value={fmtMoney(data.mrr, c)}
-              info="Monthly recurring revenue: every active or past-due subscription at its monthly price, after coupons. Trials count once they convert."
-              delta={{ value: data.mrr - mrrStart, format: "money", currency: c, base: counts.paying, vs: `since ${fmtDayKey(data.mrrSeries[0]?.date ?? dayKey(now))}` }}
+              label={range.key === "lastmonth" ? "MRR at month end" : "MRR"}
+              value={fmtMoney(mrrShown, c)}
+              info="Monthly recurring revenue: every active or past-due subscription at its monthly price, after coupons. Trials count once they convert. For Last month, the MRR on its last day."
+              delta={{ value: mrrShown - mrrStart, format: "money", currency: c, base: counts.paying, vs: `since ${fmtDayKey(data.mrrSeries[0]?.date ?? dayKey(now))}` }}
               spark={{ values: mrrSpark, label: `MRR over ${period}` }}
-              foot={`${fmtMoney(data.arr, c)} ARR`}
+              foot={range.key === "lastmonth" ? `${fmtMoney(data.mrr, c)} now` : `${fmtMoney(data.arr, c)} ARR`}
             />
             <KpiTile
               label="Paying"
