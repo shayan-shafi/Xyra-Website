@@ -1,5 +1,6 @@
 import type { AlphaUser, Overview, Plan, UseMode, UserStatus, UsersData } from "./data";
-import { buildActivation, normalizeAiApp, type ActionKind, type AiApp } from "./activation";
+import { buildActivation, classifyAi, normalizeAiApp, type ActionKind, type AiSignals } from "./activation";
+import { aiOverview, appsOverview, normalizeAppProvider, type AiConnection, type AppConnection } from "./apps";
 import { isPaying } from "./plans";
 import { AREAS, UsageTally, emptyUsage, usageOverview } from "./usage";
 import { chicagoDay, recentDays } from "./recent";
@@ -14,6 +15,46 @@ const SOURCES = ["reddit", "x", "x · t.co", "search · google", "instagram", "r
 const KINDS: (ActionKind | null)[] = ["board", "memory", "chat", "board", "connect", null, "memory", "note", "reminder", null, "board"];
 const TOURS = ["completed", "skipped", "completed", "timed_out", "completed", null, "skipped"] as const;
 const AIS = ["Claude Desktop", null, "ChatGPT", null, "Claude", "Cursor", null, "Gemini"];
+// Demo connections: what the app stores per token (name, OAuth client, MCP clientInfo), run through the real classifier.
+const DEMO_SIGNALS: (AiSignals & { oauth?: boolean })[] = [
+  { name: "Claude", clientName: "Claude", redirectUris: ["https://claude.ai/api/mcp/auth_callback"], mcpClient: "claude-ai", oauth: true },
+  { name: "ChatGPT", clientName: "ChatGPT", redirectUris: ["https://chatgpt.com/connector_platform_oauth_redirect"], oauth: true },
+  { name: "claude code", mcpClient: "claude-code" },
+  { name: "laptop", mcpClient: "cursor-vscode", userAgent: "Cursor/1.7" },
+  { name: "connected app", clientName: "connected app", redirectUris: ["https://www.perplexity.ai/rest/connections/oauth_callback"], oauth: true },
+  { name: "Dots", clientName: "Dots", redirectUris: ["https://dots.example/oauth/callback"], oauth: true },
+  { name: "my agent", mcpClient: "mcp-remote", userAgent: "node" },
+  { name: "Gemini", clientName: "Gemini", redirectUris: ["https://gemini.google.com/oauth/callback"], oauth: true },
+];
+const DEMO_APPS: [string, string | null][][] = [
+  [["google_calendar", "active"], ["gmail", "active"], ["granola", "active"]],
+  [],
+  [["apple_calendar", null], ["apple_health", null]],
+  [["notion", "needs_reconnect"]],
+  [["canvas", "active"], ["google_calendar", "active"]],
+  [["wispr", "active"]],
+  [],
+  [["outlook", "active"], ["google_drive", "active"], ["plaid", "active"], ["apple_health", null]],
+];
+function demoConnections(i: number, t0: number, now: number): { ais: AiConnection[]; apps: AppConnection[] } {
+  const at = (d: number) => new Date(Math.min(now, t0 + d * DAY)).toISOString();
+  const ais: AiConnection[] = [];
+  if (i % 3 !== 1) {
+    for (const k of i % 5 === 0 ? [i % 8, (i + 3) % 8] : [i % 8]) {
+      const s = DEMO_SIGNALS[k];
+      const id = classifyAi(s);
+      ais.push({ app: id.app, name: s.name ?? "", via: id.via, evidence: id.evidence, host: id.host, oauth: !!s.oauth, writes: k % 2 === 0, connectedAt: at(0.6 + k * 0.2), lastUsedAt: at(1 + k), mcpClient: s.mcpClient ?? null, userAgent: s.userAgent ?? null });
+    }
+  }
+  const apps: AppConnection[] = DEMO_APPS[i % DEMO_APPS.length].map(([p, st], k) => ({
+    app: normalizeAppProvider(p),
+    provider: p,
+    connectedAt: at(0.3 + k * 0.5),
+    lastSyncAt: at(2 + k),
+    status: st === "needs_reconnect" ? "needs_reconnect" : "active",
+  }));
+  return { ais, apps };
+}
 
 export function sampleUsers(): UsersData {
   const now = Date.now();
@@ -49,6 +90,7 @@ export function sampleUsers(): UsersData {
     const status: UserStatus = idle ? "idle" : since !== null && since <= 7 ? "active" : since !== null && since <= 30 ? "cooling" : "dormant";
     const mode: UseMode = idle ? "none" : ai ? (i % 3 === 0 ? "ai" : "both") : "app";
     const email = `${name.split(" ")[0].toLowerCase()}@example.org`;
+    const conns = idle ? { ais: [], apps: [] } : demoConnections(i, t0, now);
     users.push({
       key: `demo-${i}`,
       email,
@@ -85,7 +127,9 @@ export function sampleUsers(): UsersData {
       appSubscription: isPaying(plan) || i === 5 || i === 16 ? "active" : null,
       planMismatch: i === 5 || i === 16,
       usage: idle ? emptyUsage() : tally.done(),
-      aisConnected: ai && !idle ? [normalizeAiApp(ai) ?? "other"] : [],
+      aisConnected: conns.ais.length ? [...new Set(conns.ais.map((c) => c.app))] : ai && !idle ? [normalizeAiApp(ai) ?? "other"] : [],
+      aiConnections: conns.ais,
+      apps: conns.apps,
       internal: false,
       hidden: false,
       hiddenReason: null,
@@ -106,7 +150,9 @@ export function sampleUsers(): UsersData {
           signupAt: new Date(t0).toISOString(),
           firsts: kind && firstAt ? { [kind]: firstAt } : {},
           activity,
-          aiConnects: aiAt ? [{ name: ai, at: aiAt }] : [],
+          aiConnects: conns.ais.length
+            ? conns.ais.map((c) => ({ name: c.name, at: new Date(c.connectedAt!).getTime(), app: c.app }))
+            : aiAt ? [{ name: ai, at: aiAt }] : [],
           boards: kind === "board" && firstAt ? [firstAt] : [],
           memories: firstAt ? [firstAt] : [],
           meta: tour ? { firstrun_outcome: tour } : {},
@@ -136,6 +182,8 @@ export function sampleUsers(): UsersData {
       planMismatch: false,
       usage: emptyUsage(),
       aisConnected: [],
+      aiConnections: [],
+      apps: [],
       act: null,
       onWaitlist: true,
       waitlistedAt: new Date(now - (10 + w * 7) * DAY).toISOString(),
@@ -145,8 +193,7 @@ export function sampleUsers(): UsersData {
 
   const real = users.filter((u) => u.hasAccount);
   const paying = real.filter((u) => isPaying(u.plan));
-  const aiConnected = new Map<AiApp, number>();
-  for (const u of real) for (const a of u.aisConnected) aiConnected.set(a, (aiConnected.get(a) ?? 0) + 1);
+  const ais = aiOverview(real);
   const modes = (list: AlphaUser[]) => {
     const m: Record<UseMode, number> = { app: 0, ai: 0, both: 0, none: 0 };
     for (const u of list) m[u.mode30] += 1;
@@ -183,8 +230,11 @@ export function sampleUsers(): UsersData {
       { name: "chatgpt", users: 5 },
       { name: "cursor", users: 2 },
     ],
-    aiConnected: [...aiConnected.entries()].map(([app, users]) => ({ app, users })).sort((a, b) => b.users - a.users),
+    aiConnected: ais.apps,
     aiConnectedUsers: real.filter((u) => u.aisConnected.length > 0).length,
+    aiOther: ais.otherNames,
+    appsConnected: appsOverview(real),
+    appsConnectedUsers: real.filter((u) => u.apps.length > 0).length,
     usage: usageOverview(real),
     // Demo: recent windows as shrinking shares of all time, AI-heavier lately.
     writtenWindows: (() => {

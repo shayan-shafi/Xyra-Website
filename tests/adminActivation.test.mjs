@@ -121,7 +121,8 @@ test("normalizers", () => {
   assert.equal(normalizeAiApp("OpenAI ChatGPT"), "chatgpt");
   assert.equal(normalizeAiApp("Gemini"), "gemini");
   assert.equal(normalizeAiApp("Cursor IDE"), "cursor");
-  assert.equal(normalizeAiApp("Raycast"), "other");
+  assert.equal(normalizeAiApp("Raycast"), "raycast");
+  assert.equal(normalizeAiApp("my laptop"), "other");
   assert.equal(normalizeAiApp(null), null);
   assert.equal(normalizePlatform("iPhone"), "phone");
   assert.equal(normalizePlatform("desktop web"), "web");

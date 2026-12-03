@@ -9,7 +9,10 @@ import type { ActionKind, AiApp, TourOutcome } from "./activation";
 // Mirrors activation.ts (kept local: a value import would need a file
 // extension for `node --test`).
 const ACTION_KINDS: ActionKind[] = ["board", "memory", "note", "chat", "connect", "reminder"];
-const AI_APPS: AiApp[] = ["claude", "chatgpt", "gemini", "cursor", "other"];
+const AI_APPS: AiApp[] = [
+  "claude", "chatgpt", "gemini", "cursor", "perplexity", "grok", "copilot", "windsurf", "codex", "mistral", "raycast", "zed",
+  "cline", "goose", "hermes", "n8n", "zapier", "make", "poke", "manus", "muse", "instinct", "inspector", "other",
+];
 
 const DAY = 86_400_000;
 

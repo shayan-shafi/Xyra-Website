@@ -1,13 +1,15 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { fetchAll } from "@/lib/fetchAll";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { fetchAll, fetchAllParallel, mapLimit } from "@/lib/fetchAll";
 import { isExcluded, isHidden } from "@/lib/teamAccounts";
 import { loadHiddenPeople } from "@/lib/hiddenPeople";
 import { lastEmailedByEmail } from "../growth/email/audiences";
 import { loadRuns, loadSendRows } from "../growth/email/history";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution } from "@/lib/classifySource";
-import { buildActivation, earliest, normalizeAiApp, type Activation, type AiApp } from "./activation";
+import { buildActivation, classifyAi, earliest, type Activation, type AiApp, type AiIdentity } from "./activation";
+import { aiOverview, appsOverview, buildAppConnections, spans, type AiConnection, type AppConnection, type AppKey, type IntegrationRow } from "./apps";
 import { fetchActivationView } from "./activationFetch";
 import { chicagoDay, recentDays } from "./recent";
 import { fetchStripeSubs, type RevenueSub } from "../revenue/data";
@@ -42,7 +44,9 @@ function accountSource(meta: Record<string, unknown> | undefined, provider: stri
 //     (dashboards, items, chat, brain dumps, feedback, push tokens, billing,
 //     and app_opened events: opening the web or phone app counts as use;
 //     memories + notes, the memory meter (rpc memory_usage_all), and anything an outside AI does through the brain
-//     MCP: writes via agent_events, reads via agent_tokens.last_used_at)
+//     MCP: writes via agent_events, reads via agent_tokens.last_used_at),
+//     which AI each connection is (agent_tokens + its OAuth client, classifyAi),
+//     and connected apps (user_integrations, apple_calendar_events, health_days)
 //   • the marketing site's own project: the waitlist (alpha_status, invite
 //     date, acquisition source)
 //
@@ -120,6 +124,10 @@ export type AlphaUser = {
   usage: Usage;
   /** Outside AIs connected to their brain (agent_tokens not revoked), any time. */
   aisConnected: AiApp[];
+  /** The same, one per connection: which AI, from which signal, its raw name, when connected / last used. */
+  aiConnections: AiConnection[];
+  /** Connected apps (calendars, mail, Granola, Canvas, Apple Health…), live ones, newest first (apps.ts). */
+  apps: AppConnection[];
   internal: boolean; // team / test / hidden: left out of every number (isExcluded, src/lib/teamAccounts.ts)
   hidden: boolean; // hidden by hand (admin_hidden_people), so Unhide applies
   hiddenReason: string | null;
@@ -184,6 +192,12 @@ export type Overview = {
   aiConnected: { app: AiApp; users: number }[];
   /** Real accounts with at least one AI connected. */
   aiConnectedUsers: number;
+  /** What the "Other AI" connections call themselves: people per raw name. */
+  aiOther: { name: string; users: number }[];
+  /** Connected apps (connectors): people per app, and how many of those need to reconnect. */
+  appsConnected: { app: AppKey; users: number; needsReconnect: number }[];
+  /** Real accounts with at least one app connected. */
+  appsConnectedUsers: number;
   /** What people use xyra for: areas, and who writes the memories. */
   usage: UsageOverview;
   /** Who wrote the memories saved in the last 7 / 30 / 60 / 90 days and all time. */
@@ -249,6 +263,69 @@ function maxIso(...vals: (string | null | undefined)[]): string | null {
 }
 
 // ── Fetch ────────────────────────────────────────────────────────────────────
+
+/** The first column list the table accepts (newer columns first), or null if none: a missing migration loses columns, not the read. */
+async function workingColumns(app: SupabaseClient, table: string, options: string[]): Promise<string | null> {
+  for (const cols of options) {
+    const { error } = await app.from(table).select(cols).range(0, 0);
+    if (!error) return cols;
+  }
+  console.error(`admin/users ${table}: no readable columns`);
+  return null;
+}
+
+/** Every outside-AI connection, with whatever identifies the app on the other end (activation.ts classifyAi). */
+type TokenRow = {
+  id?: string;
+  user_id: string;
+  name: string | null;
+  created_at: string | null;
+  revoked_at: string | null;
+  last_used_at?: string | null;
+  scopes?: string[] | null;
+  oauth_client_id?: string | null;
+  mcp_client_name?: string | null;
+  mcp_client_version?: string | null;
+  user_agent?: string | null;
+};
+async function fetchTokens(app: SupabaseClient): Promise<TokenRow[]> {
+  const cols = await workingColumns(app, "agent_tokens", [
+    // mcp_client_* / user_agent: app migration 20261203120000_agent_client_info.
+    "id, user_id, name, created_at, revoked_at, last_used_at, scopes, oauth_client_id, mcp_client_name, mcp_client_version, user_agent",
+    "id, user_id, name, created_at, revoked_at, last_used_at, scopes, oauth_client_id",
+    "user_id, name, created_at, revoked_at",
+  ]);
+  if (!cols) return [];
+  return fetchAll<TokenRow>((from, to) => app.from("agent_tokens").select(cols).range(from, to) as never, "agent_tokens/created");
+}
+
+/** What each OAuth app registered with the app's Supabase Auth (dynamic client registration). Read only. */
+type OAuthClientInfo = { name: string | null; redirectUris: string[]; clientUri: string | null };
+async function fetchOAuthClients(app: SupabaseClient, wanted: string[]): Promise<Map<string, OAuthClientInfo>> {
+  const out = new Map<string, OAuthClientInfo>();
+  const keep = (c: { client_id: string; client_name?: string | null; redirect_uris?: string[] | null; client_uri?: string | null }) =>
+    out.set(c.client_id, { name: c.client_name ?? null, redirectUris: c.redirect_uris ?? [], clientUri: c.client_uri ?? null });
+  try {
+    for (let page: number | null = 1, n = 0; page && n < 50; n++) {
+      const { data, error } = await app.auth.admin.oauth.listClients({ page, perPage: 1000 });
+      if (error || !data) {
+        if (error) console.error("admin/users oauth clients:", error.message);
+        break;
+      }
+      for (const c of data.clients ?? []) keep(c);
+      page = data.nextPage && data.nextPage !== page ? data.nextPage : null;
+    }
+    // Anything the listing missed (paging caps), one by one.
+    const missing = wanted.filter((id) => !out.has(id)).slice(0, 300);
+    await mapLimit(missing, 6, async (id) => {
+      const { data } = await app.auth.admin.oauth.getClient(id).catch(() => ({ data: null }));
+      if (data) keep(data);
+    });
+  } catch (e) {
+    console.error("admin/users oauth clients:", e);
+  }
+  return out;
+}
 
 export async function fetchUsersData(): Promise<UsersData | null> {
   if (!supabaseAppAdmin) return null;
@@ -365,10 +442,9 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     // First-action fallbacks (until user_activation_v1 is live).
     stamps("reminders"),
     stamps("triggers"),
-    // When each outside AI was connected. Separate from the read above so a
-    // missing column can't take last_used_at down with it.
-    fetchAll<{ user_id: string; name: string | null; created_at: string | null; revoked_at: string | null }>((from, to) =>
-      app.from("agent_tokens").select("user_id, name, created_at, revoked_at").range(from, to), "agent_tokens/created"),
+    // When each outside AI was connected, and what identifies it. Separate
+    // from the read above so a missing column can't take last_used_at down.
+    fetchTokens(app),
     fetchActivationView(app),
     // Board filing for "what people use xyra for": its own read, so a missing
     // column only loses the areas, never the board counts above. The title is
@@ -381,6 +457,28 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       return null;
     }),
   ]);
+
+  // Connected apps (apps.ts): connector rows, plus the two the phone syncs
+  // without one. Provider, status and dates only, never tokens. And the OAuth
+  // apps behind AI connections, for their registered name and redirect host.
+  const [integrationRows, appleCalRows, healthRows, oauthClients] = await Promise.all([
+    workingColumns(app, "user_integrations", ["user_id, provider, status, created_at, last_sync_at", "user_id, provider, created_at"]).then((cols) =>
+      cols ? fetchAll<IntegrationRow>((from, to) => app.from("user_integrations").select(cols).range(from, to) as never, "user_integrations") : [],
+    ),
+    fetchAllParallel<{ user_id: string; synced_at: string | null }>((from, to) =>
+      app.from("apple_calendar_events").select("user_id, synced_at").order("user_id").order("event_key").range(from, to), "apple_calendar_events"),
+    fetchAllParallel<{ user_id: string; updated_at: string | null }>((from, to) =>
+      app.from("health_days").select("user_id, updated_at").order("user_id").order("day").range(from, to), "health_days"),
+    fetchOAuthClients(app, [...new Set(tokenCreatedRows.map((t) => t.oauth_client_id).filter((id): id is string => !!id))]),
+  ]);
+  const appsById = buildAppConnections(integrationRows, spans(appleCalRows, (r) => r.synced_at), spans(healthRows, (r) => r.updated_at));
+
+  // Which AI each connection is, from every stored signal (activation.ts classifyAi).
+  const identify = (t: TokenRow): AiIdentity => {
+    const c = t.oauth_client_id ? oauthClients.get(t.oauth_client_id) : undefined;
+    return classifyAi({ name: t.name, clientName: c?.name, redirectUris: c?.redirectUris, clientUri: c?.clientUri, mcpClient: t.mcp_client_name, userAgent: t.user_agent });
+  };
+  const tokenIds = tokenCreatedRows.map((t) => ({ t, id: identify(t) }));
 
   const [hidden, { runs: sendRuns }, sendRows] = await sitePending;
   const lastEmailed = lastEmailedByEmail(sendRows ?? [], sendRuns);
@@ -488,13 +586,13 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   }
   // Outside-AI connections: when the token was made; for users with no dated
   // token, their first MCP write stands in for it.
-  const aiConnects = new Map<string, { name: string | null; at: number }[]>();
-  const addConnect = (u: string, name: string | null, at: number) => {
+  const aiConnects = new Map<string, { name: string | null; at: number; app?: AiApp }[]>();
+  const addConnect = (u: string, name: string | null, at: number, app?: AiApp) => {
     const l = aiConnects.get(u);
-    if (l) l.push({ name, at });
-    else aiConnects.set(u, [{ name, at }]);
+    if (l) l.push({ name, at, app });
+    else aiConnects.set(u, [{ name, at, app }]);
   };
-  for (const t of tokenCreatedRows) if (t.created_at) addConnect(t.user_id, t.name, toMs(t.created_at));
+  for (const { t, id } of tokenIds) if (t.created_at) addConnect(t.user_id, t.name, toMs(t.created_at), id.app);
   const datedTokenUsers = new Set(aiConnects.keys());
   for (const r of agentEventRows) if (!datedTokenUsers.has(r.user_id)) addConnect(r.user_id, r.agent_name, toMs(r.created_at));
 
@@ -532,14 +630,27 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   };
   for (const r of [...factRows, ...noteRows]) if ((r.status ?? "active") === "active") tally(r.user_id).memory(r.bucket, r.source);
   for (const d of boardFilingRows) if (!d.deleted) tally(d.user_id).board({ type: d.type, title: d.title, life_area: d.life_area, bucket: d.brain_bucket });
-  const aisById = new Map<string, Set<AiApp>>();
-  for (const t of tokenCreatedRows) {
+  const aiConnsById = new Map<string, AiConnection[]>();
+  for (const { t, id } of tokenIds) {
     if (t.revoked_at) continue;
-    const a = normalizeAiApp(t.name) ?? "other";
-    let set = aisById.get(t.user_id);
-    if (!set) aisById.set(t.user_id, (set = new Set()));
-    set.add(a);
+    const conn: AiConnection = {
+      app: id.app,
+      name: t.name ?? "",
+      via: id.via,
+      evidence: id.evidence,
+      host: id.host,
+      oauth: !!t.oauth_client_id,
+      writes: (t.scopes ?? []).includes("write"),
+      connectedAt: t.created_at,
+      lastUsedAt: t.last_used_at ?? null,
+      mcpClient: t.mcp_client_name ? `${t.mcp_client_name}${t.mcp_client_version ? ` ${t.mcp_client_version}` : ""}` : null,
+      userAgent: t.user_agent ?? null,
+    };
+    const l = aiConnsById.get(t.user_id);
+    if (l) l.push(conn);
+    else aiConnsById.set(t.user_id, [conn]);
   }
+  for (const l of aiConnsById.values()) l.sort((a, b) => (b.connectedAt ?? "").localeCompare(a.connectedAt ?? ""));
 
   const waitlistByEmail = new Map(waitlistRows.map((w) => [w.email.trim().toLowerCase(), w]));
 
@@ -632,7 +743,9 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       })(),
       appSubscription: subByUser.get(id) ?? null,
       usage: usageBy.get(id)?.done() ?? emptyUsage(),
-      aisConnected: [...(aisById.get(id) ?? [])],
+      aisConnected: [...new Set((aiConnsById.get(id) ?? []).map((c) => c.app))],
+      aiConnections: aiConnsById.get(id) ?? [],
+      apps: appsById.get(id) ?? [],
       internal: isExcluded(email, hidden, id),
       hidden: isHidden(email, hidden, id),
       hiddenReason: hiddenReason.get(email) ?? hiddenById.get(id) ?? null,
@@ -720,6 +833,8 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       planMismatch: false,
       usage: emptyUsage(),
       aisConnected: [],
+      aiConnections: [],
+      apps: [],
       internal: isExcluded(email, hidden),
       hidden: isHidden(email, hidden),
       hiddenReason: hiddenReason.get(email) ?? null,
@@ -755,8 +870,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   const real = accounts.filter((u) => !u.internal);
   const realWaitlist = waitlistRows.filter((w) => !isExcluded(w.email, hidden));
   const paying = real.filter((u) => isPaying(u.plan));
-  const aiConnected = new Map<AiApp, number>();
-  for (const u of real) for (const a of u.aisConnected) aiConnected.set(a, (aiConnected.get(a) ?? 0) + 1);
+  const ais = aiOverview(real);
   const countModes = (list: AlphaUser[]) => {
     const m: Record<UseMode, number> = { app: 0, ai: 0, both: 0, none: 0 };
     for (const u of list) m[u.mode30] += 1;
@@ -811,8 +925,11 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     modes: countModes(real),
     payingModes: countModes(paying),
     agents: [...agentUsers.entries()].map(([name, users]) => ({ name, users })).sort((a, b) => b.users - a.users),
-    aiConnected: [...aiConnected.entries()].map(([app, users]) => ({ app, users })).sort((a, b) => b.users - a.users),
+    aiConnected: ais.apps,
     aiConnectedUsers: real.filter((u) => u.aisConnected.length > 0).length,
+    aiOther: ais.otherNames,
+    appsConnected: appsOverview(real),
+    appsConnectedUsers: real.filter((u) => u.apps.length > 0).length,
     usage: usageOverview(real),
     writtenWindows: writtenByWindow([...factRows, ...noteRows], new Set(real.map((u) => u.key)), now),
     planMismatch: real.filter((u) => u.planMismatch).map((u) => ({ key: u.key, name: u.name ?? u.email })),

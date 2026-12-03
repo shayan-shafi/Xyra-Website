@@ -10,12 +10,14 @@ import {
   Timeline,
   count,
   fmtAgo,
+  fmtDate,
   fmtDateTime,
   type TimelineStep,
   type Tone,
 } from "../_ui";
 import type { Plan, UseMode, UserStatus } from "./data";
-import { fmtWait, type ActionKind, type Activation, type AiApp, type TourOutcome } from "./activation";
+import { fmtWait, type ActionKind, type Activation, type AiApp, type AiVia, type TourOutcome } from "./activation";
+import { APP_LABEL, APP_SHORT, type AiConnection, type AppConnection, type AppKey } from "./apps";
 import { AREA_LABEL, WRITER_LABEL, topAreas, type AreaKey, type Usage, type Writer } from "./usage";
 
 // The Users / Retention vocabulary (labels, colours, status meta) and the
@@ -39,7 +41,32 @@ export const KIND_LONG: Record<ActionKind, string> = {
   connect: "Connected an AI",
   reminder: "Set a reminder",
 };
-export const AI_LABEL: Record<AiApp, string> = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini", cursor: "Cursor", other: "Other AI" };
+export const AI_LABEL: Record<AiApp, string> = {
+  claude: "Claude",
+  chatgpt: "ChatGPT",
+  gemini: "Gemini",
+  cursor: "Cursor",
+  perplexity: "Perplexity",
+  grok: "Grok",
+  copilot: "VS Code / Copilot",
+  windsurf: "Windsurf",
+  codex: "Codex",
+  mistral: "Le Chat",
+  raycast: "Raycast",
+  zed: "Zed",
+  cline: "Cline / Roo",
+  goose: "Goose",
+  hermes: "Hermes",
+  n8n: "n8n",
+  zapier: "Zapier",
+  make: "Make",
+  poke: "Poke",
+  manus: "Manus",
+  muse: "Muse",
+  instinct: "Instinct",
+  inspector: "MCP Inspector",
+  other: "Other AI",
+};
 export const TOUR_META: Record<TourOutcome, { label: string; tone: "good" | "warn" | "neutral"; color: string }> = {
   completed: { label: "Finished", tone: "good", color: "rgb(var(--ui-accent))" },
   skipped: { label: "Skipped", tone: "warn", color: "rgb(var(--ui-series-4))" },
@@ -53,13 +80,51 @@ export const KIND_COLOR: Record<ActionKind, string> = {
   reminder: "rgb(var(--ui-series-4))",
   connect: "rgb(var(--ui-series-2))",
 };
+// Six series colours for 20+ AIs: the big four keep theirs, the rest reuse a
+// slot (the label always says which).
+const S = (n: number | "other") => `rgb(var(--ui-series-${n}))`;
 export const AI_COLOR: Record<AiApp, string> = {
-  claude: "rgb(var(--ui-series-2))",
-  chatgpt: "rgb(var(--ui-series-3))",
-  gemini: "rgb(var(--ui-series-1))",
-  cursor: "rgb(var(--ui-series-6))",
-  other: "rgb(var(--ui-series-other))",
+  claude: S(2),
+  chatgpt: S(3),
+  gemini: S(1),
+  cursor: S(6),
+  perplexity: S(5),
+  grok: S(4),
+  copilot: S(1),
+  windsurf: S(5),
+  codex: S(3),
+  mistral: S(4),
+  raycast: S(6),
+  zed: S(2),
+  cline: S(5),
+  goose: S(4),
+  hermes: S(6),
+  n8n: S(1),
+  zapier: S(4),
+  make: S(2),
+  poke: S(6),
+  manus: S(5),
+  muse: S(2),
+  instinct: S(1),
+  inspector: S("other"),
+  other: S("other"),
 };
+export const APP_COLOR: Record<AppKey, string> = {
+  google_calendar: S(1),
+  gmail: S(4),
+  google_drive: S(3),
+  outlook: S(1),
+  notion: S("other"),
+  granola: S(3),
+  wispr: S(6),
+  canvas: S(4),
+  apple_calendar: S(2),
+  apple_health: S(5),
+  plaid: S(6),
+  other: S("other"),
+};
+/** "Other AI · hermes-agent": an unrecognised AI says what it called itself. */
+export const aiName = (app: AiApp, raw: string | null | undefined) => (app === "other" && raw?.trim() ? `${AI_LABEL.other} · ${raw.trim()}` : AI_LABEL[app]);
 export const NONE_COLOR = SPLIT_NONE;
 
 // Roster vocabulary (here, not in Roster.tsx, so server components can read it).
@@ -146,8 +211,112 @@ export function AiCell({ act }: { act: Activation | null }) {
   if (!act?.aiApp) return <span className="text-ui-muted">—</span>;
   return (
     <Approx on={inferred(act, "first_ai_connected_app")}>
-      <DotLabel color={AI_COLOR[act.aiApp]}>{AI_LABEL[act.aiApp]}</DotLabel>
+      <span title={act.aiName ? `Connected as “${act.aiName}”` : undefined}>
+        <DotLabel color={AI_COLOR[act.aiApp]}>{act.aiApp === "other" && act.aiName ? aiName(act.aiApp, act.aiName) : AI_LABEL[act.aiApp]}</DotLabel>
+      </span>
     </Approx>
+  );
+}
+
+const VIA_LABEL: Record<AiVia, string> = {
+  "mcp client": "what the app said when it connected",
+  "oauth app": "the name the app registered",
+  "token name": "the connection's name",
+  redirect: "where the app's sign-in returns",
+  "user agent": "the app's user agent",
+};
+
+/** Hover text for one AI connection: every raw signal, so an "Other AI" can be looked up. */
+export function aiConnTitle(c: AiConnection): string {
+  return [
+    `Name: ${c.name || "(none)"}`,
+    c.via ? `Known from ${VIA_LABEL[c.via]}${c.evidence && c.evidence !== c.name ? `: ${c.evidence}` : ""}` : "Not recognised",
+    c.oauth ? `OAuth app${c.host ? ` · returns to ${c.host}` : ""}` : "Personal token",
+    c.mcpClient ? `MCP client: ${c.mcpClient}` : null,
+    c.userAgent ? `User agent: ${c.userAgent}` : null,
+  ]
+    .filter(Boolean)
+    .join("\n");
+}
+
+/** Roster cell: connected AIs and apps, compact; hover for the full list. */
+export function ConnectedCell({ ais, apps }: { ais: AiConnection[]; apps: AppConnection[] }) {
+  if (!ais.length && !apps.length) return <span className="text-ui-muted">—</span>;
+  const aiKinds = [...new Map(ais.map((c) => [c.app === "other" ? `other:${c.name}` : c.app, c])).values()];
+  const title = [
+    ...ais.map((c) => `${aiName(c.app, c.name)} · connected ${fmtDate(c.connectedAt)}${c.lastUsedAt ? ` · last used ${fmtDate(c.lastUsedAt)}` : ""}`),
+    ...apps.map((a) => `${a.app === "other" ? a.provider : APP_LABEL[a.app]} · connected ${fmtDate(a.connectedAt)}${a.lastSyncAt ? ` · last sync ${fmtDate(a.lastSyncAt)}` : ""}${a.status === "needs_reconnect" ? " · needs reconnect" : ""}`),
+  ].join("\n");
+  const shown = aiKinds.slice(0, 2);
+  const appShown = apps.slice(0, Math.max(0, 3 - shown.length));
+  const more = aiKinds.length - shown.length + apps.length - appShown.length;
+  return (
+    <span className="flex max-w-[150px] flex-col gap-0.5 whitespace-nowrap text-[12px]" title={title}>
+      {shown.map((c) => (
+        <DotLabel key={`${c.app}:${c.name}`} color={AI_COLOR[c.app]} className="truncate">
+          {c.app === "other" ? c.name || AI_LABEL.other : AI_LABEL[c.app]}
+        </DotLabel>
+      ))}
+      {appShown.length > 0 && (
+        <span className="truncate text-ui-fg-2">
+          {appShown.map((a) => (a.app === "other" ? a.provider : APP_SHORT[a.app])).join(" · ")}
+          {apps.some((a) => a.status === "needs_reconnect") && <span className="text-ui-warn"> !</span>}
+        </span>
+      )}
+      {more > 0 && <span className="ui-num text-ui-muted">+{more} more</span>}
+    </span>
+  );
+}
+
+/** Drawer: every AI connection and connected app, with dates and the raw names behind "Other". */
+export function ConnectionsDetail({ ais, apps, now }: { ais: AiConnection[]; apps: AppConnection[]; now: number }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-md bg-ui-sunken px-3 py-2.5 text-[12px]">
+      <div>
+        <p className="mb-1 text-[13px] font-medium text-ui-fg-2">AIs connected</p>
+        {ais.length === 0 ? (
+          <p className="text-ui-muted">None</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {ais.map((c, i) => (
+              <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3" title={aiConnTitle(c)}>
+                <span className="min-w-0">
+                  <DotLabel color={AI_COLOR[c.app]}>{AI_LABEL[c.app]}</DotLabel>
+                  {c.name && c.name.toLowerCase() !== AI_LABEL[c.app].toLowerCase() && <span className="ml-1.5 font-mono text-[11px] text-ui-muted">“{c.name}”</span>}
+                  <span className="ml-1.5 text-ui-muted">
+                    {c.oauth ? "app" : "token"}
+                    {c.host ? ` · ${c.host}` : ""} · {c.writes ? "reads + writes" : "reads"}
+                  </span>
+                </span>
+                <span className="ui-num whitespace-nowrap text-ui-muted">
+                  {fmtDate(c.connectedAt)} · {c.lastUsedAt ? `used ${fmtAgo(c.lastUsedAt, now)}` : "never used"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+      <div>
+        <p className="mb-1 text-[13px] font-medium text-ui-fg-2">Apps connected</p>
+        {apps.length === 0 ? (
+          <p className="text-ui-muted">None</p>
+        ) : (
+          <ul className="flex flex-col gap-1">
+            {apps.map((a, i) => (
+              <li key={i} className="flex flex-wrap items-baseline justify-between gap-x-3">
+                <span className="min-w-0">
+                  <DotLabel color={APP_COLOR[a.app]}>{a.app === "other" ? a.provider : APP_LABEL[a.app]}</DotLabel>
+                  {a.status === "needs_reconnect" && <span className="ml-1.5 text-ui-warn">needs reconnect</span>}
+                </span>
+                <span className="ui-num whitespace-nowrap text-ui-muted" title={a.app === "apple_calendar" || a.app === "apple_health" ? "From the phone's sync: first and latest synced row" : undefined}>
+                  {fmtDate(a.connectedAt)} · {a.lastSyncAt ? `synced ${fmtAgo(a.lastSyncAt, now)}` : "no sync yet"}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -269,7 +438,7 @@ export function AreasCell({ usage }: { usage: Usage }) {
 }
 
 /** One person's areas and who wrote their memories, for the roster drawer. Counts only. */
-export function UsageDetail({ usage, ais }: { usage: Usage; ais: AiApp[] }) {
+export function UsageDetail({ usage }: { usage: Usage }) {
   const w = usage.written;
   return (
     <div className="flex flex-col gap-3 rounded-md bg-ui-sunken px-3 py-2.5">
@@ -283,9 +452,6 @@ export function UsageDetail({ usage, ais }: { usage: Usage; ais: AiApp[] }) {
         parts={(["hand", "ai", "connector"] as const).map((k) => ({ key: k, label: WRITER_LABEL[k], n: w[k], color: WRITER_COLOR[k] }))}
         empty="No memories yet"
       />
-      <p className="text-[12px] text-ui-fg-2">
-        AIs connected: {ais.length ? ais.map((a) => AI_LABEL[a]).join(", ") : <span className="text-ui-muted">none</span>}
-      </p>
     </div>
   );
 }
