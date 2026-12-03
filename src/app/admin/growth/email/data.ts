@@ -1,3 +1,4 @@
+import { isTeamInbox } from "@/lib/teamAccounts";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { isValidEmail } from "@/lib/emailValidation";
@@ -63,7 +64,7 @@ function config(imageUploadReady: boolean): EmailOpsConfig {
   )
     .split(",")
     .map((e) => e.trim())
-    .filter((e) => e.includes("@"));
+    .filter((e) => e.includes("@") && isTeamInbox(e));
   return {
     sendsEnabled: process.env.ENABLE_GROWTH_EMAIL_SENDS === "true",
     internalRecipients,

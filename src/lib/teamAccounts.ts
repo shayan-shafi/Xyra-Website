@@ -18,6 +18,9 @@ const INTERNAL_EMAILS = new Set(
   (process.env.RETENTION_INTERNAL_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
 );
 
+/** A founders' work inbox: the only place "Send test" may go. */
+export const isTeamInbox = (email: string) => INTERNAL_DOMAINS.some((d) => email.trim().toLowerCase().endsWith(`@${d}`));
+
 export const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTERNAL_DOMAINS.some((d) => email.endsWith(`@${d}`));
 
 export const TEST_EMAIL = /test|@example\.com$|@xyra\.dev$|@xyraapp\.test$|^shayan\+/i;
