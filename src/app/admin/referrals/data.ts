@@ -1,7 +1,7 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
-import { isExcluded } from "@/lib/teamAccounts";
-import { loadHiddenPeople } from "@/lib/hiddenPeople";
+import { dropHidden, isExcluded, isHidden, isHiddenVisitor, type HiddenScope } from "@/lib/teamAccounts";
+import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 // Data layer for /admin/referrals (2026-11-30): who is bringing who into xyra.
@@ -156,7 +156,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
   const app = supabaseAppAdmin;
   if (!app) return null;
 
-  const [hidden, users, profiles, inviteCodes, inviteRedemptions, promoCodes, promoRedemptions, trialCodes, trialRedemptions] = await Promise.all([
+  const [hiddenList, allUsers, profiles, allInviteCodes, allInviteRedemptions, promoCodes, allPromoRedemptions, trialCodes, allTrialRedemptions] = await Promise.all([
     loadHiddenPeople(),
     authUsers(),
     fetchAll<{ auth_id: string | null; name: string | null }>((f, t) => app.from("users").select("auth_id, name").range(f, t), "referrals/users"),
@@ -169,6 +169,16 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     fetchAll<{ user_id: string; code: string; days: number; redeemed_at: string }>((f, t) =>
       app.from("trial_redemptions").select("user_id, code, days, redeemed_at").range(f, t), "referrals/trial_redemptions"),
   ]);
+
+  // Hidden people are in no count or list here, on either side: their own
+  // links, friends they brought, joins where they were the friend, and codes
+  // they used (src/lib/teamAccounts.ts, "Hidden people, everywhere").
+  const hidden = await hiddenScope(hiddenList, allUsers, { visitors: true });
+  const users = dropHidden(allUsers, hidden, (u) => ({ userId: u.id, email: u.email }));
+  const inviteCodes = dropHidden(allInviteCodes, hidden, (c) => ({ userId: c.user_id }));
+  const inviteRedemptions = allInviteRedemptions.filter((r) => !isHidden(null, hidden, r.invitee_id) && !isHidden(null, hidden, r.inviter_id));
+  const promoRedemptions = dropHidden(allPromoRedemptions, hidden, (r) => ({ userId: r.user_id }));
+  const trialRedemptions = dropHidden(allTrialRedemptions, hidden, (r) => ({ userId: r.user_id }));
 
   const nameOf = new Map<string, string>();
   for (const p of profiles) if (p.auth_id && p.name?.trim()) nameOf.set(p.auth_id, p.name.trim());
@@ -285,7 +295,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     })
     .sort((a, b) => (b.person.joinedAt ?? "").localeCompare(a.person.joinedAt ?? ""));
 
-  const funnels = await inviteFunnels(users, promoCodes, promoRedemptions, person);
+  const funnels = await inviteFunnels(users, promoCodes, promoRedemptions, person, hidden);
 
   return {
     generatedAt: Date.now(),
@@ -329,28 +339,35 @@ export function countJoins(joins: JoinRow[], start: number, end: number): Period
 
 // ── Invite page funnel: scan → tap → account → connected an AI ────────────
 type EventRow = { visitor_id: string; event_name: string; path: string | null; created_at: string; metadata: Record<string, unknown> | null };
+type HandoffInvite = { invite_code: string; laptop_opened_at: string | null; email: string | null; token: string | null; visitor_id: string | null };
 
 async function inviteFunnels(
   users: AuthUser[],
   promoCodes: { code: string; label: string; sponsor?: boolean }[],
   promoRedemptions: { user_id: string; code: string }[],
   person: (id: string | null) => Person,
+  hidden: HiddenScope,
 ): Promise<InviteFunnel[]> {
   const app = supabaseAppAdmin!;
   const site = supabaseAdmin;
-  const [events, handoffs, tokens, usage] = await Promise.all([
+  const [allEvents, allHandoffs, tokens, usage] = await Promise.all([
     site
       ? fetchAll<EventRow>((f, t) =>
           site.from("analytics_events").select("visitor_id, event_name, path, created_at, metadata")
             .in("event_name", ["invite_view", "invite_join_click", "handoff_success"]).like("path", "/invite/%").range(f, t), "referrals/invite_events")
       : Promise.resolve([] as EventRow[]),
     site
-      ? fetchAll<{ invite_code: string; laptop_opened_at: string | null }>((f, t) =>
-          site.from("handoff_requests").select("invite_code, laptop_opened_at").not("invite_code", "is", null).range(f, t), "referrals/handoff_invites")
-      : Promise.resolve([] as { invite_code: string; laptop_opened_at: string | null }[]),
+      ? fetchAll<HandoffInvite>((f, t) =>
+          site.from("handoff_requests").select("invite_code, laptop_opened_at, email, token, visitor_id").not("invite_code", "is", null).range(f, t), "referrals/handoff_invites")
+      : Promise.resolve([] as HandoffInvite[]),
     fetchAll<{ user_id: string; name: string | null }>((f, t) => app.from("agent_tokens").select("user_id, name").range(f, t), "referrals/agent_tokens"),
     fetchAll<{ user_id: string; total: number }>((f, t) => app.rpc("memory_usage_all").range(f, t), "referrals/memory_usage_all"),
   ]);
+  // A hidden person's own visits and phone-link requests are not visitors here.
+  const events = allEvents.filter((e) => !isHiddenVisitor(hidden, e.visitor_id));
+  const handoffs = allHandoffs.filter(
+    (h) => !isHiddenVisitor(hidden, h.visitor_id) && !isHidden(h.email, hidden) && !(h.token && hidden.handoffTokens.has(h.token)),
+  );
 
   const codeOf = (e: EventRow) => {
     const m = e.metadata ?? {};

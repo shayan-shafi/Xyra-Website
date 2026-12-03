@@ -2,7 +2,7 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
 import { buildActivation, earliest } from "../users/activation";
 import { fetchActivationView } from "../users/activationFetch";
-import { isExcluded } from "@/lib/teamAccounts";
+import { isExcluded, isHidden } from "@/lib/teamAccounts";
 import { loadHiddenPeople } from "@/lib/hiddenPeople";
 import { normalizeAiApp } from "../users/activation";
 import { AREA_OF, type Area, type RetentionData, type RetentionUser } from "./metrics";
@@ -165,6 +165,8 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     const email = (au.email ?? "").toLowerCase();
     if (!email) continue;
     const id = au.id;
+    // Hidden people are out even with "Include team" on (that toggle is for team and test only).
+    if (isHidden(email, hidden, id)) continue;
     const t0 = new Date(au.created_at).getTime();
     const hourOf = (t: number) => Math.max(0, Math.floor((t - t0) / HOUR));
 

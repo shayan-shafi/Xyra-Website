@@ -1,6 +1,6 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
-import { isExcluded } from "@/lib/teamAccounts";
+import { dropHidden, isExcluded, widenHidden } from "@/lib/teamAccounts";
 import { loadHiddenPeople } from "@/lib/hiddenPeople";
 import { authUsers, fetchPromoCodes, fetchPromoRedemptions } from "../referrals/data";
 import { loadCodeNotes } from "./notes";
@@ -22,7 +22,7 @@ export async function fetchCodesData(): Promise<CodesData | null> {
   const app = supabaseAppAdmin;
   if (!app) return null;
 
-  const [hidden, users, promoCodes, promoRedemptions, trialCodes, notes] = await Promise.all([
+  const [hiddenList, users, promoCodes, allRedemptions, trialCodes, notes] = await Promise.all([
     loadHiddenPeople(),
     authUsers(),
     fetchPromoCodes(),
@@ -30,6 +30,14 @@ export async function fetchCodesData(): Promise<CodesData | null> {
     fetchAll<{ code: string }>((f, t) => app.from("trial_codes").select("code").order("code").range(f, t), "codes/trial_codes"),
     loadCodeNotes(),
   ]);
+
+  // Hidden people's redemptions are in no number or list here. They still
+  // take a slot of max_uses in the app, so `capUsed` keeps the raw count for
+  // the "full" check only.
+  const hidden = widenHidden(hiddenList, users);
+  const promoRedemptions = dropHidden(allRedemptions, hidden, (r) => ({ userId: r.user_id }));
+  const rawUses = new Map<string, number>();
+  for (const r of allRedemptions) rawUses.set(r.code, (rawUses.get(r.code) ?? 0) + 1);
 
   const userById = new Map(users.map((u) => [u.id, u]));
   const byCode = new Map<string, typeof promoRedemptions>();
@@ -52,6 +60,7 @@ export async function fetchCodesData(): Promise<CodesData | null> {
       createdAt: p.created_at,
       video: notes.notes.get(p.code) ?? null,
       uses: reds.length,
+      capUsed: rawUses.get(p.code) ?? 0,
       lastUsedAt: reds[0]?.redeemed_at ?? null,
       redemptions: reds.map((r) => {
         const u = userById.get(r.user_id);

@@ -742,10 +742,13 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   });
 
   const byStatus: Record<UserStatus, number> = { active: 0, cooling: 0, dormant: 0, idle: 0, invited: 0, waitlist: 0 };
-  for (const u of users) byStatus[u.status] += 1;
+  // Counts leave out team, test and hidden people; only the roster lists them
+  // (behind "Show team"), so hidden people can be unhidden.
+  for (const u of users) if (!u.internal) byStatus[u.status] += 1;
 
   const accounts = users.filter((u) => u.hasAccount);
   const real = accounts.filter((u) => !u.internal);
+  const realWaitlist = waitlistRows.filter((w) => !isExcluded(w.email, hidden));
   const paying = real.filter((u) => isPaying(u.plan));
   const aiConnected = new Map<AiApp, number>();
   for (const u of real) for (const a of u.aisConnected) aiConnected.set(a, (aiConnected.get(a) ?? 0) + 1);
@@ -813,12 +816,12 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   return {
     users,
     funnel: {
-      waitlist: waitlistRows.length,
-      invited: waitlistRows.filter((w) => w.alpha_status === "invited" || w.alpha_status === "selected").length,
-      accounts: accounts.length,
-      activated: accounts.filter((u) => u.activated).length,
-      active7: accounts.filter((u) => u.daysSinceActive !== null && u.daysSinceActive <= 7).length,
-      active30: accounts.filter((u) => u.daysSinceActive !== null && u.daysSinceActive <= 30).length,
+      waitlist: realWaitlist.length,
+      invited: realWaitlist.filter((w) => w.alpha_status === "invited" || w.alpha_status === "selected").length,
+      accounts: real.length,
+      activated: real.filter((u) => u.activated).length,
+      active7: real.filter((u) => u.daysSinceActive !== null && u.daysSinceActive <= 7).length,
+      active30: real.filter((u) => u.daysSinceActive !== null && u.daysSinceActive <= 30).length,
     },
     byStatus,
     overview,

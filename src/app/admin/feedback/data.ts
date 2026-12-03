@@ -1,4 +1,6 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
+import { dropHidden } from "@/lib/teamAccounts";
+import { loadHiddenPeople } from "@/lib/hiddenPeople";
 
 // Data layer for the admin Feedback dashboard. Reads from the XYRA APP Supabase
 // project (service role) — in-app feedback tickets + the connector/reminder
@@ -129,12 +131,14 @@ export async function fetchFeedbackData(): Promise<FeedbackData | null> {
 
   const [
     emailMap,
-    { data: feedbackRows, error: feedbackErr },
+    hidden,
+    { data: allFeedbackRows, error: feedbackErr },
     { data: messageRows, error: messageErr },
-    { data: connectorRows, error: connectorErr },
-    { data: reminderRows, error: reminderErr },
+    { data: allConnectorRows, error: connectorErr },
+    { data: allReminderRows, error: reminderErr },
   ] = await Promise.all([
     buildEmailMap(),
+    loadHiddenPeople(),
     db
       .from("feedback")
       .select("id, user_id, type, status, message, dashboard_title, dashboard_type, app_version, created_at")
@@ -155,6 +159,14 @@ export async function fetchFeedbackData(): Promise<FeedbackData | null> {
 
   const emailOf = (userId: string): string | null =>
     emailMap.get(userId) ?? (userId ? `${userId.slice(0, 8)}…` : null);
+
+  // Hidden people's tickets and wishlist votes are in no count or list here
+  // (matched by user id, or by their account's email).
+  const notHidden = <T extends { user_id: string }>(rows: T[] | null): T[] =>
+    dropHidden(rows ?? [], hidden, (r) => ({ userId: r.user_id, email: emailMap.get(r.user_id) ?? null }));
+  const feedbackRows = notHidden(allFeedbackRows);
+  const connectorRows = notHidden(allConnectorRows);
+  const reminderRows = notHidden(allReminderRows);
 
   // Threads per ticket (rows arrive oldest first).
   const threads = new Map<string, ThreadMessage[]>();

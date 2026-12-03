@@ -71,7 +71,8 @@ async function fetchSeries(): Promise<DayPoint[] | null> {
       .gte("created_at", since).range(f, t), "changelog/chat_messages"),
   ]);
 
-  const team = new Set(users.filter((u) => isExcluded(u.email, hidden, u.id)).map((u) => u.id));
+  // Hidden ids count too when their account isn't on the page read above.
+  const team = new Set([...users.filter((u) => isExcluded(u.email, hidden, u.id)).map((u) => u.id), ...Array.from(hidden.userIds)]);
 
   const days: string[] = [];
   for (let i = WINDOW_DAYS - 1; i >= 0; i--) days.push(dayKey(Date.now() - i * DAY));
