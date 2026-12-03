@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { HrefLink } from "../HrefLink";
 import type { ReactNode } from "react";
 import { fmtInt } from "../format";
 import { cx } from "../cx";
@@ -44,9 +44,9 @@ function Rows({ items, max }: { items: BarListItem[]; max: number }) {
         return (
           <li key={it.key}>
             {it.href ? (
-              <Link href={it.href} className="flex items-center gap-3 rounded-[4px] hover:bg-ui-sunken">
+              <HrefLink href={it.href} className="flex items-center gap-3 rounded-[4px] hover:bg-ui-sunken">
                 {inner}
-              </Link>
+              </HrefLink>
             ) : (
               <div className="flex items-center gap-3">{inner}</div>
             )}

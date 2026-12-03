@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { HrefLink } from "./HrefLink";
 import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
 import { Delta, type DeltaProps } from "./Delta";
@@ -71,9 +71,9 @@ export function KpiTile({ label, value, info, delta, spark, foot, href, pending,
     href && "transition-colors hover:border-ui-line-strong",
   );
   return href ? (
-    <Link href={href} className={cls}>
+    <HrefLink href={href} className={cls}>
       {body}
-    </Link>
+    </HrefLink>
   ) : (
     <div className={cls}>{body}</div>
   );

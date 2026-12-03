@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { HrefLink } from "./HrefLink";
 import type { ReactNode } from "react";
 import { ChevronRight } from "lucide-react";
 import { cx } from "./cx";
@@ -82,9 +82,9 @@ export function ActionList({
             return (
               <li key={a.id} className="min-w-0 border-t border-ui-line first:border-t-0 lg:border-t-0">
                 {a.href ? (
-                  <Link href={a.href} className="-mx-1.5 flex items-start gap-2.5 rounded-md px-1.5 py-2 hover:bg-ui-sunken">
+                  <HrefLink href={a.href} className="-mx-1.5 flex items-start gap-2.5 rounded-md px-1.5 py-2 hover:bg-ui-sunken">
                     {inner}
-                  </Link>
+                  </HrefLink>
                 ) : (
                   <div className="flex items-start gap-2.5 py-2">{inner}</div>
                 )}

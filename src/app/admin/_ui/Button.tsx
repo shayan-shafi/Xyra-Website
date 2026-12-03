@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { HrefLink } from "./HrefLink";
 import { forwardRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { cx } from "./cx";
 
@@ -59,8 +59,8 @@ export function ButtonLink({
       </a>
     );
   return (
-    <Link href={href} className={buttonClass(variant, size, className)}>
+    <HrefLink href={href} className={buttonClass(variant, size, className)}>
       {children}
-    </Link>
+    </HrefLink>
   );
 }
