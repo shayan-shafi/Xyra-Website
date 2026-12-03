@@ -178,6 +178,8 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<UserStatus | "">("");
   const [segKey, setSegKey] = useState("");
+  // Set when a Do-this link opened the roster: shows who these are and what to do next.
+  const [fromAction, setFromAction] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [msg, setMsg] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -198,6 +200,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
         setSearch("");
         setSelected(new Set());
         setSegKey(key);
+        setFromAction(true);
       }
       requestAnimationFrame(() => box.current?.scrollIntoView({ behavior: "smooth", block: "start" }));
     }
@@ -219,6 +222,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
     [all, showTeam],
   );
   const switchView = (v: View) => {
+    setFromAction(false);
     setView(v);
     setStatusFilter("");
     setSegKey("");
@@ -257,6 +261,7 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
     q ? { key: "search", label: `“${search.trim()}”`, clear: () => setSearch("") } : null,
   ].filter((f): f is { key: string; label: string; clear: () => void } => f !== null);
   const clearAll = () => {
+    setFromAction(false);
     setStatusFilter("");
     setSegKey("");
     setSearch("");
@@ -510,6 +515,23 @@ export default function Roster({ users: all, now, initialView }: { users: AlphaU
                 </Chip>
               ))}
             </div>
+
+            {fromAction && seg && segKey && (
+              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-md border border-ui-line bg-ui-sunken px-3 py-2 text-[13px] text-ui-fg">
+                <span className="min-w-0 flex-1">
+                  <span className="font-medium">
+                    {count(filtered.length, "person", "people")}: {seg.label.toLowerCase()}
+                  </span>{" "}
+                  <span className="text-ui-fg-2">({seg.hint}).</span> Email them below, or click a name to see what they&apos;ve done.
+                </span>
+                <Button size="sm" variant="primary" onClick={emailThese} disabled={targets.length === 0}>
+                  Email {targets.length === 1 ? "them" : `these ${targets.length}`}
+                </Button>
+                <button type="button" onClick={() => { setFromAction(false); setSegKey(""); }} className="text-[12px] font-medium text-ui-accent-text hover:underline">
+                  Show everyone
+                </button>
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2 border-t border-ui-line pt-2.5">
               <span className="ui-num text-[12px] text-ui-muted">
