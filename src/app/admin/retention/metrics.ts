@@ -41,8 +41,31 @@ export type RetentionUser = {
   };
   factDays: number[]; // day-of-life offset of every fact learned (sorted)
   pushEnabled: boolean;
+  /** Their first 7 days (days 0–6 of their life). */
+  week1: Week1;
   /** First run, first action, first AI, came back (users/activation.ts). */
   act: Activation;
+};
+
+/** Life areas we show, from user_facts.bucket. */
+export type Area = "work" | "school" | "health" | "personal" | "money" | "people" | "goals";
+export const AREA_OF: Record<string, Area> = {
+  work: "work", learning: "school", school: "school", health: "health", personal: "personal",
+  finance: "money", social: "people", goals: "goals",
+};
+export const AREA_LABEL: Record<Area, string> = {
+  work: "Work", school: "School", health: "Health", personal: "Personal life", money: "Money", people: "People", goals: "Goals",
+};
+
+export type Week1 = {
+  /** Things they added in the app themselves: boards, rows, chats, dumps, reminders, memories, notes. */
+  selfAdds: number;
+  /** Things an outside AI added to their brain (agent_events writes). */
+  aiAdds: number;
+  /** Different outside AIs connected (Claude, ChatGPT, …). */
+  ais: number;
+  /** Life areas their memories were about. */
+  areas: Area[];
 };
 
 export type RetentionData = {
@@ -87,40 +110,6 @@ export function outcome72(u: RetentionUser): Outcome72 {
   }
   const d = days72(u);
   return d >= 2 ? "kept" : d === 1 ? "oneday" : "never";
-}
-
-export type Checkpoint = { key: string; label: string; hint: string; n: number };
-
-export function first72(users: RetentionUser[]) {
-  const matured = users.filter((u) => u.ageHours >= 72);
-  const count = (f: (u: RetentionUser) => boolean) => matured.filter(f).length;
-
-  // Independent checkpoints, all over the SAME denominator (signups whose 72h
-  // window has closed) — not a strict funnel, so no step implies the one above.
-  const checkpoints: Checkpoint[] = [
-    { key: "started", label: "Did anything", hint: "created a board, item, message or dump in 72h", n: count((u) => u.hours72.length > 0) },
-    { key: "dump", label: "Brain-dumped", hint: "sent Xyra a dump or message in 72h", n: count((u) => within72(u.ms.dump)) },
-    { key: "second", label: "Second session", hint: "came back after a 30-min+ break, inside 72h", n: count((u) => within72(u.ms.secondSession)) },
-    { key: "day2", label: "Back on day 2", hint: "active between hour 24 and 48", n: count((u) => activeInHours(u, 24, 48)) },
-    { key: "day3", label: "Back on day 3", hint: "active between hour 48 and 72", n: count((u) => activeInHours(u, 48, 72)) },
-    { key: "all3", label: "All three days", hint: "active in each of the three 24h windows", n: count((u) => days72(u) === 3) },
-  ];
-
-  // Share of matured signups active in each 6-hour slice of their first 72h.
-  const buckets = Array.from({ length: 12 }, (_, i) => ({
-    from: i * 6,
-    n: count((u) => activeInHours(u, i * 6, i * 6 + 6)),
-  }));
-
-  return {
-    maturedN: matured.length,
-    inflightN: users.length - matured.length,
-    inflightQuietN: users.filter((u) => outcome72(u) === "inflight-quiet").length,
-    keptN: count((u) => days72(u) >= 2),
-    medianFirstDumpMin: median(matured.filter((u) => within72(u.ms.dump) && u.firstDumpMin !== null).map((u) => u.firstDumpMin!)),
-    checkpoints,
-    buckets,
-  };
 }
 
 // ── What predicts staying ────────────────────────────────────────────────────
@@ -173,6 +162,84 @@ export function predictors(users: RetentionUser[]) {
     };
   });
   return { eligibleN: eligible.length, baselineRetained: eligible.filter(retainedWeek2).length, rows };
+}
+
+// ── Still using it N weeks after signup ─────────────────────────────────────
+
+export type CurvePoint = { key: string; label: string; kept: number; of: number };
+
+/**
+ * The simple retention curve: share of people old enough who were still
+ * active next day, and 1 / 2 / 4 / 8 weeks after signing up. "N weeks later"
+ * = active on days 7N to 7N+6 of their life, among people at least 7(N+1) days old.
+ */
+export function stillUsing(users: RetentionUser[], weeks: number[] = [1, 2, 4, 8]): CurvePoint[] {
+  const d1 = users.filter((u) => u.act.backD1 !== null);
+  return [
+    { key: "d1", label: "Next day", kept: d1.filter((u) => u.act.backD1).length, of: d1.length },
+    ...weeks.map((n) => {
+      const el = users.filter((u) => u.ageHours >= (n + 1) * 7 * 24);
+      return { key: `w${n}`, label: n === 1 ? "1 week later" : `${n} weeks later`, kept: el.filter((u) => activeInDays(u, n * 7, n * 7 + 7)).length, of: el.length };
+    }),
+  ];
+}
+
+// ── What the people who stay do ─────────────────────────────────────────────
+
+export type HabitRow = {
+  key: string;
+  label: string;
+  /** Past tense for the takeaway: "connected an AI". */
+  did: string;
+  /** Imperative for the takeaway: "connect an AI". */
+  action: string;
+  stay: Ratio;
+  left: Ratio;
+};
+
+const pctOf = (r: Ratio) => (r.of ? r.kept / r.of : 0);
+
+// The first-72h behaviours, in plain words (the 2-of-3-days and AI ones are covered above).
+const HABIT_LABEL: Record<string, string> = {
+  dump: "Brain-dumped to Xyra in the first 3 days",
+  second: "Came back the same day or next",
+  board2: "Built a 2nd board in the first 3 days",
+  reminder: "Set a reminder in the first 3 days",
+  reminder2: "Set a 2nd reminder of their own",
+  nudge: "Answered a text from Xyra",
+  facts: "Told Xyra 3+ things about themselves",
+};
+
+/**
+ * Stayers (active a week later: days 7–13) vs leavers, among people 14+ days
+ * old, on what they did in their FIRST WEEK. Same window for both groups, so
+ * stayers don't win just by having been around longer.
+ */
+export function stayersVsLeavers(users: RetentionUser[]) {
+  const el = users.filter((u) => u.act.backD7 !== null);
+  const stay = el.filter((u) => u.act.backD7);
+  const left = el.filter((u) => !u.act.backD7);
+  const row = (key: string, label: string, action: string, test: (u: RetentionUser) => boolean, base: (u: RetentionUser) => boolean = () => true, did?: string): HabitRow => {
+    const s = stay.filter(base), l = left.filter(base);
+    return { key, label, did: did ?? label.charAt(0).toLowerCase() + label.slice(1), action, stay: { kept: s.filter(test).length, of: s.length }, left: { kept: l.filter(test).length, of: l.length } };
+  };
+  const rows: HabitRow[] = [
+    row("ai", "Connected an AI", "connect an AI", (u) => u.week1.ais > 0),
+    row("ai2", "Connected 2+ AIs", "connect a second AI", (u) => u.week1.ais > 1),
+    row("self", "Added things themselves", "add something in the app", (u) => u.week1.selfAdds > 0),
+    row("aiadds", "Their AI added things", "have their AI save something", (u) => u.week1.aiAdds > 0, undefined, "had their AI add things"),
+    row("tour", "Finished the tour", "finish the tour", (u) => u.act.tour === "completed", (u) => u.act.tour !== null),
+    ...BEHAVIORS.filter((b) => HABIT_LABEL[b.key]).map((b) => row(b.key, HABIT_LABEL[b.key], b.action, b.test)),
+    ...(Object.keys(AREA_LABEL) as Area[]).map((a) => row(`area-${a}`, `Memories about ${AREA_LABEL[a].toLowerCase()}`, `save something about ${AREA_LABEL[a].toLowerCase()}`, (u) => u.week1.areas.includes(a), undefined, `saved memories about ${AREA_LABEL[a].toLowerCase()}`)),
+  ];
+  // Biggest gap where both groups are big enough to mean something.
+  let top: HabitRow | null = null;
+  for (const r of rows) {
+    if (r.stay.of < 5 || r.left.of < 5) continue;
+    const gap = pctOf(r.stay) - pctOf(r.left);
+    if (gap >= 0.1 && (!top || gap > pctOf(top.stay) - pctOf(top.left))) top = r;
+  }
+  return { stayN: stay.length, leftN: left.length, rows, top };
 }
 
 // ── Cohorts ──────────────────────────────────────────────────────────────────
@@ -422,7 +489,7 @@ export function retentionRules(input: {
       lagging = {
         id: "cohort-lag",
         tone: "warn",
-        text: `${latest.label} signups are ${Math.round((avg - r) * 100)} pts under in week 2: ask why`,
+        text: `${latest.label} signups are ${Math.round((avg - r) * 100)} pts under a week later: ask why`,
         metric: `${Math.round(r * 100)}% vs ${Math.round(avg * 100)}%`,
         href: "#cohorts",
       };
@@ -452,77 +519,8 @@ export function retentionRules(input: {
     tone: "good",
     text: `Get new people to ${best.label} early: more of them stay`,
     metric: Number.isFinite(best.lift) ? `${best.lift.toFixed(1)}× stay` : "only they stay",
-    href: "#details",
+    href: "#stayers",
   };
 
   return [d1Drop, nudge, lagging, skipping, lever];
-}
-
-// ── Value ladder ─────────────────────────────────────────────────────────────
-
-export type TenureWeek = {
-  week: number; // 1-based week of life
-  reachedN: number; // users who have lived through this whole week
-  activeN: number; // …of whom this many used Xyra during it
-  avgActiveDays: number | null; // days used that week, among those who used it
-  avgFacts: number | null; // facts Xyra knew by the end of that week, same group
-};
-
-export function ladder(users: RetentionUser[]) {
-  const matured = users.filter((u) => u.ageHours >= 72);
-  const m = matured.length;
-  const count = (f: (u: RetentionUser) => boolean) => matured.filter(f).length;
-  const sum = (f: (u: RetentionUser) => number) => users.reduce((a, u) => a + f(u), 0);
-  const accountsN = users.length;
-  const withFacts = users.filter((u) => u.counts.facts > 0);
-
-  // The compounding test: among users still around in week N of their life, is
-  // usage getting DEEPER (days used per week) as Xyra knows more about them?
-  const tenure: TenureWeek[] = [];
-  for (let w = 0; w < 8; w++) {
-    const reached = users.filter((u) => u.ageHours >= (w + 1) * 7 * 24);
-    const active = reached.filter((u) => activeInDays(u, w * 7, w * 7 + 7));
-    const avg = (f: (u: RetentionUser) => number) => (active.length ? active.reduce((a, u) => a + f(u), 0) / active.length : null);
-    tenure.push({
-      week: w + 1,
-      reachedN: reached.length,
-      activeN: active.length,
-      avgActiveDays: avg((u) => u.activeDays.filter((d) => d >= w * 7 && d < w * 7 + 7).length),
-      avgFacts: avg((u) => u.factDays.filter((d) => d < w * 7 + 7).length),
-    });
-  }
-
-  return {
-    maturedN: m,
-    l1: {
-      dumped72: count((u) => within72(u.ms.dump)),
-      second72: count((u) => within72(u.ms.secondSession)),
-      medianFirstDumpMin: median(matured.filter((u) => within72(u.ms.dump) && u.firstDumpMin !== null).map((u) => u.firstDumpMin!)),
-    },
-    l2: {
-      reminder72: count((u) => within72(u.ms.reminder)),
-      reminderAgain72: count((u) => within72(u.ms.reminder2)),
-      pushOn: users.filter((u) => u.pushEnabled).length,
-      accountsN,
-      nudgesSent: sum((u) => u.counts.nudgesSent),
-      nudgesAnswered: sum((u) => u.counts.nudgesAnswered),
-    },
-    l3: {
-      usersWithFacts: withFacts.length,
-      accountsN,
-      medianFacts: median(withFacts.map((u) => u.counts.facts)),
-      deepMemoryN: users.filter((u) => u.counts.facts >= 10).length,
-      tenure,
-    },
-  };
-}
-
-// ── Formatting ───────────────────────────────────────────────────────────────
-
-export function fmtDuration(min: number | null): string {
-  if (min === null) return "—";
-  if (min < 1) return "<1 min";
-  if (min < 90) return `${Math.round(min)} min`;
-  if (min < 48 * 60) return `${Math.round(min / 60)}h`;
-  return `${Math.round(min / 1440)}d`;
 }

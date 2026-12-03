@@ -4,7 +4,8 @@ import { buildActivation, earliest } from "../users/activation";
 import { fetchActivationView } from "../users/activationFetch";
 import { isExcluded } from "@/lib/teamAccounts";
 import { loadHiddenPeople } from "@/lib/hiddenPeople";
-import type { RetentionData, RetentionUser } from "./metrics";
+import { normalizeAiApp } from "../users/activation";
+import { AREA_OF, type Area, type RetentionData, type RetentionUser } from "./metrics";
 
 // Data layer for the admin Retention tab.
 //
@@ -20,8 +21,7 @@ import type { RetentionData, RetentionUser } from "./metrics";
 // (product_events app_opened, sent since 2026-10-27), or an outside AI using
 // the brain over MCP (agent_events writes, agent_tokens last read).
 
-// Kept for older imports (users/data.ts used to read it from here).
-export { isInternal } from "@/lib/teamAccounts";
+// Team / test / hidden people: the shared isExcluded rule only (src/lib/teamAccounts.ts).
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
@@ -44,6 +44,7 @@ function byUser(rows: Stamp[]): Map<string, number[]> {
 
 const uniqSorted = (vals: number[]) => Array.from(new Set(vals)).sort((a, b) => a - b);
 const isBackgroundSource = (src: string | null) => !!src && src.startsWith("connector");
+const isAgentSource = (src: string | null) => !!src && src.startsWith("agent");
 
 export async function fetchRetentionData(): Promise<RetentionData | null> {
   if (!supabaseAppAdmin) return null;
@@ -100,13 +101,13 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
       app.from("product_events").select("user_id, created_at, props").eq("event_name", "app_opened")
         .order("created_at", { ascending: true }).range(from, to), "retention/product_events"),
     // Outside AIs over the brain MCP: every write, and each connection's last call.
-    fetchAll<Stamp & { agent_name: string | null }>((from, to) =>
-      app.from("agent_events").select("user_id, created_at, agent_name").order("created_at", { ascending: true }).range(from, to), "retention/agent_events"),
+    fetchAll<Stamp & { agent_name: string | null; action: string | null }>((from, to) =>
+      app.from("agent_events").select("user_id, created_at, agent_name, action").order("created_at", { ascending: true }).range(from, to), "retention/agent_events"),
     fetchAll<{ user_id: string; name: string | null; created_at: string | null; last_used_at: string | null }>((from, to) =>
       app.from("agent_tokens").select("user_id, name, created_at, last_used_at").range(from, to), "retention/agent_tokens"),
     // Memories and notes as the Users tab reads them (any status; connector syncs dropped below).
-    fetchAll<Stamp & { source: string | null }>((from, to) =>
-      app.from("user_facts").select("user_id, created_at, source").order("created_at", { ascending: true }).range(from, to), "retention/user_facts_all"),
+    fetchAll<Stamp & { source: string | null; bucket: string | null }>((from, to) =>
+      app.from("user_facts").select("user_id, created_at, source, bucket").order("created_at", { ascending: true }).range(from, to), "retention/user_facts_all"),
     fetchAll<Stamp & { source: string | null }>((from, to) =>
       app.from("brain_notes").select("user_id, created_at, source").order("created_at", { ascending: true }).range(from, to), "retention/brain_notes"),
     fetchActivationView(app),
@@ -123,8 +124,23 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
   const opens = byUser(openRows);
   const agentWrites = byUser(agentEventRows);
   const agentReads = byUser(tokenRows.flatMap((t) => (t.last_used_at ? [{ user_id: t.user_id, created_at: t.last_used_at }] : [])));
-  const brainFacts = byUser(brainFactRows.filter((r) => !isBackgroundSource(r.source)));
-  const notes = byUser(noteRows.filter((r) => !isBackgroundSource(r.source)));
+  const ownFactRows = brainFactRows.filter((r) => !isBackgroundSource(r.source));
+  const ownNoteRows = noteRows.filter((r) => !isBackgroundSource(r.source));
+  const brainFacts = byUser(ownFactRows);
+  const notes = byUser(ownNoteRows);
+  // Typed in the app vs written by an outside AI (source "agent:<token name>").
+  const selfFacts = byUser(ownFactRows.filter((r) => !isAgentSource(r.source)));
+  const selfNotes = byUser(ownNoteRows.filter((r) => !isAgentSource(r.source)));
+  const agentRows = byUser(agentEventRows.filter((r) => r.action === "add_row"));
+  // Life area of every memory: user_id → [epoch ms, area].
+  const areaRows = new Map<string, [number, Area][]>();
+  for (const r of ownFactRows) {
+    const a = AREA_OF[(r.bucket ?? "").toLowerCase()];
+    if (!a) continue;
+    const l = areaRows.get(r.user_id) ?? [];
+    l.push([new Date(r.created_at).getTime(), a]);
+    areaRows.set(r.user_id, l);
+  }
   const nameByAuth = new Map(profileRows.filter((p) => p.auth_id).map((p) => [p.auth_id!, p.name]));
   const memoryByUser = new Map(summaryRows.map((r) => [r.user_id, r.message_count]));
   const pushUsers = new Set(pushRows.map((r) => r.user_id));
@@ -189,6 +205,18 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     }
 
     const at = (t: number | null | undefined) => (t == null ? null : hourOf(t));
+
+    // First week of their life (days 0–6): how they used it, for stayers vs leavers.
+    const wk = t0 + 7 * DAY;
+    const inWeek1 = (ts: number[] | undefined) => (ts ?? []).filter((t) => t < wk).length;
+    // Boards and rows have no author column; rows an AI added (agent add_row) are taken off.
+    const madeInApp = Math.max(0, inWeek1(uDash) + inWeek1(uItems) - inWeek1(agentRows.get(id)));
+    const week1 = {
+      selfAdds: madeInApp + inWeek1(uChats) + inWeek1(uDumps) + inWeek1(uRem) + inWeek1(selfFacts.get(id)) + inWeek1(selfNotes.get(id)),
+      aiAdds: inWeek1(agentWrites.get(id)),
+      ais: new Set((aiConnects.get(id) ?? []).filter((c) => c.at < wk).map((c) => normalizeAiApp(c.name) ?? "other")).size,
+      areas: Array.from(new Set((areaRows.get(id) ?? []).filter(([t]) => t < wk).map(([, a]) => a))).sort(),
+    };
     const provider = (au.app_metadata?.provider as string | undefined) ?? null;
     const client = firstOpenClient.get(id);
 
@@ -224,6 +252,7 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
       },
       factDays: uFacts.map((t) => Math.max(0, Math.floor((t - t0) / DAY))),
       pushEnabled: pushUsers.has(id),
+      week1,
       act: buildActivation(
         activationView?.get(id),
         {

@@ -33,13 +33,14 @@ const OUTCOME: Record<Outcome72, { label: string; hint: string; tone: Tone }> = 
   never: { label: "Never started", hint: "did nothing in their first 72h", tone: "neutral" },
 };
 
+// The first two are the people to act on, so the table opens on them.
 const SEGMENTS: { key: string; label: string; hint: string; match: (u: RetentionUser, o: Outcome72) => boolean }[] = [
-  { key: "", label: "All", hint: "everyone who signed up in the period", match: () => true },
   { key: "inflight", label: "In first 72h", hint: "signed up less than 72 hours ago", match: (u) => u.ageHours < 72 },
   { key: "quiet", label: "Not back yet", hint: OUTCOME["inflight-quiet"].hint, match: (_, o) => o === "inflight-quiet" },
   { key: "kept", label: "Kept", hint: OUTCOME.kept.hint, match: (_, o) => o === "kept" },
   { key: "oneday", label: "One and done", hint: OUTCOME.oneday.hint, match: (_, o) => o === "oneday" },
   { key: "never", label: "Never started", hint: OUTCOME.never.hint, match: (_, o) => o === "never" },
+  { key: "", label: "All", hint: "everyone who signed up in the period", match: () => true },
 ];
 
 const MILESTONES: { key: keyof RetentionUser["ms"]; label: string }[] = [
@@ -54,7 +55,8 @@ const MILESTONES: { key: keyof RetentionUser["ms"]; label: string }[] = [
 const age = (h: number) => (h < 72 ? `${Math.floor(h)}h in` : `${Math.floor(h / 24)}d ago`);
 
 export default function Tracker({ users, now }: { users: RetentionUser[]; now: number }) {
-  const [seg, setSeg] = useState("");
+  // Opens on the people still in their first 72h (newest first); everyone when there are none.
+  const [seg, setSeg] = useState(() => (users.some((u) => u.ageHours < 72) ? "inflight" : ""));
   const [msg, setMsg] = useState<string | null>(null);
   const box = useRef<HTMLElement>(null);
 
@@ -74,7 +76,7 @@ export default function Tracker({ users, now }: { users: RetentionUser[]; now: n
   const outcomes = useMemo(() => new Map(users.map((u) => [u.id, outcome72(u)])), [users]);
   const counts = useMemo(() => Object.fromEntries(SEGMENTS.map((s) => [s.key, users.filter((u) => s.match(u, outcomes.get(u.id)!)).length])), [users, outcomes]);
   const people = useMemo(() => {
-    const s = SEGMENTS.find((x) => x.key === seg) ?? SEGMENTS[0];
+    const s = SEGMENTS.find((x) => x.key === seg) ?? SEGMENTS[SEGMENTS.length - 1];
     return users.filter((u) => s.match(u, outcomes.get(u.id)!));
   }, [users, outcomes, seg]);
 
@@ -154,6 +156,21 @@ export default function Tracker({ users, now }: { users: RetentionUser[]; now: n
         <h2 className="text-[14px] font-semibold text-ui-fg">72-hour tracker</h2>
         <span className="ml-auto text-[13px] text-ui-muted">Each clock starts at that person&apos;s signup</span>
       </header>
+      <p className="px-4 pt-1 text-[13px] leading-5 text-ui-fg-2 sm:px-5">
+        {counts.quiet > 0 ? (
+          <>
+            {counts.quiet} new {counts.quiet === 1 ? "person is" : "people are"} past day one and not back yet.
+            <span className="font-medium text-ui-fg"> → Message them today: it&apos;s the best moment to bring them back.</span>
+          </>
+        ) : counts.inflight > 0 ? (
+          <>
+            {counts.inflight} {counts.inflight === 1 ? "person is" : "people are"} in their first 72 hours, none waiting on you yet.
+            <span className="font-medium text-ui-fg"> → Check back tomorrow.</span>
+          </>
+        ) : (
+          "No one is in their first 72 hours right now."
+        )}
+      </p>
       <div className="flex flex-wrap items-center gap-1.5 px-4 pb-2.5 pt-2 sm:px-5">
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by first-72h outcome">
           {SEGMENTS.map((s) => (
