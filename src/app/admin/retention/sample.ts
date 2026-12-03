@@ -1,5 +1,5 @@
 import { buildActivation, type ActionKind } from "../users/activation";
-import type { RetentionData, RetentionUser } from "./metrics";
+import type { Area, RetentionData, RetentionUser } from "./metrics";
 
 // Synthetic RetentionData (fake people) for /admin/retention?demo=1, so the
 // populated layout can be checked without the app database. Deterministic.
@@ -9,6 +9,7 @@ const D = 24 * H;
 const KINDS: (ActionKind | null)[] = ["board", "memory", "chat", "board", "connect", null, "memory", "reminder", "board", "note"];
 const TOURS = ["completed", "skipped", "completed", "timed_out", "completed", "skipped", null] as const;
 const AIS = ["Claude", null, "ChatGPT", null, "Claude", null, "Cursor", null];
+const AREAS: Area[][] = [["work"], ["work", "health"], ["personal"], ["school"], ["work", "goals"], ["health", "personal"], []];
 
 const FIRST = ["Maya", "Devon", "Priya", "Lee", "Noor", "Sam", "Ava", "Jonah", "Iris", "Theo", "Lena", "Omar", "Zoe", "Kai"];
 const LAST = ["Chen", "Park", "Shah", "Novak", "Haddad", "Ortiz", "Brooks", "Reid", "Kim", "Grant", "Ruiz"];
@@ -54,6 +55,12 @@ export function sampleRetention(): RetentionData {
       counts: { dashboards: kind === "board" ? 2 : 0, items: 4, messages: 6, reminders: 1, nudgesSent: 3, nudgesAnswered: keen ? 1 : 0, facts: keen ? 12 : 1, memoryMessages: 10 },
       factDays: keen ? [0, 1, 3, 8] : [0],
       pushEnabled: i % 3 !== 0,
+      week1: {
+        selfAdds: kind ? (keen ? 6 + Math.round(rnd() * 20) : Math.round(rnd() * 3)) : 0,
+        aiAdds: ai ? (keen ? 3 + Math.round(rnd() * 10) : Math.round(rnd() * 2)) : 0,
+        ais: ai ? (keen && rnd() < 0.4 ? 2 : 1) : 0,
+        areas: kind ? (keen ? AREAS[i % AREAS.length] : AREAS[(i + 2) % AREAS.length].slice(0, 1)) : [],
+      },
       act: buildActivation(
         null,
         {
