@@ -12,6 +12,8 @@ import {
   predictors,
   outcome72,
   signedUpIn,
+  stillUsing,
+  stayersVsLeavers,
 } from "../src/app/admin/retention/metrics.ts";
 
 const H = 3_600_000;
@@ -38,6 +40,7 @@ function ru({ age = 30, days = [0], act = {}, ...rest } = {}) {
     counts: { dashboards: 0, items: 0, messages: 0, reminders: 0, nudgesSent: 0, nudgesAnswered: 0, facts: 0, memoryMessages: 0 },
     factDays: [],
     pushEnabled: false,
+    week1: { selfAdds: 0, aiAdds: 0, ais: 0, areas: [] },
     act: {
       tracked: false, tour: null, firstKind: null, firstSecs: null, aiApp: null, aiAt: null, activated: days.length > 0,
       backD1: age >= 2 ? days.includes(1) : null,
@@ -153,7 +156,7 @@ test("Do this: lagging cohort and the strongest predictor", () => {
   const head = headline([]);
   const lag = retentionRules({ users: [], head, prevHead: null, grid, pred: predictors([]), vs: null }).filter(Boolean);
   assert.equal(lag[0].id, "cohort-lag");
-  assert.equal(lag[0].text, "Nov 23 signups are 27 pts under in week 2: ask why");
+  assert.equal(lag[0].text, "Nov 23 signups are 27 pts under a week later: ask why");
 
   // reminder setters (≥5) stay 4/5; others (≥5) 1/5 → 4× lift
   const users = [
@@ -165,4 +168,34 @@ test("Do this: lagging cohort and the strongest predictor", () => {
   assert.ok(lever);
   assert.equal(lever.text, "Get new people to set a reminder early: more of them stay");
   assert.equal(lever.metric, "4.0× stay");
+});
+
+test("stillUsing: next day, then N weeks later over people old enough", () => {
+  const list = [
+    ru({ age: 70, days: [0, 1, 8, 15, 29, 57] }), // back every checkpoint
+    ru({ age: 70, days: [0] }),
+    ru({ age: 20, days: [0, 1, 9] }), // too young for 2 / 4 / 8 weeks
+    ru({ age: 1, days: [0] }), // too young for everything
+  ];
+  const p = Object.fromEntries(stillUsing(list).map((x) => [x.key, [x.kept, x.of]]));
+  assert.deepEqual(p.d1, [2, 3]);
+  assert.deepEqual(p.w1, [2, 3]); // days 7–13, people 14d+
+  assert.deepEqual(p.w2, [1, 2]); // days 14–20, people 21d+
+  assert.deepEqual(p.w4, [1, 2]);
+  assert.deepEqual(p.w8, [1, 2]); // days 56–62, people 63d+
+});
+
+test("stayersVsLeavers: first-week habits, biggest real gap is the takeaway", () => {
+  const w1 = (o) => ({ week1: { selfAdds: 1, aiAdds: 0, ais: 0, areas: [], ...o } });
+  const stayers = Array.from({ length: 6 }, (_, i) => ru({ age: 30, days: [0, 8], ...w1({ ais: i < 4 ? 1 : 0, areas: ["work"] }) }));
+  const leavers = Array.from({ length: 6 }, (_, i) => ru({ age: 30, days: [0], ...w1({ ais: i < 1 ? 1 : 0, areas: i < 4 ? ["work"] : [] }) }));
+  const young = ru({ age: 5, days: [0, 1], ...w1({ ais: 3 }) }); // not 14 days old: left out
+  const r = stayersVsLeavers([...stayers, ...leavers, young]);
+  assert.equal(r.stayN, 6);
+  assert.equal(r.leftN, 6);
+  const ai = r.rows.find((x) => x.key === "ai");
+  assert.deepEqual([ai.stay, ai.left], [{ kept: 4, of: 6 }, { kept: 1, of: 6 }]);
+  assert.equal(r.top.key, "ai"); // 67% vs 17% beats work memories 100% vs 67%
+  // too few people → no takeaway
+  assert.equal(stayersVsLeavers(stayers.slice(0, 3).concat(leavers)).top, null);
 });

@@ -15,43 +15,68 @@ import {
   SMALL_N,
   SplitBar,
   Stack,
-  TrendChart,
   doThis,
   fmtInt,
   fmtPct,
   type Column,
   type Row,
 } from "../_ui";
-import { fmtWait } from "../users/activation";
+import { fmtWait, type ActionKind } from "../users/activation";
 import { KIND_COLOR, KIND_LONG, TOUR_META } from "../users/ui";
 import {
   cohortGrid,
-  first72,
   firstActions,
   headline,
-  ladder,
   predictors,
   rate,
   retentionRules,
+  stayersVsLeavers,
+  stillUsing,
   tourSplit,
   weeklyRates,
+  type CurvePoint,
   type Ratio,
   type RetentionUser,
   type SignupWindow,
 } from "./metrics";
 import CohortSection from "./CohortSection";
+import Takeaway from "./Takeaway";
 import Tracker from "./Tracker";
 
-// Retention: do new people come back, and what predicts it? Server component;
-// cohort grain and the tracker are the only client islands.
-// Band order (SPEC §1): 4 tiles → Do this → cohort grid → first action + tour
-// → 72-hour tracker → Details (checkpoints, predictors, value ladder).
+// Retention: do new people come back, what do the ones who stay do, and who
+// to message today. Server component; the cohort toggle and the tracker are
+// the only client islands.
+// Order: 4 tiles → Do this → still using (curve; cohort grid under Details)
+// → stayers vs leavers → first action + tour → 72-hour tracker → method.
 
-const share = (r: Ratio) => (r.of === 0 ? "—" : r.of < SMALL_N ? `${r.kept} of ${r.of}` : fmtPct(r.kept / r.of));
+const share = (r: Ratio) => (r.of === 0 ? "—" : r.of < SMALL_N ? `${r.kept} of ${r.of}` : fmtPct(r.kept / r.of, 0));
+const pctTxt = (r: Ratio) => fmtPct(r.of ? r.kept / r.of : 0, 0);
 const ptsDelta = (cur: Ratio, prev: Ratio | null, vs: string | null) => {
   const a = rate(cur), b = prev ? rate(prev) : null;
   return a !== null && b !== null && vs ? { value: a - b, format: "pts" as const, base: Math.min(cur.of, prev!.of), vs } : undefined;
 };
+const START: Record<ActionKind, string> = {
+  board: "a board", memory: "a memory", note: "a note", chat: "a chat with Xyra", connect: "connecting an AI", reminder: "a reminder",
+};
+
+/** One sentence + one action for the curve. */
+function curveTakeaway(points: CurvePoint[]): { what: string; todo?: string } {
+  const d1 = points.find((p) => p.key === "d1")!;
+  const w1 = points.find((p) => p.key === "w1")!;
+  if (w1.of === 0) {
+    return d1.of
+      ? { what: `${d1.kept} of ${d1.of} people came back the day after signing up. No one is 2 weeks old yet.` }
+      : { what: "Everyone here signed up in the last 2 days: too early to tell." };
+  }
+  const what = `Of ${w1.of} people who signed up 2+ weeks ago, ${w1.kept} (${pctTxt(w1)}) still used it a week later.`;
+  const rd1 = rate(d1), rw1 = rate(w1)!;
+  const todo =
+    w1.of < SMALL_N ? undefined
+      : rw1 >= 0.5 ? "holding up: keep the first week as it is"
+        : rd1 !== null && rd1 < 0.4 ? "most never come back after day one: fix the first session"
+          : "they try it, then drift off in week one: give them a reason to return";
+  return { what, todo };
+}
 
 export default function RetentionView({
   users,
@@ -79,51 +104,81 @@ export default function RetentionView({
   const week = cohortGrid(users, "week");
   const month = cohortGrid(users, "month");
   const pred = predictors(users);
-  const f72 = first72(users);
-  const lad = ladder(users);
+  const curve = stillUsing(users);
+  const svl = stayersVsLeavers(users);
   const firsts = firstActions(users);
   const tour = tourSplit(users);
   const actions = doThis(...retentionRules({ users, head, prevHead, grid: week.rows, pred, vs: w.vs }));
 
   const d1Spark = weeklyRates(users, (u) => u.act.backD1, now);
   const d7Spark = weeklyRates(users, (u) => u.act.backD7, now);
+  const curveLine = curveTakeaway(curve);
 
-  // tour outcome → came back next day
+  // ── Stayers vs leavers ──
+  const gap = (r: { stay: Ratio; left: Ratio }) => (r.stay.of && r.left.of ? r.stay.kept / r.stay.of - r.left.kept / r.left.of : null);
+  const habitCols: Column[] = [
+    { key: "what", header: "In their first week, they…" },
+    { key: "stay", header: `Stayed (${fmtInt(svl.stayN)})`, numeric: true, sortable: true },
+    { key: "left", header: `Left (${fmtInt(svl.leftN)})`, numeric: true, sortable: true },
+  ];
+  const habitRows: Row[] = svl.rows
+    .filter((r) => r.stay.kept + r.left.kept > 0)
+    .map((r) => {
+      const small = r.stay.of < 5 || r.left.of < 5;
+      const g = gap(r);
+      return {
+        id: r.key,
+        muted: small,
+        cells: {
+          what: r.label,
+          stay: <span className={g !== null && g >= 0.1 && !small ? "font-semibold text-ui-fg" : undefined}>{share(r.stay)}</span>,
+          left: share(r.left),
+        },
+        sort: { stay: rate(r.stay), left: rate(r.left), gap: small ? -1 : g },
+      };
+    })
+    .sort((a, b) => ((b.sort!.gap as number | null) ?? -1) - ((a.sort!.gap as number | null) ?? -1));
+  const svlLine =
+    svl.stayN + svl.leftN === 0
+      ? { what: "Needs people at least 2 weeks old." }
+      : svl.top
+        ? {
+            what: `${pctTxt(svl.top.stay)} of people who stayed ${svl.top.did}, vs ${pctTxt(svl.top.left)} of those who left.`,
+            todo: `get new people to ${svl.top.action} early`,
+          }
+        : { what: svl.stayN < 5 ? `Only ${svl.stayN} ${svl.stayN === 1 ? "person has" : "people have"} stayed so far: too few to compare.` : "No clear difference yet between who stays and who leaves." };
+
+  // ── First action ──
+  const firstBest = firsts.rows.filter((r) => r.d7.of >= 5).sort((a, b) => b.d7.kept / b.d7.of - a.d7.kept / a.d7.of)[0];
+  const firstTop = firsts.rows[0];
+  const firstLine = firstBest
+    ? {
+        what: `People who start with ${START[firstBest.kind]} stay most (${pctTxt(firstBest.d7)}).`,
+        todo: firstTop && firstTop.kind === firstBest.kind ? "that's already the most common start: keep it front and center" : "point new people there first",
+      }
+    : firstTop
+      ? { what: `Most start with ${START[firstTop.kind]}${firsts.none ? `; ${firsts.none} did nothing at all` : ""}.` }
+      : { what: "No first actions yet." };
+
+  // ── Tour ──
   const byTour = (["completed", "skipped", "timed_out"] as const).map((k) => {
     const el = users.filter((u) => u.act.tour === k && u.act.backD1 !== null);
     return { k, d1: { kept: el.filter((u) => u.act.backD1).length, of: el.length } };
   });
-
-  // predictors table
-  const predCols: Column[] = [
-    { key: "what", header: "In their first 72h they…", sortable: true },
-    { key: "did", header: "Did it → stayed", numeric: true, sortable: true },
-    { key: "not", header: "Didn't → stayed", numeric: true, sortable: true, hideBelow: "sm" },
-    { key: "lift", header: "Lift", numeric: true, sortable: true },
-  ];
-  const predRows: Row[] = pred.rows.map((r) => {
-    const a = r.didN ? r.didRetained / r.didN : null;
-    const b = r.notN ? r.notRetained / r.notN : null;
-    const small = r.didN < 5 || r.notN < 5;
-    return {
-      id: r.key,
-      muted: small,
-      cells: {
-        what: (
-          <span>
-            {r.label}
-            {small && <span className="ml-1.5 text-[12px] text-ui-muted">small sample</span>}
-          </span>
-        ),
-        did: share({ kept: r.didRetained, of: r.didN }),
-        not: share({ kept: r.notRetained, of: r.notN }),
-        lift: a !== null && b !== null ? `${a - b >= 0 ? "+" : "−"}${Math.abs(Math.round((a - b) * 100))} pts` : "—",
-      },
-      sort: { what: r.label, did: a, not: b, lift: a !== null && b !== null && !small ? a - b : null },
-    };
-  });
-
-  const tenure = lad.l3.tenure.filter((t) => t.reachedN > 0);
+  const quitters = tour.skipped + tour.timed_out;
+  const done = byTour[0].d1, quit = { kept: byTour[1].d1.kept + byTour[2].d1.kept, of: byTour[1].d1.of + byTour[2].d1.of };
+  const tourLine =
+    tour.tracked === 0
+      ? { what: activationLive ? "No tour outcomes recorded in this period." : "Starts when tour tracking goes live." }
+      : {
+          what: `${quitters} of ${tour.tracked} skip or drop the tour.`,
+          todo:
+            done.of >= 5 && quit.of >= 5 && rate(done)! - rate(quit)! >= 0.1
+              ? `finishers come back more (${pctTxt(done)} vs ${pctTxt(quit)}): get more people through it`
+              : quitters / tour.tracked >= 0.5
+                ? "most don't finish: shorten it"
+                : undefined,
+        };
 
   return (
     <>
@@ -134,25 +189,25 @@ export default function RetentionView({
             <KpiTile
               label="Back next day"
               value={<Approx on={head.derived.d1}>{share(head.d1)}</Approx>}
-              info="Signups at least 48h old who were active again in hours 24–48 (app, AI or app open)."
+              info="Signups at least 2 days old who used xyra again the next day (hours 24–48)."
               delta={ptsDelta(head.d1, prevHead?.d1 ?? null, w.vs)}
               spark={{ values: d1Spark, label: "Back next day, by signup week" }}
               foot={head.d1.of >= SMALL_N ? `${head.d1.kept} of ${head.d1.of}` : head.d1.of ? undefined : "no one 2 days old yet"}
             />
             <KpiTile
-              label="Back in week 2"
+              label="Back a week later"
               value={<Approx on={head.derived.d7}>{share(head.d7)}</Approx>}
-              info="Signups at least 14 days old who were active on days 7–13."
+              info="Signups at least 2 weeks old who used xyra on days 7–13 after signing up."
               delta={ptsDelta(head.d7, prevHead?.d7 ?? null, w.vs)}
-              spark={{ values: d7Spark, label: "Back in week 2, by signup week" }}
-              foot={head.d7.of >= SMALL_N ? `${head.d7.kept} of ${head.d7.of}` : head.d7.of ? undefined : "no one 14 days old yet"}
+              spark={{ values: d7Spark, label: "Back a week later, by signup week" }}
+              foot={head.d7.of >= SMALL_N ? `${head.d7.kept} of ${head.d7.of}` : head.d7.of ? undefined : "no one 2 weeks old yet"}
             />
             <KpiTile
-              label="Activated"
+              label="Made something"
               value={share(head.activation)}
-              info="Signups at least a day old that put anything in their brain, in the app or through an AI."
+              info="Signups at least a day old who put anything in their brain, in the app or through an AI."
               delta={ptsDelta(head.activation, prevHead?.activation ?? null, w.vs)}
-              foot={`${head.activation.of - head.activation.kept} never made anything`}
+              foot={`${head.activation.of - head.activation.kept} never did`}
             />
             <KpiTile
               label="Time to first action"
@@ -166,15 +221,31 @@ export default function RetentionView({
       />
 
       <Stack>
-        <CohortSection week={week} month={month} />
+        <CohortSection points={curve} what={curveLine.what} todo={curveLine.todo} week={week} month={month} />
+
+        <Section
+          id="stayers"
+          title="What the people who stay do"
+          info="Stayed = used xyra 7–13 days after signing up. Everyone here is 2+ weeks old, and both groups are compared on their first week only. Correlation, not proof."
+          aside={svl.stayN + svl.leftN ? `${svl.stayN} stayed · ${svl.leftN} left` : undefined}
+          flush
+        >
+          <div className="px-4 sm:px-5">
+            <Takeaway what={svlLine.what} todo={svlLine.todo} />
+          </div>
+          {svl.stayN + svl.leftN > 0 && (
+            <DataTable columns={habitCols} rows={habitRows} limit={6} empty="Nothing to compare yet" caption="Stayers vs leavers, first week" />
+          )}
+        </Section>
 
         <Grid>
           <Section
             id="first"
             title="What new people do first"
-            info="Their first board, memory, note, chat, reminder or AI connection. Stayed = back in week 2, among people 14+ days old."
+            info="Their first board, memory, note, chat, reminder or AI connection. Stayed = back a week later, among people 2+ weeks old."
             aside={`${fmtInt(firsts.rows.reduce((n, r) => n + r.n, 0))} acted${firsts.none ? ` · ${firsts.none} didn't` : ""}${firsts.derived ? " · ≈" : ""}`}
           >
+            <Takeaway what={firstLine.what} todo={firstLine.todo} />
             <BarList
               labelHeader="First action"
               valueHeader="People"
@@ -190,111 +261,34 @@ export default function RetentionView({
             />
           </Section>
           <Section id="tour" title="First-run tour" info="How the first-run tour ended, and how many of each group came back the next day." aside={tour.tracked ? `${tour.tracked} recorded` : undefined}>
-            <SplitBar
-              title="Outcome"
-              parts={(["completed", "skipped", "timed_out"] as const).map((k) => ({ key: k, label: TOUR_META[k].label, n: tour[k], color: TOUR_META[k].color }))}
-              empty={activationLive ? "No tour outcomes recorded in this period" : "Starts when tour tracking goes live"}
-            />
+            <Takeaway what={tourLine.what} todo={tourLine.todo} />
             {tour.tracked > 0 && (
-              <div className="mt-4">
-                <Fields items={byTour.map((t) => ({ label: `${TOUR_META[t.k].label} → back next day`, value: t.d1.of ? share(t.d1) : "—" }))} />
-              </div>
+              <>
+                <SplitBar
+                  title="Outcome"
+                  parts={(["completed", "skipped", "timed_out"] as const).map((k) => ({ key: k, label: TOUR_META[k].label, n: tour[k], color: TOUR_META[k].color }))}
+                />
+                <div className="mt-4">
+                  <Fields items={byTour.map((t) => ({ label: `${TOUR_META[t.k].label} → back next day`, value: t.d1.of ? share(t.d1) : "—" }))} />
+                </div>
+              </>
             )}
           </Section>
         </Grid>
 
         <Tracker users={users} now={now} />
 
-        <div id="details" className="flex scroll-mt-16 flex-col gap-3">
-          <Details label="First 72 hours" hint={`${f72.maturedN} people past 72h`}>
-            <Grid>
-              <div>
-                <p className="mb-2 text-[13px] font-medium text-ui-fg-2">Checkpoints (independent, same base)</p>
-                <BarList
-                  items={f72.checkpoints.map((c) => ({ key: c.key, label: c.label, value: c.n, secondary: f72.maturedN ? share({ kept: c.n, of: f72.maturedN }) : "—" }))}
-                  empty="No one has finished their first 72h"
-                />
-              </div>
-              <div>
-                <p className="mb-2 text-[13px] font-medium text-ui-fg-2">Active per 6 hours of life</p>
-                <TrendChart
-                  data={f72.buckets.map((b) => ({ x: `${b.from}h`, n: b.n }))}
-                  x="label"
-                  height={160}
-                  series={[{ key: "n", label: "People active", kind: "bar", color: 1 }]}
-                  label="People active in each 6-hour slice of their first 72 hours"
-                />
-              </div>
-            </Grid>
-          </Details>
-
-          <Details label="What predicts staying" hint={pred.eligibleN ? `${pred.eligibleN} people 14+ days old` : "needs people 14+ days old"}>
-            <p className="mb-2 text-[13px] text-ui-muted">Stayed = active on days 7–13. Correlation, not proof.</p>
-            <div className="-mx-4 sm:-mx-5">
-              <DataTable columns={predCols} rows={predRows} defaultSort={{ key: "lift", dir: "desc" }} empty="Needs people at least 14 days old" caption="Predictors of staying" />
-            </div>
-          </Details>
-
-          <Details label="Value ladder">
-            <div className="grid gap-5 lg:grid-cols-3">
-              <div>
-                <p className="mb-1 text-[13px] font-medium text-ui-fg">1 · Brain dump → organized action</p>
-                <Fields
-                  items={[
-                    { label: "Dumped in first 72h", value: share({ kept: lad.l1.dumped72, of: lad.maturedN }) },
-                    { label: "Signup → first dump", value: lad.l1.medianFirstDumpMin === null ? "—" : fmtWait(lad.l1.medianFirstDumpMin * 60) },
-                    { label: "2nd session in 72h", value: share({ kept: lad.l1.second72, of: lad.maturedN }) },
-                  ]}
-                />
-              </div>
-              <div>
-                <p className="mb-1 text-[13px] font-medium text-ui-fg">2 · Nudges and reminders</p>
-                <Fields
-                  items={[
-                    { label: "Reminder in 72h", value: share({ kept: lad.l2.reminder72, of: lad.maturedN }) },
-                    { label: "2nd reminder (their own)", value: share({ kept: lad.l2.reminderAgain72, of: lad.maturedN }) },
-                    { label: "Nudges answered in 3h", value: share({ kept: lad.l2.nudgesAnswered, of: lad.l2.nudgesSent }) },
-                    { label: "Push on", value: share({ kept: lad.l2.pushOn, of: lad.l2.accountsN }) },
-                  ]}
-                />
-              </div>
-              <div>
-                <p className="mb-1 text-[13px] font-medium text-ui-fg">3 · Compounding memory</p>
-                <Fields
-                  items={[
-                    { label: "Xyra knows something", value: share({ kept: lad.l3.usersWithFacts, of: lad.l3.accountsN }) },
-                    { label: "Facts per known person", value: lad.l3.medianFacts === null ? "—" : `${Math.round(lad.l3.medianFacts)} median` },
-                    { label: "10+ facts", value: fmtInt(lad.l3.deepMemoryN) },
-                  ]}
-                />
-              </div>
-            </div>
-            <div className="mt-5">
-              <p className="mb-2 text-[13px] font-medium text-ui-fg-2">Days used per week of life, among people still using it (memory compounding = bars hold or climb)</p>
-              {tenure.length === 0 ? (
-                <p className="text-[13px] text-ui-muted">Needs people at least a week old</p>
-              ) : (
-                <TrendChart
-                  data={tenure.map((t) => ({ x: `Wk ${t.week}`, days: t.avgActiveDays === null ? null : Math.round(t.avgActiveDays * 10) / 10, facts: t.avgFacts === null ? null : Math.round(t.avgFacts) }))}
-                  x="label"
-                  height={170}
-                  series={[{ key: "days", label: "Days used", kind: "bar", color: 1 }]}
-                  label="Average days used per week of life, among people active that week"
-                />
-              )}
-            </div>
-          </Details>
-
-          <Details label="How these numbers are counted">
-            <ul className="list-disc space-y-1 pl-4 text-[13px] text-ui-fg-2">
-              <li>Active = made something, opened the app, or had an outside AI use their brain (same as Users).</li>
-              <li>Every clock starts at that person&apos;s signup; day 2 = hours 24–48, week 2 = days 7–13.</li>
-              <li>A rate only counts people old enough to have had the chance.</li>
-              <li>{activationLive ? "Tour, first action and AI come from the app's activation view; ≈ = inferred." : "Activation tracking isn't live yet: first action, AI and comebacks are inferred from activity (≈)."}</li>
-              <li>Team and test accounts are excluded unless “Include team” is on.</li>
-            </ul>
-          </Details>
-        </div>
+        <Details label="How these numbers are counted">
+          <ul className="list-disc space-y-1 pl-4 text-[13px] text-ui-fg-2">
+            <li>Used xyra = made something, opened the app, or had a connected AI use their brain (same as Users).</li>
+            <li>Every clock starts at that person&apos;s signup: next day = hours 24–48, a week later = days 7–13.</li>
+            <li>A rate only counts people old enough to have had the chance. Under 10 people we show counts, not %.</li>
+            <li>&ldquo;Added things themselves&rdquo; = boards, rows, chats, dumps, reminders, memories and notes made in the app; rows a connected AI added are taken off (≈).</li>
+            <li>Life areas come from the shelf each memory sits on (work, learning = school, health, personal, finance = money, social = people, goals).</li>
+            <li>{activationLive ? "Tour, first action and AI come from the app's activation view; ≈ = inferred." : "Activation tracking isn't live yet: first action, AI and comebacks are inferred from activity (≈)."}</li>
+            <li>Team, test and hidden accounts are left out unless &ldquo;Include team&rdquo; is on.</li>
+          </ul>
+        </Details>
       </Stack>
     </>
   );
