@@ -186,6 +186,12 @@ export function sampleUsers(): UsersData {
     aiConnected: [...aiConnected.entries()].map(([app, users]) => ({ app, users })).sort((a, b) => b.users - a.users),
     aiConnectedUsers: real.filter((u) => u.aisConnected.length > 0).length,
     usage: usageOverview(real),
+    // Demo: recent windows as shrinking shares of all time, AI-heavier lately.
+    writtenWindows: (() => {
+      const all = usageOverview(real).written;
+      const part = (f: number, ai: number) => ({ hand: Math.round(all.hand * f), ai: Math.round(all.ai * f * ai), connector: Math.round(all.connector * f) });
+      return { "7": part(0.1, 1.6), "30": part(0.35, 1.3), "60": part(0.6, 1.1), "90": part(0.8, 1), all };
+    })(),
     planMismatch: real.filter((u) => u.planMismatch).map((u) => ({ key: u.key, name: u.name ?? u.email })),
     weekly,
   };

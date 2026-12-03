@@ -88,6 +88,38 @@ export function writerOf(source: string | null | undefined): Writer {
   return "hand";
 }
 
+// ── who wrote memories, by time window ──────────────────────────────────────
+
+export const WRITER_WINDOWS = [
+  { key: "7", label: "7 days", days: 7 },
+  { key: "30", label: "30 days", days: 30 },
+  { key: "60", label: "60 days", days: 60 },
+  { key: "90", label: "90 days", days: 90 },
+  { key: "all", label: "All time", days: null },
+] as const;
+export type WriterWindow = (typeof WRITER_WINDOWS)[number]["key"];
+
+/**
+ * Memories (facts + notes still in the brain) per writer, saved in each window.
+ * Only the given accounts (real ones: no team, test or hidden).
+ */
+export function writtenByWindow(
+  rows: { user_id: string; created_at: string | null; source: string | null; status?: string | null }[],
+  ids: Set<string>,
+  now: number,
+): Record<WriterWindow, Record<Writer, number>> {
+  const out = Object.fromEntries(WRITER_WINDOWS.map((w) => [w.key, { hand: 0, ai: 0, connector: 0 }])) as Record<WriterWindow, Record<Writer, number>>;
+  for (const r of rows) {
+    if ((r.status ?? "active") !== "active" || !ids.has(r.user_id)) continue;
+    const who = writerOf(r.source);
+    const t = r.created_at ? Date.parse(r.created_at) : NaN;
+    for (const w of WRITER_WINDOWS) {
+      if (w.days === null || (Number.isFinite(t) && now - t < w.days * 86_400_000)) out[w.key][who] += 1;
+    }
+  }
+  return out;
+}
+
 // ── per person ──────────────────────────────────────────────────────────────
 
 export type AreaCount = { key: AreaKey; memories: number; boards: number };
