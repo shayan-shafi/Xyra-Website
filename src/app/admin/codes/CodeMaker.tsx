@@ -15,7 +15,7 @@ import {
   cleanBonus,
   cleanMaxUses,
   cleanVideoSlug,
-  commentLine,
+  commentLine, inviteLink,
   normalizeCode,
   suggestCode,
   trackingLinks,
@@ -53,6 +53,8 @@ function CopyRow({ label, value }: { label: string; value: string }) {
   );
 }
 
+export { CopyRow };
+
 export function ResultCard({ made, onAnother }: { made: Made; onAnother: () => void }) {
   const links = made.video ? trackingLinks(made.video) : null;
   return (
@@ -65,6 +67,7 @@ export function ResultCard({ made, onAnother }: { made: Made; onAnother: () => v
       </div>
       {made.warning && <Notice tone="warn">{made.warning}</Notice>}
       <div className="flex flex-col gap-3 rounded-md border border-ui-line bg-ui-sunken p-3">
+        <CopyRow label="Sign-up link: the code applies itself, nothing to type" value={inviteLink(made.code)} />
         <CopyRow label="Pinned comment" value={commentLine(made.code, made.bonus)} />
         {links && (
           <>

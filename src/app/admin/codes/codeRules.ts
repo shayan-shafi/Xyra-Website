@@ -120,9 +120,18 @@ export function cleanVideoSlug(raw: unknown): string {
     .replace(/[-_.]+$/, "");
 }
 
-/** The pinned comment under the video. */
+/**
+ * The sign-up link for a code. Opening it shows the code's welcome page and the
+ * code applies itself when they make an account (no typing). Same page friend
+ * invites and club codes (AGENTICUIUC) use: src/app/invite/[code]/page.tsx.
+ */
+export function inviteLink(code: string): string {
+  return `xyra.dev/invite/${code}`;
+}
+
+/** The pinned comment under the video: the link, since the code applies itself from it. */
 export function commentLine(code: string, bonus: number): string {
-  return `Use code ${code} for ${bonus} extra memories — link in bio`;
+  return `${bonus} extra free memories: go to ${inviteLink(code)} (or use code ${code})`;
 }
 
 /** Short tracking links (docs/tracking-links.md) for anywhere that can carry a link. null without a slug. */

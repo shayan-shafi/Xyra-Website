@@ -21,7 +21,9 @@ import {
 import { RANGES, type RangeKey } from "../referrals/data";
 import type { CodesData } from "./data";
 import { DAY, STALE_DAYS, codeCounts, staleCodes, summarize, type CodeItem } from "./stats";
-import { commentLine, trackingLinks } from "./codeRules";
+import { commentLine, inviteLink, trackingLinks } from "./codeRules";
+import { CopyRow } from "./CodeMaker";
+import CopyLink from "./CopyLink";
 import ActiveToggle from "./ActiveToggle";
 import CodeMaker from "./CodeMaker";
 
@@ -44,6 +46,7 @@ function detail(c: CodeItem) {
   const real = c.redemptions.filter((r) => !r.internal);
   return (
     <Stack>
+      <CopyRow label="Sign-up link: the code applies itself, nothing to type" value={inviteLink(c.code)} />
       <Fields
         items={[
           { label: "Code", value: c.code, mono: true },
@@ -115,7 +118,12 @@ export default function CodesView({
       id: c.code,
       muted: !c.active,
       cells: {
-        code: <Mono>{c.code}</Mono>,
+        code: (
+          <span className="inline-flex items-center gap-1.5">
+            <Mono>{c.code}</Mono>
+            <CopyLink value={inviteLink(c.code)} />
+          </span>
+        ),
         for: (
           <CellStack
             primary={

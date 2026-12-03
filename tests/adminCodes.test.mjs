@@ -10,6 +10,7 @@ import {
   cleanMaxUses,
   cleanVideoSlug,
   commentLine,
+  inviteLink,
   looksLikeInviteCode,
   normalizeCode,
   suggestCode,
@@ -84,8 +85,9 @@ test("bonus and max uses", () => {
 });
 
 test("the pinned comment line", () => {
-  assert.equal(commentLine("SWITCHED50", 50), "Use code SWITCHED50 for 50 extra memories — link in bio");
-  assert.equal(commentLine("BIG100", 100), "Use code BIG100 for 100 extra memories — link in bio");
+  assert.equal(commentLine("SWITCHED50", 50), "50 extra free memories: go to xyra.dev/invite/SWITCHED50 (or use code SWITCHED50)");
+  assert.equal(commentLine("BIG100", 100), "100 extra free memories: go to xyra.dev/invite/BIG100 (or use code BIG100)");
+  assert.equal(inviteLink("BIG100"), "xyra.dev/invite/BIG100");
 });
 
 test("video slugs and tracking links follow /go/ rules", () => {
