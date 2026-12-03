@@ -6,6 +6,7 @@ import {
   Details,
   DotLabel,
   Fields,
+  FunnelChart,
   Grid,
   KpiRow,
   KpiTile,
@@ -25,7 +26,7 @@ import {
   type Row,
 } from "../_ui";
 import { bucketKeys, monthKey, weekKey, DAY } from "./buckets";
-import { RANGES, countJoins, type CodeRow, type InviterRow, type JoinKind, type JoinRow, type Person, type RangeKey, type ReferralsData, type UnclaimedRow } from "./data";
+import { RANGES, countJoins, type CodeRow, type InviteFunnel, type InviterRow, type JoinKind, type JoinRow, type Person, type RangeKey, type ReferralsData, type UnclaimedRow } from "./data";
 
 // Referrals: are people bringing friends, and is any code broken?
 // Server component, built on the kit like revenue/RevenueView.tsx.
@@ -142,6 +143,53 @@ function unclaimedTable(rows: UnclaimedRow[]) {
     sort: { who: u.person.name || u.person.email, code: u.code, why: VERDICT[u.verdict].rank, joined: u.person.joinedAt ? Date.parse(u.person.joinedAt) : null },
   }));
   return <DataTable columns={cols} rows={data} defaultSort={{ key: "why", dir: "asc" }} limit={10} caption="Codes that didn't apply" />;
+}
+
+// Invite page funnel (xyra.dev/invite/<CODE>, e.g. the QUWA Labs flyer):
+// scan → tap → account → connected an AI. All time, one card per code.
+function inviteFunnelSection(f: InviteFunnel) {
+  const tapped = f.joinClicks + f.emailsAsked;
+  const cols: Column[] = [
+    { key: "who", header: "Who", sortable: true },
+    { key: "how", header: "How", sortable: true, hideBelow: "sm" },
+    { key: "bonus", header: "Bonus", sortable: true, hideBelow: "md" },
+    { key: "ais", header: "AIs connected", sortable: true },
+    { key: "mem", header: "Memories", numeric: true, sortable: true },
+    { key: "joined", header: "Joined", numeric: true, sortable: true, hideBelow: "md" },
+  ];
+  const rows: Row[] = f.people.map((p) => ({
+    id: p.person.id,
+    cells: {
+      who: <Who p={p.person} />,
+      how: p.path,
+      bonus: <Pill tone={p.bonus ? "good" : "neutral"}>{p.bonus ? "applied" : "not yet"}</Pill>,
+      ais: p.ais.length ? p.ais.join(", ") : <span className="text-ui-muted">none yet</span>,
+      mem: fmtInt(p.memories),
+      joined: fmtDate(p.person.joinedAt),
+    },
+    sort: { who: p.person.name || p.person.email, how: p.path, bonus: p.bonus ? 1 : 0, ais: p.ais.length, mem: p.memories, joined: p.person.joinedAt ? Date.parse(p.person.joinedAt) : null },
+  }));
+  return (
+    <Section
+      key={f.code}
+      id={`invite-${f.code}`}
+      title={`${f.label} invite page`}
+      info={`xyra.dev/invite/${f.code} · unique visitors since ${fmtDate(f.firstSeen)}. Phones get "email me the link" and set up on a laptop; laptops get Join xyra. Visits miss people with analytics off, so accounts can outrun taps.`}
+      aside={`${count(f.accounts, "account")} · ${f.connectedAi} connected an AI`}
+      detailsLabel={`Who joined with ${f.code}`}
+      details={<DataTable columns={cols} rows={rows} defaultSort={{ key: "joined", dir: "desc" }} empty={`No accounts with ${f.code} yet`} caption={`Accounts with ${f.code}`} />}
+    >
+      <FunnelChart
+        steps={[
+          { key: "view", label: "Opened the page", n: f.visitors, info: `${f.qrVisitors} by QR scan · ${f.phoneVisitors} phone · ${f.laptopVisitors} laptop` },
+          { key: "tap", label: "Tapped to set up", n: tapped, info: `${f.joinClicks} Join on a laptop · ${f.emailsAsked} emailed the link` },
+          { key: "account", label: "Made an account", n: f.accounts, info: `${f.bonusApplied} with the bonus applied` },
+          { key: "ai", label: "Connected an AI", n: f.connectedAi },
+          { key: "email", label: "Opened the email on a laptop", n: f.openedOnLaptop, side: true, of: f.emailsAsked },
+        ]}
+      />
+    </Section>
+  );
 }
 
 export default function ReferralsView({ data, range }: { data: ReferralsData; range: RangeKey }) {
@@ -362,6 +410,8 @@ export default function ReferralsView({ data, range }: { data: ReferralsData; ra
             <BarList items={topInviters} limit={6} labelHeader="Inviter" valueHeader="Friends" secondaryHeader="Invites" empty="No friend has joined through an invite link yet" />
           </Section>
         </Grid>
+
+        {data.funnels.map(inviteFunnelSection)}
 
         {fix.length > 0 && (
           <Section id="unclaimed" title="Codes that didn't apply" info="The account carried a code from an invite link, but no bonus was recorded. The reason is what the app was told." aside={`${fix.length} to fix · ${data.unclaimed.length} total`} flush>

@@ -134,7 +134,7 @@ function FeedbackTicker({ quotes }: { quotes: string[] }) {
         {items.map((q, i) => (
           <span
             key={i}
-            className="whitespace-nowrap font-[family-name:var(--font-playfair)] text-3xl md:text-4xl lg:text-[2.75rem] font-medium tracking-tight text-black"
+            className="whitespace-nowrap font-[family-name:var(--font-schibsted)] text-3xl md:text-4xl lg:text-[2.75rem] font-medium tracking-[-0.03em] text-[#141414]"
           >
             &ldquo;{q}&rdquo;
           </span>

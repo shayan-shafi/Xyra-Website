@@ -8,7 +8,6 @@ import VentStickers from "@/components/hero/VentStickers";
 import PhoneCanvas from "@/components/PhoneCanvas";
 import Socials from "@/components/Socials";
 import Cta from "@/components/Cta";
-import Pricing from "@/components/Pricing";
 
 const fadeUp = {
   hidden: { opacity: 0, y: 30 },
@@ -119,10 +118,7 @@ export default function Explainer() {
       {/* ── Section 3: socials — feedback ticker + reels ─────────── */}
       <Socials />
 
-      {/* ── Section 4: free up to 100 memories, $10 unlimited ─────── */}
-      <Pricing />
-
-      {/* ── Section 5: the ask ──────────────────────────────────── */}
+      {/* ── Section 4: the ask ──────────────────────────────────── */}
       <Cta />
     </div>
   );

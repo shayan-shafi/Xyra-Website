@@ -58,7 +58,7 @@ export async function GET(request: Request) {
         await db.from("handoff_requests").update({ unsubscribed_at: new Date().toISOString() }).eq("id", r.id);
         continue;
       }
-      const ok = await sendHandoffEmail(step.to, r.email as string, r.token as string);
+      const ok = await sendHandoffEmail(step.to, r.email as string, r.token as string, (r.invite_code as string | null) ?? null);
       if (!ok) {
         failed[step.to]++;
         continue;

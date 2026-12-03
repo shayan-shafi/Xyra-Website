@@ -1,6 +1,7 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll } from "@/lib/fetchAll";
 import { isTeamOrTest } from "@/lib/teamAccounts";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
 
 // Data layer for /admin/referrals (2026-11-30): who is bringing who into xyra.
 // Everything is read from the APP's database; nothing new is stored.
@@ -11,6 +12,12 @@ import { isTeamOrTest } from "@/lib/teamAccounts";
 //   trial_codes / trial_redemptions     older shared codes: days of unlimited via Stripe
 //   auth.users user_metadata            invite_code carried at sign-up, and what
 //                                       happened to it (invite_redeemed)
+//
+// Invite page funnel (2026-12-02, the QUWA Labs flyer) also reads the SITE db:
+//   analytics_events  invite_view (qr = scanned from the flyer) / invite_join_click /
+//                     handoff_success on xyra.dev/invite/<CODE>
+//   handoff_requests  phones that asked for the link by email (invite_code)
+// and, per account, the app's agent_tokens (connected an AI) + memory_usage_all.
 
 
 export type Person = { id: string; name: string | null; email: string; joinedAt: string | null; internal: boolean };
@@ -61,6 +68,26 @@ export type CodeRow = {
 export type UnclaimedVerdict = "fix" | "expected" | "pending";
 export type UnclaimedRow = { person: Person; code: string; outcome: string; reason: string; verdict: UnclaimedVerdict };
 
+export type FunnelPerson = { person: Person; path: string; ais: string[]; memories: number; bonus: boolean };
+
+export type InviteFunnel = {
+  code: string;
+  label: string;
+  visitors: number; // unique visitors on xyra.dev/invite/<CODE>
+  qrVisitors: number; // of those, came from the flyer QR (?s=qr)
+  phoneVisitors: number;
+  laptopVisitors: number;
+  joinClicks: number; // laptops that tapped Join xyra (unique visitors)
+  emailsAsked: number; // phones that left an email for the link
+  openedOnLaptop: number; // of those, opened the emailed link on a laptop
+  accounts: number; // accounts that signed up carrying the code
+  bonusApplied: number; // the code's bonus recorded (promo_redemptions)
+  connectedAi: number; // accounts with a connected AI (agent token)
+  firstSeen: string | null;
+  people: FunnelPerson[];
+};
+
+
 export type ReferralsData = {
   generatedAt: number;
   linksMade: number;
@@ -72,6 +99,7 @@ export type ReferralsData = {
   joins: JoinRow[];
   codes: CodeRow[];
   unclaimed: UnclaimedRow[];
+  funnels: InviteFunnel[];
 };
 
 type AuthUser = { id: string; email?: string; created_at: string; user_metadata?: Record<string, unknown> };
@@ -103,8 +131,8 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     fetchAll<{ user_id: string; code: string; max_uses: number }>((f, t) => app.from("invite_codes").select("user_id, code, max_uses").range(f, t), "referrals/invite_codes"),
     fetchAll<{ invitee_id: string; inviter_id: string | null; code: string; redeemed_at: string }>((f, t) =>
       app.from("invite_redemptions").select("invitee_id, inviter_id, code, redeemed_at").range(f, t), "referrals/invite_redemptions"),
-    fetchAll<{ code: string; label: string; bonus_memories: number; max_uses: number | null; active: boolean }>((f, t) =>
-      app.from("promo_codes").select("code, label, bonus_memories, max_uses, active").range(f, t), "referrals/promo_codes"),
+    fetchAll<{ code: string; label: string; bonus_memories: number; max_uses: number | null; active: boolean; sponsor?: boolean }>((f, t) =>
+      app.from("promo_codes").select("code, label, bonus_memories, max_uses, active, sponsor").range(f, t), "referrals/promo_codes"),
     fetchAll<{ user_id: string; code: string; redeemed_at: string }>((f, t) =>
       app.from("promo_redemptions").select("user_id, code, redeemed_at").range(f, t), "referrals/promo_redemptions"),
     fetchAll<{ code: string; days: number; active: boolean }>((f, t) => app.from("trial_codes").select("code, days, active").range(f, t), "referrals/trial_codes"),
@@ -227,6 +255,8 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     })
     .sort((a, b) => (b.person.joinedAt ?? "").localeCompare(a.person.joinedAt ?? ""));
 
+  const funnels = await inviteFunnels(users, promoCodes, promoRedemptions, person);
+
   return {
     generatedAt: Date.now(),
     linksMade: inviteCodes.length,
@@ -238,6 +268,7 @@ export async function fetchReferralsData(): Promise<ReferralsData | null> {
     joins,
     codes,
     unclaimed,
+    funnels,
   };
 }
 
@@ -264,4 +295,83 @@ export function countJoins(joins: JoinRow[], start: number, end: number): Period
   }
   c.inviters = inviters.size;
   return c;
+}
+
+// ── Invite page funnel: scan → tap → account → connected an AI ────────────
+type EventRow = { visitor_id: string; event_name: string; path: string | null; created_at: string; metadata: Record<string, unknown> | null };
+
+async function inviteFunnels(
+  users: AuthUser[],
+  promoCodes: { code: string; label: string; sponsor?: boolean }[],
+  promoRedemptions: { user_id: string; code: string }[],
+  person: (id: string | null) => Person,
+): Promise<InviteFunnel[]> {
+  const app = supabaseAppAdmin!;
+  const site = supabaseAdmin;
+  const [events, handoffs, tokens, usage] = await Promise.all([
+    site
+      ? fetchAll<EventRow>((f, t) =>
+          site.from("analytics_events").select("visitor_id, event_name, path, created_at, metadata")
+            .in("event_name", ["invite_view", "invite_join_click", "handoff_success"]).like("path", "/invite/%").range(f, t), "referrals/invite_events")
+      : Promise.resolve([] as EventRow[]),
+    site
+      ? fetchAll<{ invite_code: string; laptop_opened_at: string | null }>((f, t) =>
+          site.from("handoff_requests").select("invite_code, laptop_opened_at").not("invite_code", "is", null).range(f, t), "referrals/handoff_invites")
+      : Promise.resolve([] as { invite_code: string; laptop_opened_at: string | null }[]),
+    fetchAll<{ user_id: string; name: string | null }>((f, t) => app.from("agent_tokens").select("user_id, name").range(f, t), "referrals/agent_tokens"),
+    fetchAll<{ user_id: string; total: number }>((f, t) => app.rpc("memory_usage_all").range(f, t), "referrals/memory_usage_all"),
+  ]);
+
+  const codeOf = (e: EventRow) => {
+    const m = e.metadata ?? {};
+    const c = typeof m.code === "string" ? m.code : (e.path ?? "").split("/")[2]?.split("?")[0] ?? "";
+    return c.toUpperCase();
+  };
+  const ais = new Map<string, Set<string>>();
+  for (const t of tokens) {
+    const s = ais.get(t.user_id) ?? new Set<string>();
+    s.add((t.name ?? "an ai").toLowerCase());
+    ais.set(t.user_id, s);
+  }
+  const memories = new Map(usage.map((u) => [u.user_id, Number(u.total) || 0]));
+  const redeemed = new Set(promoRedemptions.map((r) => `${r.code}:${r.user_id}`));
+
+  const codes = new Set<string>([
+    ...promoCodes.filter((p) => p.sponsor).map((p) => p.code),
+    ...events.map(codeOf),
+    ...handoffs.map((h) => h.invite_code),
+  ]);
+  const labelOf = new Map(promoCodes.map((p) => [p.code, p.label]));
+
+  return [...codes].filter((c) => labelOf.has(c)).map((code) => {
+    const mine = events.filter((e) => codeOf(e) === code);
+    const views = mine.filter((e) => e.event_name === "invite_view");
+    const uniq = (rows: EventRow[]) => new Set(rows.map((e) => e.visitor_id)).size;
+    const dev = (e: EventRow) => (e.metadata?.device === "phone" ? "phone" : "laptop");
+    const mineHandoffs = handoffs.filter((h) => h.invite_code === code);
+    const accountsWith = users.filter((u) => String(u.user_metadata?.invite_code ?? "").toUpperCase() === code || redeemed.has(`${code}:${u.id}`));
+    const people: FunnelPerson[] = accountsWith
+      .map((u) => {
+        const src = String(u.user_metadata?.signup_src ?? "");
+        const path = src === "site_handoff" ? "phone → emailed link" : src === "site_invite_qr" ? "scanned on a laptop" : src.startsWith("site_invite") ? "invite link on a laptop" : "typed the code";
+        return { person: person(u.id), path, ais: [...(ais.get(u.id) ?? [])], memories: memories.get(u.id) ?? 0, bonus: redeemed.has(`${code}:${u.id}`) };
+      })
+      .sort((a, b) => (b.person.joinedAt ?? "").localeCompare(a.person.joinedAt ?? ""));
+    return {
+      code,
+      label: labelOf.get(code) ?? code,
+      visitors: uniq(views),
+      qrVisitors: uniq(views.filter((e) => e.metadata?.qr === true)),
+      phoneVisitors: uniq(views.filter((e) => dev(e) === "phone")),
+      laptopVisitors: uniq(views.filter((e) => dev(e) === "laptop")),
+      joinClicks: uniq(mine.filter((e) => e.event_name === "invite_join_click")),
+      emailsAsked: mineHandoffs.length,
+      openedOnLaptop: mineHandoffs.filter((h) => h.laptop_opened_at).length,
+      accounts: accountsWith.length,
+      bonusApplied: people.filter((p) => p.bonus).length,
+      connectedAi: people.filter((p) => p.ais.length > 0).length,
+      firstSeen: views.reduce<string | null>((m, e) => (!m || e.created_at < m ? e.created_at : m), null),
+      people,
+    };
+  }).sort((a, b) => b.visitors - a.visitors || b.accounts - a.accounts);
 }

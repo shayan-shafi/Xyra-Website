@@ -4,11 +4,14 @@ import { isValidEmail } from "@/lib/emailValidation";
 import { clipStr, pickFirstTouch, safeVisitorId } from "@/lib/waitlistShared";
 import { sendXConversion } from "@/lib/xConversions";
 import { cleanAttribution, newToken, rememberEmailId, sendHandoffEmail } from "@/lib/handoff";
+import { cleanInviteCode } from "@/lib/appInvite";
 
 // POST /api/handoff — "send it to my laptop" (see src/lib/handoff.ts).
-// Body: { email, visitor_id?, first_touch?, attribution?, x? }
+// Body: { email, visitor_id?, first_touch?, attribution?, x?, invite? }
 // attribution = the sign-up link params the phone would have used (ft_*,
 // ft_vid, lt_ref); /l/<token> puts them on the laptop's link.
+// invite = the code of the invite page it was sent from (xyra.dev/invite/QUWA):
+// kept on the row so the emailed link opens sign-up with it (2026-12-02).
 //
 // New email → row + email #1 + X "Sign up" conversion (consent-gated).
 // Same email again → the same link re-sent as email #1, and the reminder
@@ -27,10 +30,11 @@ export async function POST(request: Request) {
     const raw = clipStr(body.email, 254);
     if (!raw || !isValidEmail(raw)) return NextResponse.json({ error: "that email doesn't look right" }, { status: 400 });
     const email = raw.toLowerCase();
+    const invite = body.invite ? cleanInviteCode(String(body.invite)) : null;
 
     const { data: existing, error: lookupErr } = await db
       .from("handoff_requests")
-      .select("id, token, last_email_at")
+      .select("id, token, last_email_at, invite_code")
       .eq("email", email)
       .maybeSingle();
     if (lookupErr) {
@@ -42,8 +46,10 @@ export async function POST(request: Request) {
 
     if (existing) {
       const last = existing.last_email_at ? Date.parse(existing.last_email_at) : 0;
+      const code = invite ?? (existing.invite_code as string | null) ?? null;
+      if (invite && invite !== existing.invite_code) await db.from("handoff_requests").update({ invite_code: invite }).eq("id", existing.id);
       if (now.getTime() - last < RESEND_GAP_MS) return NextResponse.json({ ok: true, resent: false });
-      const sent = await sendHandoffEmail(1, email, existing.token);
+      const sent = await sendHandoffEmail(1, email, existing.token, code);
       if (!sent) return NextResponse.json({ error: "couldn't send the email, try again" }, { status: 502 });
       await db
         .from("handoff_requests")
@@ -64,6 +70,7 @@ export async function POST(request: Request) {
         visitor_id: safeVisitorId(body.visitor_id),
         ...(firstTouch ?? {}),
         twclid: x.allowed === true ? clipStr(x.twclid, 512) : null,
+        invite_code: invite,
       })
       .select("id")
       .single();
@@ -72,7 +79,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "something went wrong" }, { status: 500 });
     }
 
-    const sent = await sendHandoffEmail(1, email, token);
+    const sent = await sendHandoffEmail(1, email, token, invite);
     if (!sent) {
       // No email went, so no row: they can simply try again.
       await db.from("handoff_requests").delete().eq("id", row.id);

@@ -42,6 +42,9 @@ const ALLOWED_EVENTS = new Set([
   "handoff_skip",
   "handoff_fix_email",
   "handoff_typo_fix",
+  // xyra.dev/invite/<CODE> (2026-12-02): a visit (metadata.code, qr = came from a flyer QR) and the laptop's Join tap
+  "invite_view",
+  "invite_join_click",
 ]);
 
 const UUID_RE =
