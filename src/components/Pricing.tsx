@@ -10,9 +10,9 @@
 // nodes) with its count climbing past 100. The small print matches the terms
 // page. (The old right-hand CoffeeScene stays on disk.)
 //
-// Refer a friend (+200 memories each) is NOT built yet: it shows only on the
-// local dev server until REFER_LIVE is flipped. Until then production keeps
-// today's line, where a friend's invite makes the free brain 150.
+// Refer a friend (LIVE in the app 2026-12-03): a friend who joins on your link
+// starts with 200; once they've saved 10, you get 200 more (up to 10 friends).
+// REFER_LIVE = false would hide the row again and bring back the old line.
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInView } from "framer-motion";
@@ -27,7 +27,7 @@ const CELL = 2;
 const FREE = 100;
 const PACE = 30; // memories a second the unlimited count climbs by
 
-const REFER_LIVE = false; // flip once refer-a-friend ships in the app
+const REFER_LIVE = true; // refer-a-friend is live in the app (2026-12-03)
 const SHOW_REFER = REFER_LIVE || process.env.NODE_ENV === "development";
 
 // ── the brain, filling ──────────────────────────────────────────────────────
@@ -238,9 +238,9 @@ export default function Pricing() {
             <div className="flex flex-col gap-3 border-t border-black/[0.07] p-6 sm:flex-row sm:items-end sm:justify-between sm:gap-10 sm:p-8">
               <div className="flex flex-col gap-3">
                 <Legend live>or refer a friend</Legend>
-                <Big small n="+200" unit="memories each" />
+                <Big small n="+200" unit="memories a friend" />
               </div>
-              <p className="max-w-sm text-[15px] leading-relaxed text-[#6b6a68]">out of room? send a friend your link. when they join, you both get 200 more.</p>
+              <p className="max-w-sm text-[15px] leading-relaxed text-[#6b6a68]">out of room? send a friend your link. they start with 200 memories, and once they&apos;ve saved 10, you get 200 more.</p>
             </div>
           )}
         </div>

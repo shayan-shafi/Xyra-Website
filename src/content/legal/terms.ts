@@ -2,7 +2,7 @@
 // privacy side lives in privacy.ts and these terms point at it rather than
 // repeating it.
 
-export const TERMS_UPDATED = "28 November 2026";
+export const TERMS_UPDATED = "3 December 2026";
 
 export const TERMS_MD = `
 These terms are an agreement between you and **Xyra AI, Inc.** ("Xyra", "we", "us") for your use of the Xyra app, the web app at app.xyra.dev, and xyra.dev (together, "Xyra"). By creating an account or using Xyra, you agree to them. If you do not agree, please do not use Xyra.
@@ -21,7 +21,7 @@ Xyra is in an early access stage. Features will change, some will break, and som
 
 ## 3. The free plan and subscriptions
 
-Xyra is **free up to 100 memories**. A memory is one fact Xyra keeps about you, one row on a board, or each 280 characters of a note. An account that joined with a friend's invite gets 150. Forgetting or deleting something frees its space.
+Xyra is **free up to 100 memories**. A memory is one fact Xyra keeps about you, one row on a board, or each 280 characters of a note. An account that joined with a friend's invite link starts with 200. When a friend joins with your link and their account holds 10 memories within 30 days, yours gets 200 more, for up to 10 friends. Forgetting or deleting something frees its space.
 
 When a free account reaches its limit, everything in it stays yours to read, edit, delete and ask about, but nothing new can be added: not by you, not by Xyra, not by an AI app you connected, and not by a connector. We never delete your content because you are over the limit.
 

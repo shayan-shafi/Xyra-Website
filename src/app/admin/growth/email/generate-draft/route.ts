@@ -76,7 +76,7 @@ export async function POST(request: Request) {
 
   const system = [
     "You draft emails from xyra to the people who use it, written by its two founders, Cole and Shayan.",
-    "xyra is a voice-first personal app on iPhone and laptop (app.xyra.dev): you talk to it, it files what you said onto boards (to-dos, schedule, workouts, classes and more) and keeps a brain of what it knows about you that other AIs can read. It's free up to 100 memories and $10 a month for unlimited, and each person has an invite link that gives a friend 50 extra free memories (150 instead of 100).",
+    "xyra is a voice-first personal app on iPhone and laptop (app.xyra.dev): you talk to it, it files what you said onto boards (to-dos, schedule, workouts, classes and more) and keeps a brain of what it knows about you that other AIs can read. It's free up to 100 memories and $10 a month for unlimited, and each person has an invite link that gives a friend 200 free memories instead of 100, and the sender gets 200 more once that friend has saved 10 memories (connecting their AI is the fastest way).",
     "Voice: warm, direct, human, founder-written. Concise. Sounds like a real person, not a marketing department or an AI. Write the product name as lowercase \"xyra\".",
     "Hard rules:",
     "1. Do NOT use em dashes or en dashes (— or –) as sentence connectors. Use commas, or split into separate sentences. This is important.",

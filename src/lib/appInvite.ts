@@ -44,7 +44,8 @@ export async function lookupInvite(code: string): Promise<InviteInfo | null> {
     const name = String(v.first_name ?? "").trim();
     return v.org
       ? { firstName: name, open: v.open !== false, org: true, club: v.club === true, sponsor: v.sponsor === true, bonus: Number(v.bonus) || 50 }
-      : { firstName: name.toLowerCase(), open: v.open !== false, bonus: 50 };
+      // A friend's link: invite_lookup says bonus 100 since refer a friend (2026-12-03); an older db said nothing (50).
+      : { firstName: name.toLowerCase(), open: v.open !== false, bonus: Number(v.bonus) || 50 };
   } catch {
     return null;
   }

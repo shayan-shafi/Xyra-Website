@@ -9,9 +9,10 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 // an org/shared promo code (promo_codes via invite_lookup, e.g. FRIENDWEEK, the
 // one Email Ops hands people who don't have an account yet: +50 memories), or a
 // shared trial code (trial_codes). Join on the web with the code carried along.
-// A friend's code = 150 free memories instead of 100 (2026-11-25, the app's
-// redeem_invite); a trial code still waits in the upgrade card as free days.
-// Personal codes are good for 10. An org's promo code (AGENTICUIUC,
+// A friend's code = 200 free memories instead of 100 (refer a friend,
+// 2026-12-03; was 150): the app's redeem_invite. Once the friend has saved 10,
+// the sender gets 200 more (up to 10 friends). A trial code still waits in the
+// upgrade card as free days. An org's promo code (AGENTICUIUC,
 // ACMSIGCHI, ...) reads the same way with the org's name: +bonus memories,
 // redeemed by the same redeem_invite at sign-up (2026-11-30).
 
@@ -30,7 +31,7 @@ export async function generateMetadata({ params }: { params: { code: string } })
     ? `your free brain holds ${100 + (partner.bonus ?? 50)} memories instead of 100. no card.`
     : club
     ? `${club.firstName} members get ${100 + (club.bonus ?? 50)} free memories instead of 100.`
-    : "a friend invited you to xyra. your free brain holds 150 memories instead of 100.";
+    : `${info?.firstName ? `${info.firstName.toLowerCase()} invited you` : "a friend invited you"} to xyra. your free brain starts with ${100 + (info?.bonus ?? 100)} memories instead of 100.`;
   return { title, description, robots: { index: false, follow: false }, openGraph: { title, description, type: "website" } };
 }
 
@@ -44,14 +45,15 @@ export default async function InvitePage({ params, searchParams }: { params: { c
   const info: InviteInfo | null = personal ?? (code ? await trialCode(code) : null);
   const who = info?.firstName || "a friend";
   const named = info?.org ? who : cap(who);
-  const bonus = personal?.bonus ?? 50;
+  // A friend's link = +100 (200 free); an org code says its own bonus.
+  const bonus = personal?.bonus ?? (personal?.org ? 50 : 100);
   const days = info?.days ?? 7;
   const freeLine = personal?.sponsor
     ? `${who} partners with xyra, so your free brain starts at ${100 + bonus} memories instead of 100. No card.`
     : personal?.club
     ? `As a member of ${who}, your free brain holds ${100 + bonus} memories instead of 100. No card.`
     : personal
-    ? `Your free brain holds ${100 + bonus} memories instead of 100. No card.`
+    ? `Your free brain starts with ${100 + bonus} memories instead of 100. No card.`
     : days === 7 ? "Free up to 100 memories, plus a week of unlimited on us. No card." : `Free up to 100 memories, plus ${days} days of unlimited on us. No card.`;
   const startHref = `${APP_ORIGIN}/create-account`;
   // ?s=qr = scanned from a printed flyer (the QUWA Labs one, 2026-12-02); counted apart from typed or shared links.
@@ -119,7 +121,7 @@ export default async function InvitePage({ params, searchParams }: { params: { c
             />
             <p className={`${body} text-sm text-black/40 mt-6 leading-relaxed`}>
               {personal
-                ? `Your ${bonus} extra memories are added when you make your account.${info.org ? ` Already on xyra? Type ${code} under “have a code?” in the upgrade card.` : ""}`
+                ? `Your ${bonus} extra memories are added when you make your account.${info.org ? ` Already on xyra? Type ${code} under “have a code?” in the upgrade card.` : ` Once you've saved 10 (connecting your AI is the fastest way), ${info.firstName ? named : "your friend"} gets 200 more too.`}`
                 : <>Your code waits in the upgrade card, so your week of unlimited starts when you want it. If it isn&apos;t there, type {code} under &ldquo;have a code?&rdquo;.</>}
             </p>
           </>
