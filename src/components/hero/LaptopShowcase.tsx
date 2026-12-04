@@ -95,10 +95,12 @@ function SideStickers() {
   );
 }
 
-/** `hero`: the laptop at the top of the page. No headline of its own (the hero
+/** `bare`: just the laptop and its loop, no steps or captions (the home hero's
+ *  right column, beside the line).
+ *  `hero`: the laptop at the top of the page. No headline of its own (the hero
  *  has the wordmark); the steps sit under the laptop, and it's sized to show
  *  whole under the hero's text on a laptop screen. */
-export default function LaptopShowcase({ active, hero = false }: { active: boolean; hero?: boolean }) {
+export default function LaptopShowcase({ active, hero = false, bare = false }: { active: boolean; hero?: boolean; bare?: boolean }) {
   const [loop, setLoop] = useState<{ start: number; ms: number } | null>(null);
   const [step, setStep] = useState(0);
   const bars = useRef<(HTMLSpanElement | null)[]>([]);
@@ -139,6 +141,8 @@ export default function LaptopShowcase({ active, hero = false }: { active: boole
           ))}
         </ol>
   );
+
+  if (bare) return <Laptop>{active && <LaptopScene />}</Laptop>;
 
   if (hero) {
     // The laptop, and beside it (under it on a phone) what the step on screen
