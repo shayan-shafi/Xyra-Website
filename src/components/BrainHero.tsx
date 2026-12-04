@@ -25,10 +25,8 @@ const EASE = [0.22, 1, 0.36, 1] as const;
 
 function Nav() {
   return (
-    <div className="relative z-[70] mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between px-6 sm:px-10">
-      <span className="flex items-center gap-2">
-        <span className="font-[family-name:var(--font-playfair)] text-xl font-semibold text-[#141414]">xyra</span>
-      </span>
+    // no wordmark here: the big one heads the left column
+    <div className="relative z-[70] mx-auto flex h-16 w-full max-w-[1400px] items-center justify-end px-6 sm:px-10">
       <div className="flex items-center gap-6 text-[15px]">
         <a
           href="#pricing"
@@ -72,7 +70,14 @@ export default function BrainHero() {
       <div className="mx-auto grid w-full max-w-[1400px] items-center gap-12 px-6 pt-8 pb-16 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pt-14 lg:pb-16">
         {/* the line, the ways in */}
         <div>
-          <motion.div {...rise(0)} className="flex flex-wrap items-center gap-3">
+          {/* the wordmark, big like the original hero */}
+          <motion.div
+            {...rise(0)}
+            className="font-[family-name:var(--font-playfair)] text-[64px] font-medium leading-none tracking-tight text-[#141414] sm:text-[84px] lg:text-[96px]"
+          >
+            xyra
+          </motion.div>
+          <motion.div {...rise(0.04)} className="mt-6 flex flex-wrap items-center gap-3">
             <span className="rounded-full bg-[#141414] px-2.5 py-1 text-[12px] font-medium uppercase tracking-[0.12em] text-white">open beta</span>
             <span className={`text-[15px] ${MUTED}`}>shared icloud storage, but for ai</span>
           </motion.div>
