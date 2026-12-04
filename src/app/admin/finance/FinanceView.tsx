@@ -297,14 +297,14 @@ export default function FinanceView({ data, filter, demo = false }: { data: Fina
               value={fmtMoney(w.spend, c)}
               info={`Money out on the Brex card and cash account in ${period}, minus refunds. Transfers between our own accounts and money in are left out.`}
               delta={w.prevSpend !== null ? { value: w.spend - w.prevSpend, format: "money", currency: c, good: "down", base: 99, vs: data.prevLabel ?? undefined } : undefined}
-              foot={`${fmtMoney(w.cogs, c)} of it infra + AI`}
+              foot={w.prevSpend === null ? `${fmtMoney(w.cogs, c)} of it infra + AI` : undefined}
             />
             <KpiTile
               label="Infra + AI per active"
               value={cpa ? fmtMoney(cpa.value, c, true) : "—"}
               info="Infra + AI spend in a month (the costs that grow with users) ÷ people active that month, counted the Users tab's way (by hand or through their AI). Gross margin: MRR minus that month's Infra + AI, over MRR."
               foot={
-                [cpa ? `${cpa.active} active in ${fmtMonth(cpa.month)}` : "no active-user data", gm ? `${fmtPct(gm.value)} gross margin` : null].filter(Boolean).join(" · ")
+                [cpa ? `${cpa.active} active in ${fmtMonth(cpa.month)}` : rw.basis.length ? "no active-user data" : "needs one full month of Brex data", gm ? `${fmtPct(gm.value)} gross margin` : null].filter(Boolean).join(" · ")
               }
             />
           </KpiRow>

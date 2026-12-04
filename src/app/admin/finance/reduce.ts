@@ -234,10 +234,11 @@ export function buildFinance(input: FinanceInput): FinanceData {
   };
 
   // ── unit economics (last full month; this month if there's no full one yet)
-  const econMonth = lastFull ?? monthRows.get(thisMonth)!;
+  // Only from a full month of Brex data: a few days of spend would read as "$0 per active, 100% margin".
+  const econMonth = lastFull;
   const costPerActive =
-    econMonth.active && econMonth.active > 0 ? { month: econMonth.month, cogs: econMonth.cogs, active: econMonth.active, value: Math.round(econMonth.cogs / econMonth.active) } : null;
-  const grossMargin = stripe && stripe.mrr > 0 ? { value: (stripe.mrr - econMonth.cogs) / stripe.mrr, month: econMonth.month, cogs: econMonth.cogs } : null;
+    econMonth && econMonth.active && econMonth.active > 0 ? { month: econMonth.month, cogs: econMonth.cogs, active: econMonth.active, value: Math.round(econMonth.cogs / econMonth.active) } : null;
+  const grossMargin = econMonth && stripe && stripe.mrr > 0 ? { value: (stripe.mrr - econMonth.cogs) / stripe.mrr, month: econMonth.month, cogs: econMonth.cogs } : null;
 
   // ── window
   const lastMonth = addMonths(thisMonth, -1);
@@ -270,7 +271,7 @@ export function buildFinance(input: FinanceInput): FinanceData {
   const inWin = (d: string) => d >= windowStart && d <= windowEnd;
   const inPrev = (d: string) => prevStart !== null && prevEnd !== null && d >= prevStart && d <= prevEnd;
 
-  const win = { spend: 0, cogs: 0, opex: 0, prevSpend: prevStart ? 0 : null as number | null, byCategory: [] as { category: string; spend: number }[] };
+  const win = { spend: 0, cogs: 0, opex: 0, prevSpend: prevStart && prevStart >= earliestDay ? 0 : (null as number | null), byCategory: [] as { category: string; spend: number }[] };
   const catMap = new Map<string, number>();
   const vendorMap = new Map<string, VendorRow>();
   const firstSeen = new Map<string, string>();
@@ -288,7 +289,7 @@ export function buildFinance(input: FinanceInput): FinanceData {
       v.count++;
       vendorMap.set(t.vendor, v);
     } else if (inPrev(t.day)) {
-      win.prevSpend = (win.prevSpend ?? 0) + t.spend;
+      if (win.prevSpend !== null) win.prevSpend += t.spend;
       const v = vendorMap.get(t.vendor);
       if (v) v.prev += t.spend;
       else vendorMap.set(t.vendor, { vendor: t.vendor, category: t.category, spend: 0, prev: t.spend, count: 0, firstDay: t.day });

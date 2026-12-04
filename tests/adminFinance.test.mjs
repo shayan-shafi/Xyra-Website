@@ -84,3 +84,12 @@ test("a Stripe transfer counted as money out raises the sign warning", () => {
   assert.ok(d.warnings.some((w) => w.includes("CASH_OUTFLOW_IS_NEGATIVE")));
   assert.equal(d.uncategorized.count, 1);
 });
+
+test("a fresh Brex connection shows no fake comparisons or unit economics", () => {
+  const d = buildFinance(base({ rows: [tx("2026-12-03", 6_750, "opex", "Uncategorized", "City Mailroom")] }));
+  assert.equal(d.window.spend, 6_750);
+  assert.equal(d.window.prevSpend, null); // nothing synced before Dec 3: no "↑ vs last month"
+  assert.equal(d.costPerActive, null);
+  assert.equal(d.grossMargin, null);
+  assert.equal(d.runway.months, null);
+});
