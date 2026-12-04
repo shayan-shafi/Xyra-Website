@@ -25,9 +25,10 @@ import {
 import { signupAttributionParams } from "@/lib/classifySource";
 import { signUpUrl } from "@/lib/site";
 
-const MONO = "font-[family-name:var(--font-jetbrains)]";
-const SERIF = "font-[family-name:var(--font-playfair)]";
-const PROSE = "font-[family-name:var(--font-eb-garamond)]";
+const MONO_FONT = "font-[family-name:var(--font-jetbrains)]";
+const SERIF_FONT = "font-[family-name:var(--font-playfair)]";
+const PROSE_FONT = "font-[family-name:var(--font-eb-garamond)]";
+const SANS = "font-[family-name:var(--font-schibsted)]";
 
 /** Phone = touch-first and narrow, or a phone user agent. iPads and laptops go straight to sign-up. */
 export function isPhone(): boolean {
@@ -195,6 +196,7 @@ export function HandoffForm({
   submitLabel = "send it to my laptop",
   invite,
   allowPhone = true,
+  sans = false,
 }: {
   from: string;
   location: string;
@@ -208,7 +210,17 @@ export function HandoffForm({
   invite?: string;
   /** false = no "start on this phone anyway" (the invite page sends phones to the laptop, full stop). */
   allowPhone?: boolean;
+  /** The new look (Schibsted, big rounded button), for pages built in the how-it-works kit (/x). */
+  sans?: boolean;
 }) {
+  // the classic look: mono labels, serif headline, garamond prose; `sans` swaps all three for one sans
+  const MONO = sans ? SANS : MONO_FONT;
+  const SERIF = sans ? `${SANS} tracking-[-0.03em]` : SERIF_FONT;
+  const PROSE = sans ? `${SANS} !text-[16px] !text-[#6b6a68]` : PROSE_FONT;
+  const SMALL = sans ? "!text-[13px]" : ""; // the fine print reads too small in the sans at 10–11px
+  const BUTTON = sans
+    ? `${SANS} inline-flex w-full items-center justify-center rounded-full bg-[#141414] px-6 py-4 text-[16px] font-medium text-white transition-colors hover:bg-black/80`
+    : `${MONO_FONT} inline-flex w-full items-center justify-center rounded-full bg-black px-6 py-3.5 text-xs tracking-wide text-white`;
   const [email, setEmail] = useState("");
   const [state, setState] = useState<"idle" | "sending" | "sent" | "error">("idle");
   const [problem, setProblem] = useState<string | null>(null);
@@ -276,7 +288,7 @@ export function HandoffForm({
         // Set at click time: a server-rendered href (the /x page) has no attribution.
         e.currentTarget.href = signUpHref(from);
       }}
-      className={`${MONO} text-[11px] text-black/50 underline underline-offset-4 decoration-black/25`}
+      className={`${MONO} ${SMALL} text-[11px] text-black/50 underline underline-offset-4 decoration-black/25`}
     >
       start on this phone anyway
     </a>
@@ -298,7 +310,7 @@ export function HandoffForm({
               inputRef.current?.select();
             }, 50);
           }}
-          className={`${MONO} mt-2 px-1 text-[11px] text-black/55 underline underline-offset-4 decoration-black/25`}
+          className={`${MONO} ${SMALL} mt-2 px-1 text-[11px] text-black/55 underline underline-offset-4 decoration-black/25`}
         >
           wrong email? fix it
         </button>
@@ -308,7 +320,7 @@ export function HandoffForm({
         {onDone && (
           <button
             onClick={onDone}
-            className={`${MONO} mt-7 inline-flex w-full items-center justify-center rounded-full bg-black px-6 py-3.5 text-xs tracking-wide text-white`}
+            className={`${BUTTON} mt-7`}
           >
             done
           </button>
@@ -343,7 +355,7 @@ export function HandoffForm({
           }}
           className={`${MONO} ${intro === null ? "" : "mt-6"} w-full rounded-full border border-black/15 bg-white px-5 py-3.5 text-[16px] text-black outline-none placeholder:text-black/30 focus:border-black/50`}
         />
-        {problem && <p className={`${MONO} mt-2 px-2 text-[11px] text-red-600`}>{problem}</p>}
+        {problem && <p className={`${MONO} ${SMALL} mt-2 px-2 text-[11px] text-red-600`}>{problem}</p>}
         {suggestion && (
           <button
             type="button"
@@ -351,7 +363,7 @@ export function HandoffForm({
               track("handoff_typo_fix", { cta_location: location });
               setEmail(suggestion);
             }}
-            className={`${MONO} mt-2 px-2 text-left text-[11px] text-black/60`}
+            className={`${MONO} ${SMALL} mt-2 px-2 text-left text-[11px] text-black/60`}
           >
             did you mean <span className="text-black underline underline-offset-4">{suggestion}</span>?
           </button>
@@ -359,11 +371,11 @@ export function HandoffForm({
         <button
           type="submit"
           disabled={state === "sending"}
-          className={`${MONO} mt-3 inline-flex w-full items-center justify-center rounded-full bg-black px-6 py-3.5 text-xs tracking-wide text-white disabled:opacity-60`}
+          className={`${BUTTON} mt-3 disabled:opacity-60`}
         >
           {state === "sending" ? "sending…" : submitLabel}
         </button>
-        <p className={`${MONO} mt-4 text-center text-[10px] leading-relaxed text-black/40`}>
+        <p className={`${MONO} ${SMALL} mt-4 text-center text-[10px] leading-relaxed text-black/40`}>
           the link plus two reminders at most. stop them anytime. <a href="/privacy" className="underline">privacy</a>
         </p>
         {skip && <div className="mt-4 text-center">{skip}</div>}

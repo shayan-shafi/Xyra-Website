@@ -514,13 +514,13 @@ function ReadSide({ on }: { on: boolean }) {
 // Across 77 brains (same query): median 6 memories / ~414 tokens, p90 ~9,015;
 // only 9 are bigger than one xyra read (~6,300), so the token + cost claims
 // are labelled as a heavy user's brain, never as typical.
-const STATS: { key: string; legend: string; value: number | null; decimals?: number; unit: string; caption: string }[] = [
+export const STATS: { key: string; legend: string; value: number | null; decimals?: number; unit: string; caption: string }[] = [
   { key: "cost", legend: "lower cost", value: Math.round((1 - READ.reduce((s, r) => s + r.tokens, 0) / WHOLE_TOKENS) * 100), unit: "%", caption: "less input per chat, on a heavy user\u2019s brain." },
   { key: "recall", legend: "recall", value: 0.18, decimals: 2, unit: "sec", caption: "median for xyra to answer an ai, on live requests." },
   { key: "import", legend: "import", value: 13, unit: "memories", caption: "filed from one line, median across real imports." },
 ];
 
-function Stat({ stat, on }: { stat: (typeof STATS)[number]; on: boolean }) {
+export function Stat({ stat, on }: { stat: (typeof STATS)[number]; on: boolean }) {
   const t = useClock(on, 1600);
   const k = seg(t, 200, 1600);
   return (
