@@ -26,7 +26,10 @@ export const NAV: NavGroup[] = [
   },
   {
     label: "Money",
-    items: [{ key: "revenue", label: "Revenue", href: "/admin/revenue" }],
+    items: [
+      { key: "revenue", label: "Revenue", href: "/admin/revenue" },
+      { key: "finance", label: "Finance", href: "/admin/finance" },
+    ],
   },
   {
     label: "Tools",

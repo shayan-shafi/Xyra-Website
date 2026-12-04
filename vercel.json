@@ -11,6 +11,10 @@
     {
       "path": "/api/cron/handoff-reminders",
       "schedule": "0 16 * * *"
+    },
+    {
+      "path": "/api/cron/finance-sync",
+      "schedule": "0 8 * * *"
     }
   ]
 }

@@ -32,6 +32,7 @@ const SOURCES = {
   site: { title: "Site database isn't connected", hint: "Set SUPABASE_SERVICE_ROLE_KEY for this environment, then reload." },
   app: { title: "App database isn't connected", hint: "Set APP_SUPABASE_SERVICE_ROLE_KEY for this environment, then reload." },
   stripe: { title: "Stripe isn't connected", hint: "Set a read-only STRIPE_ADMIN_KEY for this environment, then reload." },
+  brex: { title: "Brex isn't connected", hint: "Set a read-only BREX_API_TOKEN for this environment, then reload." },
 } as const;
 
 /**
