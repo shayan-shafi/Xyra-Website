@@ -10,7 +10,6 @@
 // (The old centred wordmark + laptop-with-captions layout is in git history;
 // hero/BrainWorld3D and BrainFile stay on disk.)
 
-import Image from "next/image";
 import { useRef } from "react";
 import { motion, useInView } from "framer-motion";
 import { track } from "@/lib/analytics";
@@ -28,7 +27,6 @@ function Nav() {
   return (
     <div className="relative z-[70] mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between px-6 sm:px-10">
       <span className="flex items-center gap-2">
-        <Image src="/assets/xyra-logo-square.png" alt="" width={32} height={32} className="h-6 w-6" priority />
         <span className="font-[family-name:var(--font-playfair)] text-xl font-semibold text-[#141414]">xyra</span>
       </span>
       <div className="flex items-center gap-6 text-[15px]">

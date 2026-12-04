@@ -18,7 +18,6 @@
 // from the home page. The demo is the hero's made-up UT junior, labelled
 // "example brain", never a real user's data.
 
-import Image from "next/image";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInView } from "framer-motion";
@@ -204,7 +203,6 @@ export default function XLanding() {
   return (
     <div className={`xyra-canvas ${SANS} flex min-h-[100dvh] flex-col text-[#141414]`}>
       <header className="mx-auto flex w-full max-w-6xl items-center gap-2 px-6 pt-6 sm:px-10">
-        <Image src="/assets/xyra-logo-square.png" alt="" width={32} height={32} className="h-6 w-6" priority />
         <span className="font-[family-name:var(--font-playfair)] text-xl font-semibold">xyra</span>
       </header>
 
