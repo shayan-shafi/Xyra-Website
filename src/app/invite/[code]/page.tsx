@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { headers } from "next/headers";
 import { isPhoneUserAgent } from "@/lib/handoff";
 import InviteCta from "./InviteCta";
+import StartButton from "@/components/StartButton";
 import { APP_ORIGIN, cleanInviteCode, lookupInvite, type InviteInfo } from "@/lib/appInvite";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 
@@ -55,7 +56,6 @@ export default async function InvitePage({ params, searchParams }: { params: { c
     : personal
     ? `Your free brain starts with ${100 + bonus} memories instead of 100. No card.`
     : days === 7 ? "Free up to 100 memories, plus a week of unlimited on us. No card." : `Free up to 100 memories, plus ${days} days of unlimited on us. No card.`;
-  const startHref = `${APP_ORIGIN}/create-account`;
   // ?s=qr = scanned from a printed flyer (the QUWA Labs one, 2026-12-02); counted apart from typed or shared links.
   const qr = searchParams?.s === "qr";
   const phoneUa = isPhoneUserAgent(headers().get("user-agent"));
@@ -75,9 +75,8 @@ export default async function InvitePage({ params, searchParams }: { params: { c
             <p className={`${body} text-lg text-black/50 mt-4 leading-relaxed`}>
               Check the link with whoever sent it, or just start your brain.
             </p>
-            <a href={startHref} className={`inline-block mt-8 px-7 py-3 bg-black text-white ${mono} text-xs tracking-widest uppercase`}>
-              Start your brain
-            </a>
+            {/* StartButton: a phone gets the send-it-to-my-laptop sheet, never sign-up */}
+            <StartButton from="invite_fallback" label="Start your brain" className={`inline-block mt-8 px-7 py-3 bg-black text-white ${mono} text-xs tracking-widest uppercase`} />
           </>
         ) : !info.open ? (
           <>
@@ -87,9 +86,8 @@ export default async function InvitePage({ params, searchParams }: { params: { c
             <p className={`${body} text-lg text-black/50 mt-4 leading-relaxed`}>
               You can still start your brain.
             </p>
-            <a href={startHref} className={`inline-block mt-8 px-7 py-3 bg-black text-white ${mono} text-xs tracking-widest uppercase`}>
-              Start your brain
-            </a>
+            {/* StartButton: a phone gets the send-it-to-my-laptop sheet, never sign-up */}
+            <StartButton from="invite_fallback" label="Start your brain" className={`inline-block mt-8 px-7 py-3 bg-black text-white ${mono} text-xs tracking-widest uppercase`} />
           </>
         ) : (
           <>
@@ -113,10 +111,9 @@ export default async function InvitePage({ params, searchParams }: { params: { c
               href={`${APP_ORIGIN}/create-account?invite=${encodeURIComponent(code)}&src=${qr ? "site_invite_qr" : "site_invite"}`}
               label={info.club || info.sponsor ? "Join xyra" : "Accept invite"}
               qr={qr}
-              // Phones get the email-me-the-link form on org codes (clubs, partners like QUWA Labs);
-              // a friend's invite keeps its one button.
-              phoneAtFirst={info.org ? phoneUa : false}
-              phoneForm={!!info.org}
+              // Phones always get the email-me-the-link form (xyra is set up on a laptop):
+              // friend's invites, clubs and partners alike.
+              phoneAtFirst={phoneUa}
               cap={100 + bonus}
             />
             <p className={`${body} text-sm text-black/40 mt-6 leading-relaxed`}>

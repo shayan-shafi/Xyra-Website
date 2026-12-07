@@ -4,7 +4,8 @@
 //   laptop → "Join xyra" straight to app sign-up with the code
 //   phone  → the "send it to my laptop" email form, the code riding on the
 //            emailed link; no "start on this phone anyway" (xyra is set up on
-//            a laptop, the phone app comes after)
+//            a laptop, the phone app comes after). Every code: a friend's
+//            invite too (2026-12-07; it used to keep its one button on phones).
 // Events (first-party, /api/analytics; device is added by the server):
 //   invite_view        once per session per code; qr = came from a flyer QR (?s=qr)
 //   invite_join_click  the laptop button
@@ -24,7 +25,6 @@ export default function InviteCta({
   label,
   qr,
   phoneAtFirst,
-  phoneForm,
   cap,
 }: {
   code: string;
@@ -33,13 +33,11 @@ export default function InviteCta({
   qr: boolean;
   /** The server's read of the user agent, so a phone never flashes the laptop button. */
   phoneAtFirst: boolean;
-  /** Phones get the email form (org codes); false = one button everywhere (a friend's invite). */
-  phoneForm: boolean;
   /** Free memories with this code (200 for QUWA). */
   cap: number;
 }) {
   const [phone, setPhone] = useState(phoneAtFirst);
-  useEffect(() => setPhone(phoneForm && (phoneAtFirst || isPhone())), [phoneAtFirst, phoneForm]);
+  useEffect(() => setPhone(phoneAtFirst || isPhone()), [phoneAtFirst]);
   useEffect(() => {
     trackOncePerSession(`invite_view:${code}`, "invite_view", { code, qr });
   }, [code, qr]);

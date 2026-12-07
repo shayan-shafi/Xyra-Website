@@ -18,7 +18,6 @@ import { TOKEN_RE, appSignupUrl, handoffAttribution, isPhoneUserAgent, type Hand
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "xyra", robots: { index: false, follow: false } };
 
-const MONO = "font-[family-name:var(--font-jetbrains)]";
 
 export default async function HandoffLink({
   params,
@@ -77,12 +76,7 @@ export default async function HandoffLink({
         <p className="mt-4 font-[family-name:var(--font-eb-garamond)] text-lg leading-snug text-black/60">
           xyra is built for a bigger screen. the same email is in your inbox there, and the link works the same.
         </p>
-        <a
-          href={target}
-          className={`${MONO} mt-10 inline-block text-xs text-black/55 underline underline-offset-4 decoration-black/25`}
-        >
-          start on this phone anyway
-        </a>
+        {/* no "start on this phone anyway" (2026-12-07): sign-up only happens on a laptop */}
       </div>
     </main>
   );

@@ -4,7 +4,8 @@
 // Every "start your brain" on the site. On a laptop it's a plain link to app
 // sign-up (the href, so it works before JS too). On a phone it opens the
 // "send it to my laptop" sheet instead: one email field, and we email the
-// link (src/lib/handoff.ts). "start on this phone anyway" stays one tap away.
+// link (src/lib/handoff.ts). No "start on this phone anyway" (2026-12-07):
+// sign-up only ever happens on a laptop, the phone app comes after.
 //
 // `from` names the button (site_<from> on the app side, cta_location here).
 
@@ -195,7 +196,7 @@ export function HandoffForm({
   intro,
   submitLabel = "send it to my laptop",
   invite,
-  allowPhone = true,
+  allowPhone = false,
   sans = false,
 }: {
   from: string;
@@ -208,7 +209,7 @@ export function HandoffForm({
   submitLabel?: string;
   /** An invite page's code (xyra.dev/invite/QUWA): rides on the emailed link so the bonus lands. */
   invite?: string;
-  /** false = no "start on this phone anyway" (the invite page sends phones to the laptop, full stop). */
+  /** true = show "start on this phone anyway". Off everywhere since 2026-12-07: phones go to the laptop, full stop. */
   allowPhone?: boolean;
   /** The new look (Schibsted, big rounded button), for pages built in the how-it-works kit (/x). */
   sans?: boolean;
