@@ -1,4 +1,6 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
+import { accountCode, withCode } from "@/lib/codeSource";
+import { loadCodesByUser } from "@/lib/codeRedemptions";
 import { aiTokensOnly, isWidgetToken } from "@/lib/agentTokens";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -31,11 +33,13 @@ function waitlistSource(w: WaitlistTouch): string | null {
   if (src !== "direct") return src;
   return w.referred_by ? "referral · code" : null;
 }
-function accountSource(meta: Record<string, unknown> | undefined, provider: string | null, wl: WaitlistTouch | undefined): string {
+// A code they came in with (sign-up link or redeemed in the app) replaces
+// direct / unknown: "invite · CODE" (src/lib/codeSource.ts).
+function accountSource(meta: Record<string, unknown> | undefined, provider: string | null, wl: WaitlistTouch | undefined, code: string | null): string {
   const a = accountAttribution(meta, provider);
-  if (a.fromSite) return normalizeSource(a.first.utm_source, a.first.ref, { utmMedium: a.first.utm_medium });
+  if (a.fromSite) return withCode(normalizeSource(a.first.utm_source, a.first.ref, { utmMedium: a.first.utm_medium }), code);
   const fromWaitlist = wl ? waitlistSource(wl) : null;
-  return fromWaitlist ?? `unknown · ${a.unknownReason}`;
+  return withCode(fromWaitlist ?? `unknown · ${a.unknownReason}`, code);
 }
 
 // Data layer for the admin Users tab — the alpha roster.
@@ -368,6 +372,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     activationView,
     boardFilingRows,
     stripeSubs,
+    codesByUser,
   ] = await Promise.all([
     // Alpha scale: one page of up to 1000 auth users.
     app.auth.admin
@@ -457,6 +462,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       console.error("users/stripe subscriptions:", e);
       return null;
     }),
+    loadCodesByUser(),
   ]);
   // The iPhone widget key lives in agent_tokens too; it is not an AI and its refreshes are not use.
   const agentTokenRows = aiTokensOnly(allAgentTokenRows);
@@ -763,7 +769,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       waitlistedAt: wl?.created_at ?? null,
       alphaStatus: wl?.alpha_status ?? null,
       alphaInvitedAt: wl?.alpha_invited_at ?? null,
-      source: accountSource(u.user_metadata, provider, wl),
+      source: accountSource(u.user_metadata, provider, wl, accountCode(u.user_metadata, id, codesByUser)),
       adminNotes: wl?.admin_notes ?? null,
       act: buildActivation(
         activationView?.get(id),

@@ -9,6 +9,8 @@ import { accountAttribution, type AccountAttribution } from "@/lib/classifySourc
 import { fetchActivation, type ActivationRow } from "../analytics/activation";
 import { previousWindow } from "../analytics/metrics";
 import { accountSourceKey } from "../analytics/sources";
+import { accountCode, codeFromEvent, withCode } from "@/lib/codeSource";
+import { loadCodesByUser } from "@/lib/codeRedemptions";
 import { buildPath, type AccountFlags, type PathFunnel, type PathKey } from "./steps";
 import { isExcluded, isHidden, isHiddenVisitor } from "@/lib/teamAccounts";
 import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
@@ -215,15 +217,17 @@ const firstBy = <T extends { user_id: string; created_at: string }>(rows: T[], k
   return m;
 };
 
-function sourceOf(u: AuthUser): { source: Source; attr: Attribution; a: AccountAttribution } {
+function sourceOf(u: AuthUser, codes: ReadonlyMap<string, string>): { source: Source; attr: Attribution; a: AccountAttribution; code: string | null } {
   const meta = u.user_metadata ?? {};
+  // The code they came in with: on the sign-up link, or redeemed in the app (src/lib/codeSource.ts).
+  const code = accountCode(meta, u.id, codes);
   const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
   const a = accountAttribution(meta, provider);
   const attr = (meta.signup_attribution && typeof meta.signup_attribution === "object" ? meta.signup_attribution : {}) as Attribution;
-  if (a.handoff) return { source: "handoff", attr, a };
-  if (a.fromSite) return { source: "site", attr, a };
-  if (meta.invite_code) return { source: "invite", attr, a };
-  return { source: "unknown", attr, a };
+  if (a.handoff) return { source: "handoff", attr, a, code };
+  if (a.fromSite) return { source: "site", attr, a, code };
+  if (code) return { source: "invite", attr, a, code };
+  return { source: "unknown", attr, a, code };
 }
 
 // Read-only and fine a few minutes stale: each range is re-read at most every
@@ -281,7 +285,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     if (e.utm_content && !visitorCreative.has(e.visitor_id)) {
       visitorCreative.set(e.visitor_id, { content: e.utm_content, source: e.utm_source, campaign: e.utm_campaign });
     }
-    if (!visitorUntagged.has(e.visitor_id)) visitorUntagged.set(e.visitor_id, eventSource(e));
+    if (!visitorUntagged.has(e.visitor_id)) visitorUntagged.set(e.visitor_id, withCode(eventSource(e), codeFromEvent(e)));
     if (e.event_name === "pageview") pageviewVisitors.add(e.visitor_id);
     else if (e.event_name === "cta_click") {
       const k = startKind(e);
@@ -305,7 +309,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
 
   // ── app ────────────────────────────────────────────────────────────────
   const appConnected = !!supabaseAppAdmin;
-  let accounts: (AuthUser & { source: Source; attr: Attribution; a: AccountAttribution; internal: boolean })[] = [];
+  let accounts: (AuthUser & { source: Source; attr: Attribution; a: AccountAttribution; code: string | null; internal: boolean })[] = [];
   let prevAccounts: AuthUser[] = [];
   const tokenAt = activation?.aiAt ?? new Map<string, string>();
   let integrationAt = new Map<string, string>();
@@ -314,7 +318,8 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
 
   if (supabaseAppAdmin) {
     const app = supabaseAppAdmin;
-    const [integrations, pevents, subs] = await Promise.all([
+    const [codesByUser, integrations, pevents, subs] = await Promise.all([
+      loadCodesByUser(),
       fetchAll<{ user_id: string; created_at: string }>(
         (from, to) => app.from("user_integrations").select("user_id, created_at").range(from, to),
         "funnel/user_integrations",
@@ -337,7 +342,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     accounts = users
       .filter((u) => inWindow(u.created_at, w) && !isHidden(u.email, hidden, u.id))
       .map((u) => {
-        return { ...u, ...sourceOf(u), internal: isExcluded(u.email, hidden, u.id) };
+        return { ...u, ...sourceOf(u, codesByUser), internal: isExcluded(u.email, hidden, u.id) };
       })
       .filter((u) => includeInternal || !u.internal)
       .sort((a, b) => b.created_at.localeCompare(a.created_at));
@@ -557,7 +562,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   }
   for (const u of siteAccounts) {
     const r = rowForTagged(u.attr.utm_content, u.attr.utm_source, u.attr.utm_campaign, u.a.visitorId, () =>
-      normalizeSource(u.a.first.utm_source, u.a.first.ref, { utmMedium: u.a.first.utm_medium }),
+      withCode(normalizeSource(u.a.first.utm_source, u.a.first.ref, { utmMedium: u.a.first.utm_medium }), u.code),
     );
     const reached = reachedOf(u);
     r.accounts++;
@@ -580,7 +585,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       email: u.email ?? "",
       createdAt: u.created_at,
       source: u.source,
-      sourceKey: accountSourceKey(u.a),
+      sourceKey: withCode(accountSourceKey(u.a), u.code),
       unknownReason: u.a.unknownReason,
       creative: u.attr.utm_content ?? null,
       reached,
