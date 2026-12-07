@@ -9,6 +9,8 @@ import { chunk, fetchAll, fetchAllParallel, mapLimit } from "@/lib/fetchAll";
 import { cached } from "@/lib/ttlCache";
 import { hidesNobody, isExcluded, isHiddenVisitor, type HiddenScope } from "@/lib/teamAccounts";
 import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
+import { accountCode, codeFromEvent, codeFromPath, withCode } from "@/lib/codeSource";
+import { loadCodesByUser } from "@/lib/codeRedemptions";
 import type { User } from "@supabase/supabase-js";
 
 // PostgREST caps every response at max-rows (1000): reads page through with
@@ -651,6 +653,9 @@ async function accountRows(): Promise<{ rows: AccountRow[]; hidden: HiddenScope 
     if (data.users.length < 1000) break;
   }
   const hidden = await hiddenScope(hiddenList, users, { visitors: true });
+  // Codes redeemed in the app (the "have a code?" box, or later), for people
+  // whose sign-up didn't carry one (src/lib/codeSource.ts).
+  const codesByUser = await loadCodesByUser();
   const rows: AccountRow[] = [];
   {
     for (const u of users) {
@@ -659,7 +664,7 @@ async function accountRows(): Promise<{ rows: AccountRow[]; hidden: HiddenScope 
       const meta = (u.user_metadata ?? {}) as Record<string, unknown>;
       const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
       const a = accountAttribution(meta, provider);
-      const invite = typeof meta.invite_code === "string" ? (meta.invite_code as string) : null;
+      const invite = accountCode(meta, u.id, codesByUser);
       rows.push({
         user_id: u.id,
         visitor_id: a.visitorId ?? (a.fromSite ? `${ACCOUNT_VISITOR}${u.id}` : null),
@@ -935,7 +940,8 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     if (visitorFirstSource[e.visitor_id]) continue;
     const ref = referrerDomain(e.referrer);
     const x = eventExtras(e);
-    const src = normalizeSource(e.utm_source, ref, { ...x, utmMedium: e.utm_medium });
+    // Landed on xyra.dev/invite/CODE (or /ref/CODE) with nothing else: the code is the source.
+    const src = withCode(normalizeSource(e.utm_source, ref, { ...x, utmMedium: e.utm_medium }), codeFromEvent(e));
     visitorFirstSource[e.visitor_id] = src;
     visitorFirstPaid[e.visitor_id] = classifySource({ utmSource: e.utm_source, utmMedium: e.utm_medium, referrer: ref, ...x }).paid;
     // Raw tags behind the visitors this window counts (not every visitor ever).
@@ -952,9 +958,9 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   // tracked visits (exactly what the visitors column used), else its own
   // first-touch tags. Accounts with no site attribution go to "unknown".
   const accountSource = (w: AccountRow): string => {
-    if (w.visitor_id === null) return "unknown";
-    if (w.joined && visitorFirstSource[w.visitor_id]) return visitorFirstSource[w.visitor_id];
-    return normalizeSource(w.first_utm_source, w.first_referrer, { utmMedium: w.first_utm_medium });
+    if (w.visitor_id === null) return withCode("unknown", w.first_ref_code);
+    if (w.joined && visitorFirstSource[w.visitor_id]) return withCode(visitorFirstSource[w.visitor_id], w.first_ref_code);
+    return withCode(normalizeSource(w.first_utm_source, w.first_referrer, { utmMedium: w.first_utm_medium }), w.first_ref_code);
   };
   // Was the account's first touch a paid click? Same signal as the visitors column.
   const accountPaid = (w: AccountRow): boolean => {
@@ -972,7 +978,16 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     if (isActivated(w)) sourceActivated[src] = (sourceActivated[src] ?? 0) + 1;
     (sourceRaw[src] ??= new Set()).add(rawLabelOf(w.first_utm_source, w.first_referrer, null));
   }
-  const untracked = realWaitlist.filter(w => w.visitor_id === null);
+  // No site visit but a code (typed in the app, or an invite link opened on the
+  // phone app): the code's own row, outside conversion like "unknown".
+  for (const w of realWaitlist) {
+    if (w.visitor_id !== null || !w.first_ref_code) continue;
+    const src = accountSource(w);
+    sourceSignups[src] = (sourceSignups[src] ?? 0) + 1;
+    if (isActivated(w)) sourceActivated[src] = (sourceActivated[src] ?? 0) + 1;
+    (sourceRaw[src] ??= new Set()).add(`code ${w.first_ref_code}, no site visit`);
+  }
+  const untracked = realWaitlist.filter(w => w.visitor_id === null && !w.first_ref_code);
   if (untracked.length > 0) {
     // Not in conversion (no visit to convert from): its own row so totals add up.
     sourceSignups.unknown = untracked.length;
@@ -1184,11 +1199,11 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
 
   function toMarketingTouch(t: CampaignTouch): MarketingTouch {
     return {
-      source: normalizeSource(t.utm_source, t.referrer_domain, { clickIds: t.click_ids, inApp: t.in_app, utmMedium: t.utm_medium }),
+      source: withCode(normalizeSource(t.utm_source, t.referrer_domain, { clickIds: t.click_ids, inApp: t.in_app, utmMedium: t.utm_medium }), t.ref_code ?? codeFromPath(t.landing_path)),
       medium: t.utm_medium,
       campaign: t.utm_campaign,
       content: t.utm_content,
-      refCode: t.ref_code,
+      refCode: t.ref_code ?? codeFromPath(t.landing_path),
     };
   }
 
