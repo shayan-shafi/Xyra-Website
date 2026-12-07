@@ -12,6 +12,9 @@
 // A phone on an invite page (xyra.dev/invite/<CODE>, e.g. the QUWA Labs flyer
 // QR) leaves its code on the row (invite_code, 2026-12-02), so the link opens
 // sign-up with ?invite=<CODE> and the code's bonus memories still land.
+// A phone on a shared node's invite (app.xyra.dev/join/<token>, 2026-12-07)
+// leaves the node's token too (node_token), so the link opens sign-up with
+// &node=<token> and the new account joins the node at its first load.
 //
 // Email copy lives here. Shayan approves any change to it before it ships.
 
@@ -22,6 +25,13 @@ import { APP_ORIGIN, SITE_URL } from "@/lib/site";
 import { SIGNUP_ATTRIBUTION_KEYS, isUuid, signupAttributionParams } from "@/lib/classifySource";
 
 export const TOKEN_RE = /^[A-Za-z0-9_-]{20,64}$/;
+/** A shared node's invite token (app side: spaceTokenFrom): 32 hex chars. */
+export const NODE_TOKEN_RE = /^[a-f0-9]{32}$/;
+
+export function cleanNodeToken(raw: unknown): string | null {
+  const t = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+  return NODE_TOKEN_RE.test(t) ? t : null;
+}
 
 export function newToken(): string {
   return randomBytes(24).toString("base64url"); // 32 chars
@@ -44,6 +54,7 @@ export type HandoffRow = {
   claimed_at: string | null;
   unsubscribed_at: string | null;
   invite_code?: string | null;
+  node_token?: string | null;
 };
 
 /** Which email in the sequence: 1 = the link, 2 = day-1 reminder, 3 = day-3 last one. */
@@ -66,18 +77,20 @@ export function stopLinkFor(token: string): string {
 
 /**
  * Where /l/<token> sends a laptop: app sign-up, carrying the token, the invite
- * code it was sent from, the visit's UTM tags (last touch, as stored on the
+ * code it was sent from, the shared node it was asked into, the visit's UTM tags (last touch, as stored on the
  * row) and the phone visit's first-touch params (ft_*, ft_vid, lt_ref; see
  * handoffAttribution).
  */
 export function appSignupUrl(
-  row: Pick<HandoffRow, "token" | "first_utm_source" | "first_utm_medium" | "first_utm_campaign" | "first_utm_content" | "invite_code">,
+  row: Pick<HandoffRow, "token" | "first_utm_source" | "first_utm_medium" | "first_utm_campaign" | "first_utm_content" | "invite_code" | "node_token">,
   n: string | null,
   firstTouch: [string, string][] = [],
 ): string {
   const p = new URLSearchParams({ src: "site_handoff", h: row.token });
   if (n) p.set("he", n);
   if (row.invite_code) p.set("invite", row.invite_code);
+  const node = cleanNodeToken(row.node_token);
+  if (node) p.set("node", node);
   const utm: [string, string | null][] = [
     ["utm_source", row.first_utm_source],
     ["utm_medium", row.first_utm_medium],

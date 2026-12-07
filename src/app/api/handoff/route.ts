@@ -3,15 +3,19 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isValidEmail } from "@/lib/emailValidation";
 import { clipStr, pickFirstTouch, safeVisitorId } from "@/lib/waitlistShared";
 import { sendXConversion } from "@/lib/xConversions";
-import { cleanAttribution, newToken, rememberEmailId, sendHandoffEmail } from "@/lib/handoff";
+import { cleanAttribution, cleanNodeToken, newToken, rememberEmailId, sendHandoffEmail } from "@/lib/handoff";
 import { cleanInviteCode } from "@/lib/appInvite";
+import { appCors } from "@/lib/appCors";
 
 // POST /api/handoff — "send it to my laptop" (see src/lib/handoff.ts).
-// Body: { email, visitor_id?, first_touch?, attribution?, x?, invite? }
+// Body: { email, visitor_id?, first_touch?, attribution?, x?, invite?, node? }
 // attribution = the sign-up link params the phone would have used (ft_*,
 // ft_vid, lt_ref); /l/<token> puts them on the laptop's link.
 // invite = the code of the invite page it was sent from (xyra.dev/invite/QUWA):
 // kept on the row so the emailed link opens sign-up with it (2026-12-02).
+// node = a shared node's invite token, sent by app.xyra.dev/join/<token> on a
+// phone (2026-12-07, hence the CORS): the emailed link opens sign-up with
+// &node=<token> and the new account joins the node.
 //
 // New email → row + email #1 + X "Sign up" conversion (consent-gated).
 // Same email again → the same link re-sent as email #1, and the reminder
@@ -19,7 +23,17 @@ import { cleanInviteCode } from "@/lib/appInvite";
 
 const RESEND_GAP_MS = 2 * 60 * 1000;
 
+export async function OPTIONS(request: Request) {
+  return new NextResponse(null, { status: 204, headers: appCors(request) });
+}
+
 export async function POST(request: Request) {
+  const res = await handle(request);
+  for (const [k, v] of Object.entries(appCors(request))) res.headers.set(k, v);
+  return res;
+}
+
+async function handle(request: Request): Promise<NextResponse> {
   try {
     const db = supabaseAdmin;
     if (!db) return NextResponse.json({ error: "not configured" }, { status: 503 });
@@ -31,6 +45,7 @@ export async function POST(request: Request) {
     if (!raw || !isValidEmail(raw)) return NextResponse.json({ error: "that email doesn't look right" }, { status: 400 });
     const email = raw.toLowerCase();
     const invite = body.invite ? cleanInviteCode(String(body.invite)) : null;
+    const node = cleanNodeToken(body.node);
 
     const { data: existing, error: lookupErr } = await db
       .from("handoff_requests")
@@ -48,6 +63,7 @@ export async function POST(request: Request) {
       const last = existing.last_email_at ? Date.parse(existing.last_email_at) : 0;
       const code = invite ?? (existing.invite_code as string | null) ?? null;
       if (invite && invite !== existing.invite_code) await db.from("handoff_requests").update({ invite_code: invite }).eq("id", existing.id);
+      if (node) await rememberNode(db, existing.id, node);
       if (now.getTime() - last < RESEND_GAP_MS) return NextResponse.json({ ok: true, resent: false });
       const sent = await sendHandoffEmail(1, email, existing.token, code);
       if (!sent) return NextResponse.json({ error: "couldn't send the email, try again" }, { status: 502 });
@@ -79,6 +95,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "something went wrong" }, { status: 500 });
     }
 
+    // Before the email: the link in it reads the row when it's opened.
+    if (node) await rememberNode(db, row.id, node);
     const sent = await sendHandoffEmail(1, email, token, invite);
     if (!sent) {
       // No email went, so no row: they can simply try again.
@@ -109,6 +127,17 @@ async function rememberAttribution(db: NonNullable<typeof supabaseAdmin>, rowId:
   try {
     const { error } = await db.from("handoff_requests").update({ attribution }).eq("id", rowId);
     if (error) console.error("handoff: attribution not saved (column missing?)", error.message);
+  } catch {
+    /* never in the way */
+  }
+}
+
+/** Its own write too: a database without node_token yet
+ *  (supabase/migrations/2026-12-07-handoff-node.sql) still sends the link. */
+async function rememberNode(db: NonNullable<typeof supabaseAdmin>, rowId: number, node: string): Promise<void> {
+  try {
+    const { error } = await db.from("handoff_requests").update({ node_token: node }).eq("id", rowId);
+    if (error) console.error("handoff: node token not saved (column missing?)", error.message);
   } catch {
     /* never in the way */
   }
