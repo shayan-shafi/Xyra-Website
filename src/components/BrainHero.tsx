@@ -117,6 +117,12 @@ export default function BrainHero() {
             {/* any other mcp agent connects with a token (Settings → agents → connect an agent) */}
             <span className="text-[#8e8c88]">+ more</span>
           </motion.div>
+
+          {/* who backs it */}
+          <motion.p {...rise(0.36)} className="mt-3 flex items-center gap-x-4 text-[14px]">
+            <span className="text-[#8e8c88]">backed by</span>
+            <span>not yet ventures</span>
+          </motion.p>
         </div>
 
         {/* the laptop, the animation on its own */}
