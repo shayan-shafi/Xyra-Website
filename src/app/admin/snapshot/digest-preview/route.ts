@@ -50,7 +50,7 @@ export async function GET(request: Request) {
 
   const body = asText
     ? `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(built.subject)}</title></head><body style="margin:0;background:#f7f6f3;">${bar}<pre style="margin:0;padding:16px;font-family:ui-monospace,Menlo,Consolas,monospace;font-size:13px;line-height:19px;color:#161616;white-space:pre-wrap;">${esc(built.text)}</pre></body></html>`
-    : built.html.replace(/<body([^>]*)>/, `<body$1>${bar}`);
+    : built.html.replace(/<body([^>]*)>/, (_m, attrs: string) => `<body${attrs}>${bar}`) // a function: "$140" in the subject must not read as $1;
 
   return new NextResponse(body, {
     headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" },

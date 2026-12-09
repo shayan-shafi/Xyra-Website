@@ -122,7 +122,7 @@ export function buildDailyDigest(input: DailyDigestInput): BuiltDigest {
   const prevName = `last ${weekday(s.prevWindow.fromDay)}`;
   const v = (k: KpiKey) => fmtKpi(k, s.kpis[k].value, s.currency);
 
-  const subject = `xyra daily · ${dayLabel(day)} · ${v("visitors")} visitors, ${v("accounts")} accounts${input.demo ? " [sample]" : ""}`;
+  const subject = `xyra daily · ${dayLabel(day)} · ${v("visitors")} visitors, ${v("accounts")} ${v("accounts") === "1" ? "account" : "accounts"}${input.demo ? " [sample]" : ""}`;
   const meta = `Yesterday, Chicago time · changes vs ${dayLabel(s.prevWindow.fromDay)} (same weekday last week)`;
 
   const rows: string[] = [];
@@ -212,7 +212,7 @@ export function buildWeeklyDigest(input: WeeklyDigestInput): BuiltDigest {
   const prevLabel = s.prevWindow.label;
   const acc = s.kpis.accounts;
   const accDelta = kpiDelta("accounts", acc, s.currency);
-  const subject = `xyra weekly · ${label} · ${fmtKpi("accounts", acc.value)} accounts${accDelta.text && accDelta.text !== "no change" ? ` (${accDelta.text.replace(/ \(.*\)$/, "")})` : ""} · ${fmtKpi("mrr", s.kpis.mrr.value, s.currency)} MRR${input.demo ? " [sample]" : ""}`;
+  const subject = `xyra weekly · ${label} · ${fmtKpi("accounts", acc.value)} ${acc.value === 1 ? "account" : "accounts"}${accDelta.text && accDelta.text !== "no change" ? ` (${accDelta.text.replace(/ \(.*\)$/, "")})` : ""} · ${fmtKpi("mrr", s.kpis.mrr.value, s.currency)} MRR${input.demo ? " [sample]" : ""}`;
   const meta = `Mon–Sun, Chicago time · changes vs ${prevLabel}`;
 
   const rows: string[] = [];
