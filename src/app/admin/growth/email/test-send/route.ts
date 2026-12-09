@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { tagEmailHtml, tagEmailText } from "@/lib/emailLinkTags";
 import { resend } from "@/lib/resend";
 import { isAdminRequest } from "@/lib/adminApiAuth";
 import { getGrowthTemplate, resolveSenderFrom } from "@/lib/growthEmailTemplates";
@@ -84,8 +85,10 @@ export async function POST(request: Request) {
   const resolved = resolveSenderFrom({ templateId, values, fallbackAddress: fromConfigured, requireWhitelistedPlainAddress: false });
   const from = resolved.from ?? fromConfigured;
   const subject = `[TEST] ${subjectOverride ?? tpl.buildSubject(values)}`;
-  const html = tpl.buildHtml(values, sections);
-  const text = tpl.buildText(values, sections);
+  // Same link tags as the real send (src/lib/emailLinkTags.ts).
+  const tag = { campaign: `test-${templateId}` };
+  const html = tagEmailHtml(tpl.buildHtml(values, sections), tag);
+  const text = tagEmailText(tpl.buildText(values, sections), tag);
 
   const { error } = await resend.emails.send({
     from,
