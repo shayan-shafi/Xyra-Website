@@ -1,6 +1,6 @@
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { accountCode, withCode } from "@/lib/codeSource";
-import { loadCodesByUser } from "@/lib/codeRedemptions";
+import { loadCodeOwners, loadCodesByUser } from "@/lib/codeRedemptions";
 import { aiTokensOnly, isWidgetToken } from "@/lib/agentTokens";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -35,11 +35,11 @@ function waitlistSource(w: WaitlistTouch): string | null {
 }
 // A code they came in with (sign-up link or redeemed in the app) replaces
 // direct / unknown: "invite · CODE" (src/lib/codeSource.ts).
-function accountSource(meta: Record<string, unknown> | undefined, provider: string | null, wl: WaitlistTouch | undefined, code: string | null): string {
+function accountSource(meta: Record<string, unknown> | undefined, provider: string | null, wl: WaitlistTouch | undefined, code: string | null, owners?: ReadonlyMap<string, string>): string {
   const a = accountAttribution(meta, provider);
-  if (a.fromSite) return withCode(normalizeSource(a.first.utm_source, a.first.ref, { utmMedium: a.first.utm_medium }), code);
+  if (a.fromSite) return withCode(normalizeSource(a.first.utm_source, a.first.ref, { utmMedium: a.first.utm_medium }), code, owners);
   const fromWaitlist = wl ? waitlistSource(wl) : null;
-  return withCode(fromWaitlist ?? `unknown · ${a.unknownReason}`, code);
+  return withCode(fromWaitlist ?? `unknown · ${a.unknownReason}`, code, owners);
 }
 
 // Data layer for the admin Users tab — the alpha roster.
@@ -464,6 +464,8 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     }),
     loadCodesByUser(),
   ]);
+  // Whose code (a person's invite code → their first name): "invite · CODE (Name)".
+  const codeOwners = await loadCodeOwners(authUsers);
   // The iPhone widget key lives in agent_tokens too; it is not an AI and its refreshes are not use.
   const agentTokenRows = aiTokensOnly(allAgentTokenRows);
   const tokenCreatedRows = aiTokensOnly(allTokenCreatedRows);
@@ -769,7 +771,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
       waitlistedAt: wl?.created_at ?? null,
       alphaStatus: wl?.alpha_status ?? null,
       alphaInvitedAt: wl?.alpha_invited_at ?? null,
-      source: accountSource(u.user_metadata, provider, wl, accountCode(u.user_metadata, id, codesByUser)),
+      source: accountSource(u.user_metadata, provider, wl, accountCode(u.user_metadata, id, codesByUser), codeOwners),
       adminNotes: wl?.admin_notes ?? null,
       act: buildActivation(
         activationView?.get(id),

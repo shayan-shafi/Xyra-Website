@@ -10,7 +10,7 @@ import { fetchActivation, type ActivationRow } from "../analytics/activation";
 import { previousWindow } from "../analytics/metrics";
 import { accountSourceKey } from "../analytics/sources";
 import { accountCode, codeFromEvent, withCode } from "@/lib/codeSource";
-import { loadCodesByUser } from "@/lib/codeRedemptions";
+import { loadCodeOwners, loadCodesByUser } from "@/lib/codeRedemptions";
 import { buildPath, type AccountFlags, type PathFunnel, type PathKey } from "./steps";
 import { isExcluded, isHidden, isHiddenVisitor } from "@/lib/teamAccounts";
 import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
@@ -255,7 +255,11 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   // Hidden people are in no step, even with "Show team" on: their accounts,
   // their visits (visitor ids joined through sign-up attribution and handoff
   // rows) and their phone-link requests are dropped here.
-  const hidden = await hiddenScope(hiddenList, users, { visitors: true });
+  // Whose code (a person's invite code → their first name), for "invite · CODE (Name)".
+  const [hidden, codeOwners] = await Promise.all([
+    hiddenScope(hiddenList, users, { visitors: true }),
+    supabaseAppAdmin ? loadCodeOwners(users) : Promise.resolve(new Map<string, string>()),
+  ]);
   const fetched = allFetched.filter((e) => !isHiddenVisitor(hidden, e.visitor_id));
   const handoffs = allHandoffs.filter(
     (h) => !isHiddenVisitor(hidden, h.visitor_id) && !isHidden(h.email, hidden) && !(h.token && hidden.handoffTokens.has(h.token)),
@@ -285,7 +289,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     if (e.utm_content && !visitorCreative.has(e.visitor_id)) {
       visitorCreative.set(e.visitor_id, { content: e.utm_content, source: e.utm_source, campaign: e.utm_campaign });
     }
-    if (!visitorUntagged.has(e.visitor_id)) visitorUntagged.set(e.visitor_id, withCode(eventSource(e), codeFromEvent(e)));
+    if (!visitorUntagged.has(e.visitor_id)) visitorUntagged.set(e.visitor_id, withCode(eventSource(e), codeFromEvent(e), codeOwners));
     if (e.event_name === "pageview") pageviewVisitors.add(e.visitor_id);
     else if (e.event_name === "cta_click") {
       const k = startKind(e);
@@ -562,7 +566,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   }
   for (const u of siteAccounts) {
     const r = rowForTagged(u.attr.utm_content, u.attr.utm_source, u.attr.utm_campaign, u.a.visitorId, () =>
-      withCode(normalizeSource(u.a.first.utm_source, u.a.first.ref, { utmMedium: u.a.first.utm_medium }), u.code),
+      withCode(normalizeSource(u.a.first.utm_source, u.a.first.ref, { utmMedium: u.a.first.utm_medium }), u.code, codeOwners),
     );
     const reached = reachedOf(u);
     r.accounts++;
@@ -585,7 +589,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       email: u.email ?? "",
       createdAt: u.created_at,
       source: u.source,
-      sourceKey: withCode(accountSourceKey(u.a), u.code),
+      sourceKey: withCode(accountSourceKey(u.a), u.code, codeOwners),
       unknownReason: u.a.unknownReason,
       creative: u.attr.utm_content ?? null,
       reached,

@@ -34,3 +34,10 @@ test("an account's code: sign-up code first, else the earliest redemption", () =
   assert.equal(accountCode({}, "u2", codes), "QUWA");
   assert.equal(accountCode({}, "u3", codes), null);
 });
+
+test("a person's own code shows their name", () => {
+  const owners = new Map([["3GEWT7", "Shayan"]]);
+  assert.equal(withCode("direct", "3gewt7", owners), "invite · 3GEWT7 (Shayan)");
+  assert.equal(withCode("unknown", "QUWA", owners), "invite · QUWA");
+  assert.equal(withCode("instagram", "3GEWT7", owners), "instagram");
+});
