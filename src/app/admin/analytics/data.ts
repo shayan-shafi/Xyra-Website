@@ -11,7 +11,7 @@ import { mondayOf } from "@/lib/kpiWindows";
 import { hidesNobody, isExcluded, isHiddenVisitor, type HiddenScope } from "@/lib/teamAccounts";
 import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
 import { accountCode, codeFromEvent, codeFromPath, withCode } from "@/lib/codeSource";
-import { loadCodesByUser } from "@/lib/codeRedemptions";
+import { loadCodeOwners, loadCodesByUser } from "@/lib/codeRedemptions";
 import type { User } from "@supabase/supabase-js";
 
 // PostgREST caps every response at max-rows (1000): reads page through with
@@ -643,10 +643,10 @@ type AccountRow = WaitlistRow & {
 // and the previous window.
 // Also returns the hidden people widened to their site visitor ids, so their
 // own visits leave the traffic numbers too (hiddenScope, src/lib/hiddenPeople.ts).
-async function accountRows(): Promise<{ rows: AccountRow[]; hidden: HiddenScope }> {
+async function accountRows(): Promise<{ rows: AccountRow[]; hidden: HiddenScope; owners: Map<string, string> }> {
   const app = supabaseAppAdmin;
   const hiddenList = await loadHiddenPeople();
-  if (!app) return { rows: [], hidden: await hiddenScope(hiddenList, [], { visitors: true }) };
+  if (!app) return { rows: [], hidden: await hiddenScope(hiddenList, [], { visitors: true }), owners: new Map() };
   const users: User[] = [];
   for (let page = 1; ; page++) {
     const { data, error } = await app.auth.admin.listUsers({ page, perPage: 1000 });
@@ -660,7 +660,7 @@ async function accountRows(): Promise<{ rows: AccountRow[]; hidden: HiddenScope 
   const hidden = await hiddenScope(hiddenList, users, { visitors: true });
   // Codes redeemed in the app (the "have a code?" box, or later), for people
   // whose sign-up didn't carry one (src/lib/codeSource.ts).
-  const codesByUser = await loadCodesByUser();
+  const [codesByUser, owners] = await Promise.all([loadCodesByUser(), loadCodeOwners(users)]);
   const rows: AccountRow[] = [];
   {
     for (const u of users) {
@@ -688,7 +688,7 @@ async function accountRows(): Promise<{ rows: AccountRow[]; hidden: HiddenScope 
       });
     }
   }
-  return { rows: rows.sort((a, b) => a.created_at.localeCompare(b.created_at)), hidden };
+  return { rows: rows.sort((a, b) => a.created_at.localeCompare(b.created_at)), hidden, owners };
 }
 
 // ── Event loading ──────────────────────────────────────────────────────────
@@ -842,7 +842,7 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   const eventsPromise = opts.fullHistory
     ? eventsBetween(trackingStart, null)
     : loadEvents(prevWin?.startIso ?? rangeStart, rangeStart, rangeEnd, trackingStart, accountsPromise);
-  const [loadedEvents, { rows: allAccounts, hidden }, activation] = await Promise.all([eventsPromise, accountsAndHidden, fetchActivation()]);
+  const [loadedEvents, { rows: allAccounts, hidden, owners: codeOwners }, activation] = await Promise.all([eventsPromise, accountsAndHidden, fetchActivation()]);
   // A hidden person's own visits are not traffic either (their accounts are already out).
   const allEvents = hidesNobody(hidden) ? loadedEvents : loadedEvents.filter((e) => !isHiddenVisitor(hidden, e.visitor_id));
   const appConnected = !!supabaseAppAdmin;
@@ -946,7 +946,7 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     const ref = referrerDomain(e.referrer);
     const x = eventExtras(e);
     // Landed on xyra.dev/invite/CODE (or /ref/CODE) with nothing else: the code is the source.
-    const src = withCode(normalizeSource(e.utm_source, ref, { ...x, utmMedium: e.utm_medium }), codeFromEvent(e));
+    const src = withCode(normalizeSource(e.utm_source, ref, { ...x, utmMedium: e.utm_medium }), codeFromEvent(e), codeOwners);
     visitorFirstSource[e.visitor_id] = src;
     visitorFirstPaid[e.visitor_id] = classifySource({ utmSource: e.utm_source, utmMedium: e.utm_medium, referrer: ref, ...x }).paid;
     // Raw tags behind the visitors this window counts (not every visitor ever).
@@ -963,9 +963,9 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   // tracked visits (exactly what the visitors column used), else its own
   // first-touch tags. Accounts with no site attribution go to "unknown".
   const accountSource = (w: AccountRow): string => {
-    if (w.visitor_id === null) return withCode("unknown", w.first_ref_code);
-    if (w.joined && visitorFirstSource[w.visitor_id]) return withCode(visitorFirstSource[w.visitor_id], w.first_ref_code);
-    return withCode(normalizeSource(w.first_utm_source, w.first_referrer, { utmMedium: w.first_utm_medium }), w.first_ref_code);
+    if (w.visitor_id === null) return withCode("unknown", w.first_ref_code, codeOwners);
+    if (w.joined && visitorFirstSource[w.visitor_id]) return withCode(visitorFirstSource[w.visitor_id], w.first_ref_code, codeOwners);
+    return withCode(normalizeSource(w.first_utm_source, w.first_referrer, { utmMedium: w.first_utm_medium }), w.first_ref_code, codeOwners);
   };
   // Was the account's first touch a paid click? Same signal as the visitors column.
   const accountPaid = (w: AccountRow): boolean => {
@@ -1204,7 +1204,7 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
 
   function toMarketingTouch(t: CampaignTouch): MarketingTouch {
     return {
-      source: withCode(normalizeSource(t.utm_source, t.referrer_domain, { clickIds: t.click_ids, inApp: t.in_app, utmMedium: t.utm_medium }), t.ref_code ?? codeFromPath(t.landing_path)),
+      source: withCode(normalizeSource(t.utm_source, t.referrer_domain, { clickIds: t.click_ids, inApp: t.in_app, utmMedium: t.utm_medium }), t.ref_code ?? codeFromPath(t.landing_path), codeOwners),
       medium: t.utm_medium,
       campaign: t.utm_campaign,
       content: t.utm_content,

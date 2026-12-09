@@ -35,12 +35,18 @@ export function codeFromEvent(e: { path?: string | null; metadata?: Record<strin
   return codeFromPath(e.path) ?? cleanCode(e.metadata?.ref_code);
 }
 
-/** Source key with the code applied: direct / unknown (and "unknown · …") become "invite · CODE". */
-export function withCode(source: string, code: string | null | undefined): string {
+/**
+ * Source key with the code applied: direct / unknown (and "unknown · …") become
+ * "invite · CODE", or "invite · CODE (Name)" when the code is a person's own
+ * invite code (owners: CODE → their first name, from loadCodeOwners).
+ */
+export function withCode(source: string, code: string | null | undefined, owners?: ReadonlyMap<string, string> | null): string {
   const c = cleanCode(code);
   if (!c) return source;
   const channel = source.split(" · ")[0];
-  return channel === "direct" || channel === "unknown" ? `${CODE_CHANNEL} · ${c}` : source;
+  if (channel !== "direct" && channel !== "unknown") return source;
+  const owner = owners?.get(c);
+  return `${CODE_CHANNEL} · ${owner ? `${c} (${owner})` : c}`;
 }
 
 /**
