@@ -35,6 +35,7 @@ import {
   parseRecipientList,
 } from "@/lib/investorEmail";
 import { isValidEmail } from "@/lib/emailValidation";
+import { defaultShippedIds } from "@/lib/shippedList";
 import { investorEmailInput, type ShippedEntry } from "./emailInput";
 import type { SnapshotPayload } from "./load";
 import ActivitySlot from "./ActivitySlot";
@@ -89,11 +90,10 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
   const [metric, setMetric] = useState<TrendMetric>(() =>
     weekly.some((p) => p.accounts != null) ? "accounts" : TREND_METRICS.find((t) => weekly.some((p) => p[t.key] != null))?.key ?? "accounts",
   );
-  // Ticked by default: product releases (app, phone, backend). Marketing-site
-  // and admin releases ("website") and releases with no note start unticked.
-  const [shippedIds, setShippedIds] = useState<number[] | null>(() =>
-    data.shipped ? data.shipped.filter((e) => e.kind !== "website" && e.headline !== "Release").map((e) => e.id) : null,
-  );
+  // Ticked by default: product releases (app, phone, backend), one per feature
+  // (src/lib/shippedList.ts defaultShippedIds). Marketing-site / admin releases
+  // ("website"), untitled ones and same-day near-duplicates start unticked.
+  const [shippedIds, setShippedIds] = useState<number[] | null>(() => (data.shipped ? defaultShippedIds(data.shipped) : null));
   const [subject, setSubject] = useState(() => defaultSubject(range.label));
   const [intro, setIntro] = useState(() => defaultIntro(range.label));
   const [signoff, setSignoff] = useState(DEFAULT_SIGNOFF);
@@ -233,7 +233,7 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
         <>
           <Section
             title="What we shipped"
-            info="Live releases in this period, worded as on the Changelog tab (its headline and New / Fixed lines). Ticked ones go in the email; app, phone and backend releases start ticked, marketing-site / admin releases don't."
+            info="Live releases in this period, worded as on the Changelog tab (its headline and New / Fixed lines). Ticked ones go in the email as titles only (same-day repeats collapsed, at most 8, then '+N more'); app, phone and backend releases start ticked, one per feature; marketing-site / admin releases don't."
             aside={data.shipped ? `${(data.shipped ?? []).filter((e) => shippedOn(e.id)).length} of ${count(data.shipped.length, "release")} in the email` : undefined}
           >
             {data.shipped === null ? (

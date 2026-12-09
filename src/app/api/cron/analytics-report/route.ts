@@ -1,14 +1,24 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resend } from "@/lib/resend";
-import { fetchDigestData } from "@/lib/analyticsDigest";
-import { buildDigestHtml, buildDigestSubject } from "@/lib/digestEmail";
+import { weeklyDigest } from "@/lib/digests";
 
-// How many hours must pass between digests (default: 72 = every 3 days).
-const DIGEST_INTERVAL_HOURS = 72;
+// The founders' WEEKLY digest ("analytics report"): last Mon–Sun (Chicago) as
+// the Snapshot page shows it on "Last wk": KPIs vs the week before, 12 weeks
+// of visitors and accounts, what we shipped, what we did (src/lib/digests.ts).
+//
+// Schedule: vercel.json "0 15 * * 1" = Monday 15:00 UTC = 9am Chicago in
+// winter (CST, UTC−6), 10am in summer (CDT, UTC−5). Vercel cron runs in UTC
+// and has no time zones; move it to "0 14 * * 1" for 9am during DST.
+//
+// Once per week: a send is skipped when analytics_digest_runs already has a
+// send at or after the end of the week being summarized (00:00 Chicago on the
+// Monday after it), so a re-run or retry never double-sends. ?force=1 skips
+// the check. ?dryRun=1 returns the email without sending or recording.
+// See it in the browser: /admin/snapshot/digest-preview?kind=weekly
 
-// Default report window in days.
-const DEFAULT_WINDOW_DAYS = 3;
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function unauthorized() {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -55,11 +65,31 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const dryRun = url.searchParams.get("dryRun") === "1";
   const force = url.searchParams.get("force") === "1";
-  const daysParam = parseInt(url.searchParams.get("days") ?? "", 10);
-  const windowDays = Number.isFinite(daysParam) && daysParam > 0 ? daysParam : DEFAULT_WINDOW_DAYS;
+  // Sample numbers: only for a dry run (never sent).
+  const demo = dryRun && url.searchParams.get("demo") === "1";
 
-  // ── Check when we last sent ───────────────────────────────────
-  if (!dryRun && !force && supabaseAdmin) {
+  // ── Fetch + build ─────────────────────────────────────────────
+  let digest;
+  try {
+    digest = await weeklyDigest({ demo });
+  } catch (e) {
+    console.error("Weekly digest build failed:", e);
+    return NextResponse.json({ error: "Failed to build the weekly digest.", detail: e instanceof Error ? e.message : String(e) }, { status: 500 });
+  }
+
+  // Dry-run: return the email without sending or recording.
+  if (dryRun) {
+    return NextResponse.json({
+      dryRun: true,
+      week: { fromDay: digest.fromDay, toDay: digest.toDay },
+      kpis: digest.snapshot.kpis,
+      notes: digest.snapshot.notes,
+      preview: { subject: digest.subject, text: digest.text, html: digest.html },
+    });
+  }
+
+  // ── Once per week ─────────────────────────────────────────────
+  if (!force && supabaseAdmin) {
     const { data: lastRun } = await supabaseAdmin
       .from("analytics_digest_runs")
       .select("sent_at")
@@ -67,30 +97,12 @@ export async function GET(request: Request) {
       .limit(1)
       .maybeSingle();
 
-    if (lastRun?.sent_at) {
-      const hoursSince = (Date.now() - new Date(lastRun.sent_at).getTime()) / 3_600_000;
-      if (hoursSince < DIGEST_INTERVAL_HOURS) {
-        return NextResponse.json({
-          skipped: true,
-          reason: `Last digest sent ${Math.round(hoursSince)}h ago. Next window opens in ${Math.round(DIGEST_INTERVAL_HOURS - hoursSince)}h.`,
-        });
-      }
+    if (lastRun?.sent_at && Date.parse(lastRun.sent_at) >= Date.parse(digest.weekEndIso)) {
+      return NextResponse.json({
+        skipped: true,
+        reason: `The weekly digest for ${digest.fromDay} → ${digest.toDay} was already sent (${lastRun.sent_at}).`,
+      });
     }
-  }
-
-  // ── Fetch data ────────────────────────────────────────────────
-  const data = await fetchDigestData(windowDays);
-
-  if (!data) {
-    return NextResponse.json(
-      { error: "Failed to fetch analytics data. Check SUPABASE_SERVICE_ROLE_KEY." },
-      { status: 500 }
-    );
-  }
-
-  // Dry-run: return metrics without sending or recording.
-  if (dryRun) {
-    return NextResponse.json({ dryRun: true, data });
   }
 
   // ── Send email ────────────────────────────────────────────────
@@ -116,14 +128,13 @@ export async function GET(request: Request) {
 
   const fromEmail =
     process.env.ANALYTICS_REPORT_FROM_EMAIL ?? "shayan@xyra.dev";
-  const subject = buildDigestSubject(data);
-  const html = buildDigestHtml(data);
 
   const { error: sendError } = await resend.emails.send({
     from: `Xyra Analytics <${fromEmail}>`,
     to: recipients,
-    subject,
-    html,
+    subject: digest.subject,
+    html: digest.html,
+    text: digest.text,
   });
 
   if (sendError) {
@@ -141,7 +152,7 @@ export async function GET(request: Request) {
       .from("analytics_digest_runs")
       .insert({
         recipients: recipients.join(","),
-        window_days: windowDays,
+        window_days: 7,
       });
     if (dbErr) console.error("Failed to record digest run:", dbErr.message);
   }
@@ -149,8 +160,7 @@ export async function GET(request: Request) {
   return NextResponse.json({
     sent: true,
     recipients,
-    subject,
-    windowDays,
-    summary: data.summary,
+    subject: digest.subject,
+    week: { fromDay: digest.fromDay, toDay: digest.toDay },
   });
 }
