@@ -67,7 +67,7 @@ export default function BrainHero() {
     <section ref={sectionRef} id="waitlist" className={`${SANS} relative w-full overflow-x-clip text-[#141414]`}>
       <Nav />
 
-      <div className="mx-auto grid w-full max-w-[1400px] items-center gap-12 px-6 pt-8 pb-16 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pt-14 lg:pb-16">
+      <div className="mx-auto grid w-full max-w-[1400px] items-center gap-12 px-6 pt-2 pb-16 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pt-2 lg:pb-16">
         {/* the line, the ways in */}
         <div>
           {/* who backs it */}
@@ -76,7 +76,7 @@ export default function BrainHero() {
             href="https://notyet.vc"
             target="_blank"
             rel="noopener noreferrer"
-            className="mb-6 inline-flex items-center gap-2 rounded-full border border-black/10 bg-white/70 py-1.5 pl-3 pr-3.5 text-[14px] transition-colors hover:border-black/30"
+            className="mb-4 inline-flex items-center gap-2 rounded-full border border-black/10 bg-white/70 py-1.5 pl-3 pr-3.5 text-[14px] transition-colors hover:border-black/30"
           >
             <span className="text-[#8e8c88]">backed by</span>
             {/* eslint-disable-next-line @next/next/no-img-element */}
