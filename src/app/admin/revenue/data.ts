@@ -2,6 +2,7 @@ import { isStripeConfigured, stripeDashboardBase, stripeListAll } from "@/lib/st
 import { cached } from "@/lib/ttlCache";
 import { isHidden } from "@/lib/teamAccounts";
 import { loadHiddenPeople } from "@/lib/hiddenPeople";
+import { isLiveSub, liveMrr, mrrAt, subsInWindow } from "./subMetrics";
 
 // Data layer for the admin Revenue tab. Reads Stripe directly (read-only key).
 //
@@ -219,6 +220,18 @@ export async function fetchStripeSubs(): Promise<RevenueSub[] | null> {
   });
 }
 
+/**
+ * Subscriptions as the Revenue tab counts them: hidden people (Users → Hide
+ * from stats) and unfinished checkouts (incomplete / incomplete_expired)
+ * dropped. For the KPI snapshot (src/lib/kpiSnapshot.ts) with subMetrics.ts.
+ * Null when Stripe isn't configured.
+ */
+export async function fetchCountedSubs(): Promise<RevenueSub[] | null> {
+  const [subs, hidden] = await Promise.all([fetchStripeSubs(), loadHiddenPeople()]);
+  if (!subs) return null;
+  return subs.filter((s) => s.status !== "incomplete" && s.status !== "incomplete_expired" && !isHidden(s.email, hidden, s.userId));
+}
+
 // ── fetch + reduce ─────────────────────────────────────────────────────────
 
 export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | null> {
@@ -323,10 +336,8 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
     .map((s) => revenueSubOf(s, now, warnings))
     .sort((a, b) => b.started - a.started);
 
-  const counting = (s: RevenueSub) => s.status === "active" || s.status === "past_due";
-  const live = subs.filter(counting);
-  const mrr = live.reduce((n, s) => n + s.monthly, 0);
-  const paying = live.filter((s) => s.monthly > 0).length;
+  const live = subs.filter(isLiveSub);
+  const { mrr, paying } = liveMrr(subs);
   const counts = {
     paying,
     free: live.filter((s) => s.monthly === 0).length,
@@ -335,27 +346,15 @@ export async function fetchRevenueData(range: RangeKey): Promise<RevenueData | n
     canceling: live.filter((s) => s.cancelAtPeriodEnd).length,
   };
 
-  // When did a sub start paying? After its trial, if it had one.
-  const payingFrom = (s: RevenueSub) => Math.max(s.started, s.trialEnd ?? 0);
-  for (const s of subs) {
-    if (s.monthly === 0) continue;
-    const from = payingFrom(s);
-    const converted = s.endedAt === null || s.endedAt > from;
-    if (converted && from >= windowStart && from <= windowEnd) { win.newSubs++; win.newMrr += s.monthly; }
-    if (s.endedAt !== null && s.endedAt >= windowStart && s.endedAt <= windowEnd && converted) { win.churned++; win.churnedMrr += s.monthly; }
-  }
+  // New / churned paying subscriptions (subMetrics.ts, shared with the KPI snapshot).
+  Object.assign(win, subsInWindow(subs, windowStart, windowEnd));
 
   // ── MRR trend (daily, reconstructed)
   const mrrSeries: { date: string; mrr: number }[] = [];
   const step = (windowEnd - windowStart) / DAY > 400 ? 7 * DAY : DAY; // weekly points past ~13 months
   for (let t = windowStart; t <= windowEnd + 1; t += step) {
     const end = Math.min(t + step - 1, windowEnd);
-    let v = 0;
-    for (const s of subs) {
-      if (s.monthly === 0) continue;
-      if (payingFrom(s) <= end && (s.endedAt === null || s.endedAt > end)) v += s.monthly;
-    }
-    mrrSeries.push({ date: dayKey(end), mrr: v });
+    mrrSeries.push({ date: dayKey(end), mrr: mrrAt(subs, end).mrr });
   }
 
   // ── revenue by month (always the last 12 months, independent of the range)
