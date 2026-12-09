@@ -7,6 +7,7 @@ import { fetchActivation } from "./activation";
 import { previousWindow } from "./metrics";
 import { chunk, fetchAll, fetchAllParallel, mapLimit } from "@/lib/fetchAll";
 import { cached } from "@/lib/ttlCache";
+import { mondayOf } from "@/lib/kpiWindows";
 import { hidesNobody, isExcluded, isHiddenVisitor, type HiddenScope } from "@/lib/teamAccounts";
 import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
 import { accountCode, codeFromEvent, codeFromPath, withCode } from "@/lib/codeSource";
@@ -369,6 +370,10 @@ export type DashboardData = {
   campaigns: CampaignRow[];
   // New for custom-range analysis:
   signupsOverTime: TimePoint[];
+  // Unique visitors per Chicago week (Monday YYYY-MM-DD → count), weeks
+  // clipped to the window. Visitors don't add up across days, so the KPI
+  // snapshot's week-by-week trend (src/lib/kpiSnapshot.ts) reads this.
+  visitorsByWeek: Record<string, number>;
   accountDays: AccountDay[];
   campaignPerformance: CampaignPerfRow[];
   contentPerformance: ContentRow[];
@@ -1502,6 +1507,9 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     return m;
   };
   const visitorsByDay = dailyVisitors(windowedEvents);
+  const weekVisitors: Record<string, Set<string>> = {};
+  for (const e of windowedEvents) (weekVisitors[mondayOf(chicagoDayKey(e.created_at))] ??= new Set()).add(e.visitor_id);
+  const visitorsByWeek = Object.fromEntries(Object.entries(weekVisitors).map(([wk, v]) => [wk, v.size]));
   // A bounded window spans every Chicago day in it (quiet days are zeros, and
   // day i lines up with day i of the previous window); "all time" spans the
   // days that have data.
@@ -1597,6 +1605,7 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     marketingDebug,
     campaigns,
     signupsOverTime,
+    visitorsByWeek,
     accountDays,
     campaignPerformance,
     contentPerformance,

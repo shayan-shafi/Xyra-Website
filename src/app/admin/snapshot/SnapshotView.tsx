@@ -1,0 +1,369 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import {
+  Button,
+  ConfirmButton,
+  EmptyState,
+  Field,
+
+  Input,
+  KpiRow,
+  KpiTile,
+  Notice,
+  Pill,
+  Section,
+  Segmented,
+  Stack,
+  StatusLine,
+  Textarea,
+  TrendChart,
+  count,
+  fmtDate,
+  type Status,
+  type TrendSeries,
+} from "../_ui";
+import { KPI_DEF, TREND_METRICS, fmtKpi, kpiDelta, type KpiKey, type TrendMetric } from "@/lib/kpiDefs";
+import {
+  DEFAULT_SIGNOFF,
+  INVESTOR_FROM,
+  INVESTOR_MAX_RECIPIENTS,
+  buildInvestorEmailHtml,
+  buildInvestorEmailText,
+  defaultIntro,
+  defaultSubject,
+  parseRecipientList,
+} from "@/lib/investorEmail";
+import { isValidEmail } from "@/lib/emailValidation";
+import { investorEmailInput, type ShippedEntry } from "./emailInput";
+import type { SnapshotPayload } from "./load";
+import ActivitySlot from "./ActivitySlot";
+
+// Client side of /admin/snapshot: KPI tiles, the 12-week trend, what we
+// shipped, the "what we did" slot, and the investor update composer. The
+// email preview and both copy buttons use the same builder the send routes
+// use (src/lib/investorEmail.ts), fed the numbers on this page.
+
+const ROWS: { title: string; keys: KpiKey[] }[] = [
+  { title: "Growth", keys: ["visitors", "startPressed", "accounts", "conversion"] },
+  { title: "Product", keys: ["activated", "weeklyActives", "codeSignups"] },
+  { title: "Money", keys: ["mrr", "paying", "newSubs", "canceledSubs"] },
+];
+
+const SPARK: Partial<Record<KpiKey, TrendMetric>> = { visitors: "visitors", accounts: "accounts", activated: "activated", weeklyActives: "weeklyActives", mrr: "mrr" };
+
+const SOURCE_OF: Record<KpiKey, "site" | "app" | "stripe"> = {
+  visitors: "site",
+  startPressed: "site",
+  accounts: "app",
+  conversion: "app",
+  activated: "app",
+  weeklyActives: "app",
+  codeSignups: "app",
+  mrr: "stripe",
+  paying: "stripe",
+  newSubs: "stripe",
+  canceledSubs: "stripe",
+};
+const NOT_CONNECTED = { site: "Site analytics not connected", app: "App database not connected", stripe: "Stripe not connected" } as const;
+
+async function copyRich(html: string, text: string): Promise<"rich" | "plain"> {
+  const w = window as Window & { ClipboardItem?: typeof ClipboardItem };
+  if (w.ClipboardItem && navigator.clipboard?.write) {
+    await navigator.clipboard.write([
+      new w.ClipboardItem({
+        "text/html": new Blob([html], { type: "text/html" }),
+        "text/plain": new Blob([text], { type: "text/plain" }),
+      }),
+    ]);
+    return "rich";
+  }
+  await navigator.clipboard.writeText(text);
+  return "plain";
+}
+
+export default function SnapshotView({ data, sendsEnabled, testRecipients }: { data: SnapshotPayload; sendsEnabled: boolean; testRecipients: string[] }) {
+  const { snapshot: s, weekly, range } = data;
+  const vs = `vs ${range.prev.label}`;
+  // Accounts by default; the first metric that has data when its source is down.
+  const [metric, setMetric] = useState<TrendMetric>(() =>
+    weekly.some((p) => p.accounts != null) ? "accounts" : TREND_METRICS.find((t) => weekly.some((p) => p[t.key] != null))?.key ?? "accounts",
+  );
+  // Ticked by default: product releases (app, phone, backend). Marketing-site
+  // and admin releases ("website") and releases with no note start unticked.
+  const [shippedIds, setShippedIds] = useState<number[] | null>(() =>
+    data.shipped ? data.shipped.filter((e) => e.kind !== "website" && e.headline !== "Release").map((e) => e.id) : null,
+  );
+  const [subject, setSubject] = useState(() => defaultSubject(range.label));
+  const [intro, setIntro] = useState(() => defaultIntro(range.label));
+  const [signoff, setSignoff] = useState(DEFAULT_SIGNOFF);
+  const [recipientsText, setRecipientsText] = useState("");
+  const [preview, setPreview] = useState(false);
+  const [busy, setBusy] = useState<null | "test" | "send">(null);
+  const [status, setStatus] = useState<Status | null>(null);
+
+  const fields = { subject, intro, signoff, chartMetric: metric, shippedIds };
+  const email = useMemo(() => {
+    const input = investorEmailInput({ snapshot: s, weekly, shipped: data.shipped, activity: data.activity, fields: { subject, intro, signoff, chartMetric: metric, shippedIds } });
+    return { html: buildInvestorEmailHtml(input), text: buildInvestorEmailText(input) };
+  }, [s, weekly, data.shipped, data.activity, subject, intro, signoff, metric, shippedIds]);
+  const recipients = useMemo(() => parseRecipientList(recipientsText, isValidEmail), [recipientsText]);
+
+  const m = TREND_METRICS.find((t) => t.key === metric) ?? TREND_METRICS[0];
+  const trendKnown = weekly.some((p) => p[metric] != null);
+  const trendSeries: TrendSeries[] = [{ key: "v", label: m.label, kind: "bar", color: 1 }];
+  const trendData = weekly.map((p) => ({ x: p.label, v: p[metric] }));
+
+  const rangeBody = range.key === "custom" ? { start: range.fromDay, end: range.toDay } : { range: range.key };
+  const canSend = !data.demo && sendsEnabled;
+  const tooMany = recipients.valid.length > INVESTOR_MAX_RECIPIENTS;
+
+  async function post(path: string, body: Record<string, unknown>) {
+    const r = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error ?? `HTTP ${r.status}`);
+    return j;
+  }
+
+  async function sendTest() {
+    setBusy("test");
+    setStatus(null);
+    try {
+      const j = await post("/admin/snapshot/test-send", { ...rangeBody, ...fields });
+      setStatus({ tone: "good", text: `Test sent to ${(j.recipients as string[]).join(", ")}.` });
+    } catch (e) {
+      setStatus({ tone: "bad", text: `Test send failed: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function sendReal(typed: string) {
+    setBusy("send");
+    setStatus(null);
+    try {
+      const j = await post("/admin/snapshot/send", { ...rangeBody, ...fields, recipients: recipients.valid, confirm: typed });
+      const c = j.counts as { sent: number; failed: number; skippedDuplicate: number };
+      setStatus({
+        tone: c.failed ? "bad" : "good",
+        text: `Sent to ${count(c.sent, "person", "people")}.${c.skippedDuplicate ? ` ${c.skippedDuplicate} already had this period's update.` : ""}${c.failed ? ` ${c.failed} failed.` : ""}`,
+      });
+    } catch (e) {
+      setStatus({ tone: "bad", text: `Send failed: ${e instanceof Error ? e.message : String(e)}` });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  async function copy(kind: "html" | "text") {
+    try {
+      const how = kind === "html" ? await copyRich(email.html, email.text) : (await navigator.clipboard.writeText(email.text), "plain");
+      setStatus({ tone: "good", text: kind === "html" ? (how === "rich" ? "Email copied. Paste it into a Gmail draft." : "This browser can only copy plain text: copied that.") : "Plain text copied." });
+    } catch (e) {
+      setStatus({ tone: "bad", text: `Couldn't copy: ${e instanceof Error ? e.message : String(e)}` });
+    }
+  }
+
+  const shippedOn = (id: number) => shippedIds === null || shippedIds.includes(id);
+  const toggleShipped = (id: number) => {
+    const all = (data.shipped ?? []).map((x) => x.id);
+    const cur = shippedIds ?? all;
+    setShippedIds(cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]);
+  };
+
+  return (
+    <>
+      {range.error && <Notice tone="warn">{range.error} Showing last week.</Notice>}
+      {s.notes.length > 0 && (
+        <Notice tone="warn" more={s.notes.length > 1 ? <ul className="list-disc pl-4">{s.notes.slice(1).map((n) => <li key={n}>{n}</li>)}</ul> : undefined}>
+          {s.notes[0]}
+        </Notice>
+      )}
+
+      <Stack>
+        {ROWS.map((row) => (
+          <div key={row.title} className="min-w-0">
+            <h2 className="mb-1.5 text-[12px] font-semibold uppercase tracking-[0.04em] text-ui-muted">{row.title}</h2>
+            <KpiRow cols={row.keys.length === 3 ? 3 : 4}>
+              {row.keys.map((key) => {
+                const def = KPI_DEF[key];
+                const v = s.kpis[key];
+                const known = v.value != null;
+                const spark = SPARK[key];
+                const sparkVals = spark ? weekly.map((p) => p[spark]) : [];
+                const delta =
+                  known && v.prev != null
+                    ? {
+                        value: kpiDelta(key, v, s.currency).abs,
+                        format: def.format === "money" ? ("money" as const) : def.format === "ratio" ? ("pts" as const) : ("int" as const),
+                        good: def.good,
+                        base: def.format === "int" ? v.value! + v.prev : def.format === "ratio" ? s.kpis.visitors.value ?? 0 : undefined,
+                        vs,
+                      }
+                    : undefined;
+                return (
+                  <KpiTile
+                    key={key}
+                    label={def.label}
+                    info={def.info}
+                    href={def.href}
+                    value={fmtKpi(key, v.value, s.currency)}
+                    delta={delta}
+                    spark={spark && sparkVals.every((x) => x != null) ? { values: sparkVals as number[], partialLast: true, label: `${def.label}, last ${weekly.length} weeks` } : undefined}
+                    foot={!known ? NOT_CONNECTED[SOURCE_OF[key]] : delta ? undefined : `${fmtKpi(key, v.prev, s.currency)} before`}
+                  />
+                );
+              })}
+            </KpiRow>
+          </div>
+        ))}
+
+        <Section
+          title="Week by week"
+          info="Chicago weeks, Monday to Sunday. The last bar is this week so far. Visitors are unique per week; accounts and activated are by sign-up week; weekly actives used xyra that week; MRR is at the end of each week (Revenue's trend rule). The metric picked here is also the chart in the email."
+          aside={<Segmented label="Metric" options={TREND_METRICS.map((t) => ({ value: t.key, label: t.label }))} value={metric} onChange={setMetric} />}
+        >
+          {trendKnown ? (
+            <TrendChart data={trendData} series={trendSeries} x="label" y={m.format === "money" ? "money" : "int"} partialLast label={`${m.label}, last ${weekly.length} weeks`} minBar={2} />
+          ) : (
+            <EmptyState compact title={`${m.label}: source not connected`} hint="This metric reads — until its database or Stripe key is set." />
+          )}
+        </Section>
+
+        <>
+          <Section
+            title="What we shipped"
+            info="Live releases in this period, worded as on the Changelog tab (its headline and New / Fixed lines). Ticked ones go in the email; app, phone and backend releases start ticked, marketing-site / admin releases don't."
+            aside={data.shipped ? `${(data.shipped ?? []).filter((e) => shippedOn(e.id)).length} of ${count(data.shipped.length, "release")} in the email` : undefined}
+          >
+            {data.shipped === null ? (
+              <EmptyState compact title="Changelog not readable" hint="ship_events isn't reachable from this environment." />
+            ) : data.shipped.length === 0 ? (
+              <EmptyState compact title="Nothing shipped in this period" />
+            ) : (
+              <ul className="flex flex-col gap-3">
+                {data.shipped.map((e: ShippedEntry) => (
+                  <li key={e.id} className="flex items-start gap-2.5">
+                    <input
+                      type="checkbox"
+                      className="mt-1 h-4 w-4 shrink-0 accent-[rgb(var(--ui-accent))]"
+                      checked={shippedOn(e.id)}
+                      onChange={() => toggleShipped(e.id)}
+                      aria-label={`Include "${e.headline}" in the email`}
+                    />
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5 text-[12px] text-ui-muted">
+                        <Pill>{e.kind}</Pill>
+                        <span>{fmtDate(e.at)}</span>
+                      </div>
+                      <p className="mt-0.5 text-[14px] font-medium leading-5 text-ui-fg">{e.headline}</p>
+                      {e.items.length > 0 && (
+                        <ul className="mt-1 list-disc pl-4 text-[13px] leading-5 text-ui-fg-2">
+                          {e.items.map((t, i) => (
+                            <li key={i}>{t}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <ActivitySlot window={{ fromDay: range.fromDay, toDay: range.toDay, label: range.label }} items={data.activity} />
+        </>
+
+        <Section
+          title="Investor update"
+          info={`Edit the subject and note; the numbers, the ${m.label.toLowerCase()} chart and the shipped list fill in from this page. Copy it into Gmail, or send it from ${INVESTOR_FROM}, one email per person. Sending re-reads the numbers on the server.`}
+          aside={data.demo ? <Pill tone="warn">sample data</Pill> : undefined}
+        >
+          <div className="grid gap-4 lg:grid-cols-2">
+            <div className="flex min-w-0 flex-col gap-3">
+              <Field label="Subject" htmlFor="inv-subject">
+                <Input id="inv-subject" value={subject} onChange={(e) => setSubject(e.target.value)} />
+              </Field>
+              <Field label="Note" htmlFor="inv-intro" info="Paragraphs separated by a blank line. The numbers, chart and shipped list follow it.">
+                <Textarea id="inv-intro" rows={6} value={intro} onChange={(e) => setIntro(e.target.value)} />
+              </Field>
+              <Field label="Sign-off" htmlFor="inv-signoff">
+                <Textarea id="inv-signoff" rows={2} value={signoff} onChange={(e) => setSignoff(e.target.value)} />
+              </Field>
+              <Field
+                label="Recipients"
+                htmlFor="inv-to"
+                info="Paste emails any way: one per line, commas, spaces, or Name <email>. Repeats are dropped."
+                aside={
+                  <>
+                    {count(recipients.valid.length, "recipient")}
+                    {recipients.duplicates > 0 && ` · ${recipients.duplicates} repeat${recipients.duplicates === 1 ? "" : "s"} dropped`}
+                  </>
+                }
+              >
+                <Textarea id="inv-to" rows={4} value={recipientsText} onChange={(e) => setRecipientsText(e.target.value)} placeholder="name@fund.com, Other Person <other@vc.com>" className="font-mono text-[13px]" />
+              </Field>
+              {recipients.invalid.length > 0 && (
+                <p className="text-[13px] text-ui-bad">
+                  Not valid, left out: <span className="font-mono">{recipients.invalid.join(", ")}</span>
+                </p>
+              )}
+              {tooMany && <p className="text-[13px] text-ui-bad">The most per send is {INVESTOR_MAX_RECIPIENTS}.</p>}
+            </div>
+
+            <div className="flex min-w-0 flex-col gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                <Button variant="primary" size="sm" onClick={() => copy("html")}>
+                  Copy email
+                </Button>
+                <Button size="sm" onClick={() => copy("text")}>
+                  Copy plain text
+                </Button>
+                <Button size="sm" variant="ghost" onClick={() => setPreview((p) => !p)} aria-expanded={preview}>
+                  {preview ? "Hide preview" : "Preview"}
+                </Button>
+              </div>
+              {preview ? (
+                <iframe title="Email preview" sandbox="" srcDoc={email.html} className="h-[720px] w-full rounded-md border border-ui-line bg-white" />
+              ) : (
+                <pre className="max-h-[420px] overflow-auto whitespace-pre-wrap rounded-md border border-ui-line bg-ui-sunken p-3 font-mono text-[12px] leading-[18px] text-ui-fg-2">{email.text}</pre>
+              )}
+
+              <div className="mt-2 flex flex-col gap-2 border-t border-ui-line pt-3">
+                {!canSend && (
+                  <p className="text-[13px] text-ui-muted">
+                    {data.demo ? "Sample data: sending is off. Copy still works." : "Real sends are off here (ENABLE_GROWTH_EMAIL_SENDS isn't true). Copy and test still work."}
+                  </p>
+                )}
+                <div className="flex flex-wrap items-center gap-2">
+                  <Button
+                    size="sm"
+                    disabled={data.demo || busy !== null || testRecipients.length === 0 || !subject.trim()}
+                    onClick={sendTest}
+                    title={testRecipients.length ? `Sends to ${testRecipients.join(", ")} only` : "No test recipients configured (GROWTH_EMAIL_TEST_RECIPIENTS)"}
+                  >
+                    {busy === "test" ? "Sending test…" : "Send test"}
+                  </Button>
+                  <ConfirmButton
+                    variant="danger"
+                    disabled={!canSend || busy !== null || recipients.valid.length === 0 || tooMany || !subject.trim()}
+                    question={`Email ${count(recipients.valid.length, "person", "people")} now from ${INVESTOR_FROM}? One email each; this can't be undone.`}
+                    confirmLabel={`Send to ${recipients.valid.length}`}
+                    phrase="send"
+                    onConfirm={sendReal}
+                  >
+                    {busy === "send" ? "Sending…" : `Send to ${count(recipients.valid.length, "person", "people")}…`}
+                  </ConfirmButton>
+                </div>
+                <p className="text-[12px] text-ui-muted">
+                  Test goes to {testRecipients.length ? testRecipients.join(", ") : "nobody (no test recipients set)"} only, with [TEST] in the subject.
+                </p>
+                <StatusLine status={status} />
+              </div>
+            </div>
+          </div>
+        </Section>
+      </Stack>
+    </>
+  );
+}

@@ -63,3 +63,17 @@ export function activeBuckets(act: ActivityDays, from: number, to: number, grain
     return { label, from: fromIso, to: toIso, app, ai, both, signups };
   });
 }
+
+/**
+ * People active (in the app or through their AI) in [fromDay, toDay) (toDay
+ * exclusive, YYYY-MM-DD), counted once each, as the Actives chart counts a
+ * week bar. A window of a week or less counts whole; a longer one counts its
+ * last 7 days, so the answer is always a WEEKLY active number. Days past
+ * today are cut off. Used by the KPI snapshot (src/lib/kpiSnapshot.ts).
+ */
+export function windowActives(act: ActivityDays, fromDay: string, toDay: string): number {
+  const b = Math.min(dayNum(act.start, toDay) - 1, act.today);
+  const a = Math.max(dayNum(act.start, fromDay), b - 6, 0);
+  if (b < a) return 0;
+  return activeBuckets(act, a, b, "week").reduce((n, x) => n + x.app + x.ai + x.both, 0);
+}

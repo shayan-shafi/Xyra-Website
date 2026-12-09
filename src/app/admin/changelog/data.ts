@@ -43,7 +43,8 @@ export type ChangelogData = {
   tableMissing: boolean;
 };
 
-async function fetchEvents(): Promise<{ events: ShipEvent[]; tableMissing: boolean }> {
+/** Releases of the last 365 days, newest first (also read by the KPI snapshot, src/lib/kpiSnapshot.ts). */
+export async function fetchShipEvents(): Promise<{ events: ShipEvent[]; tableMissing: boolean }> {
   if (!supabaseAdmin) return { events: [], tableMissing: true };
   const since = new Date(Date.now() - 365 * DAY).toISOString();
   let missing = false;
@@ -139,7 +140,7 @@ function pendingPhoneWork(events: ShipEvent[]): PendingPhone[] {
 }
 
 export async function fetchChangelogData(): Promise<ChangelogData> {
-  const [{ events, tableMissing }, series] = await Promise.all([fetchEvents(), fetchSeries()]);
+  const [{ events, tableMissing }, series] = await Promise.all([fetchShipEvents(), fetchSeries()]);
   const compareByDay: Record<string, Compare> = {};
   if (series) {
     for (const e of events) {
