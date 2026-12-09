@@ -121,7 +121,16 @@ export default function BrainHero() {
           {/* who backs it */}
           <motion.p {...rise(0.36)} className="mt-3 flex items-center gap-x-4 text-[14px]">
             <span className="text-[#8e8c88]">backed by</span>
-            <span>not yet ventures</span>
+            <a
+              href="https://notyet.vc"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1.5 transition-opacity hover:opacity-70"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/assets/logos/not-yet-ventures.png" alt="" width={20} height={20} className="-my-0.5 h-5 w-5" />
+              not yet ventures
+            </a>
           </motion.p>
         </div>
 
