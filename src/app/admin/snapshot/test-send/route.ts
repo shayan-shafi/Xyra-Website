@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { tagEmailHtml, tagEmailText } from "@/lib/emailLinkTags";
 import { resend } from "@/lib/resend";
 import { isAdminRequest } from "@/lib/adminApiAuth";
 import { internalTestRecipients } from "@/lib/emailTestRecipients";
@@ -34,7 +35,7 @@ export async function POST(request: Request) {
   if ("error" in built) return NextResponse.json({ error: built.error }, { status: 400 });
 
   const subject = `[TEST] ${built.subject}`;
-  const { error } = await resend.emails.send({ from: INVESTOR_SENDER, to: recipients, subject, html: built.html, text: built.text });
+  const { error } = await resend.emails.send({ from: INVESTOR_SENDER, to: recipients, subject, html: tagEmailHtml(built.html, { campaign: "investor-update-test" }), text: tagEmailText(built.text, { campaign: "investor-update-test" }) });
   if (error) {
     console.error("snapshot/test-send:", error);
     return NextResponse.json({ error: `Test email failed: ${(error as { message?: string }).message ?? "unknown error"}` }, { status: 500 });

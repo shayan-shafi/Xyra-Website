@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { tagEmailHtml, tagEmailText } from "@/lib/emailLinkTags";
 import { resend } from "@/lib/resend";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isAdminRequest } from "@/lib/adminApiAuth";
@@ -73,7 +74,7 @@ export async function POST(request: Request) {
       failed.push({ email, message: claimErr.message });
       continue;
     }
-    const { error: sendErr } = await resend.emails.send({ from: INVESTOR_SENDER, to: email, subject: built.subject, html: built.html, text: built.text });
+    const { error: sendErr } = await resend.emails.send({ from: INVESTOR_SENDER, to: email, subject: built.subject, html: tagEmailHtml(built.html, { campaign: campaignKey }), text: tagEmailText(built.text, { campaign: campaignKey }) }); // links tagged: src/lib/emailLinkTags.ts
     if (sendErr) {
       await db.from("email_campaign_recipients").delete().eq("campaign_key", campaignKey).eq("email", email);
       failed.push({ email, message: (sendErr as { message?: string }).message ?? "send failed" });

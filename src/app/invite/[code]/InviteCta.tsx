@@ -13,7 +13,7 @@
 // Read back on /admin/referrals (Invite page funnel).
 
 import { useEffect, useState } from "react";
-import { HandoffForm, isPhone } from "@/components/StartButton";
+import { HandoffForm, isPhone, signupAttribution } from "@/components/StartButton";
 import { track, trackOncePerSession } from "@/lib/analytics";
 
 const MONO = "font-[family-name:var(--font-jetbrains)]";
@@ -64,7 +64,13 @@ export default function InviteCta({
     <div>
       <a
         href={href}
-        onClick={() => track("invite_join_click", { code, qr })}
+        onClick={(e) => {
+          track("invite_join_click", { code, qr });
+          // Carry the visit's attribution (an email's utm tags, first touch,
+          // visitor id) to sign-up, like every Start button does.
+          const extra = signupAttribution().filter(([k]) => !new URL(href).searchParams.has(k));
+          if (extra.length) e.currentTarget.href = `${href}${href.includes("?") ? "&" : "?"}${new URLSearchParams(extra).toString()}`;
+        }}
         className={`inline-block mt-8 w-full px-7 py-4 bg-black text-white ${MONO} text-sm tracking-widest uppercase hover:bg-black/85 transition-all duration-300`}
       >
         {label}

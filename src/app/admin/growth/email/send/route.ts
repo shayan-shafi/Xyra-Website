@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { tagEmailHtml, tagEmailText } from "@/lib/emailLinkTags";
 import { resend } from "@/lib/resend";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isAdminRequest } from "@/lib/adminApiAuth";
@@ -294,8 +295,11 @@ export async function POST(request: Request) {
     }
 
     const values = buildRecipientValues(globalValues, { name: who.name, inviteCode: who.inviteCode }, base);
-    const html = tpl.buildHtml(values, sections);
-    const text = tpl.buildText(values, sections);
+    // Every xyra link says it came from this email (src/lib/emailLinkTags.ts),
+    // so clicks land as Email · <campaign> on Analytics instead of "direct".
+    const tag = { campaign: campaignKey };
+    const html = tagEmailHtml(tpl.buildHtml(values, sections), tag);
+    const text = tagEmailText(tpl.buildText(values, sections), tag);
 
     const { error: sendErr } = await resend.emails.send({
       from,
