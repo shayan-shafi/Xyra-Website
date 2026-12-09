@@ -2,13 +2,13 @@
 // reads with service-role clients and the Stripe admin key, so never import
 // it from a client component (types live in src/lib/kpiDefs.ts for that).
 //
-// Used by /admin/snapshot (page, investor email send / test-send). Meant to
-// be reused by the daily and weekly digests (src/lib/analyticsDigest.ts,
-// src/lib/dailySignupsDigest.ts).
+// Used by /admin/snapshot (page, investor email send / test-send) and the
+// founders' daily and weekly digests (src/lib/digests.ts).
 //
 //   computeKpis({ fromIso, toIso })   KPIs for [fromIso, toIso) and the
 //                                     previous equal window (for deltas)
 //   weeklyKpiSeries(weeks = 12)       one point per Chicago week (Mon–Sun)
+//   dailyKpiSeries(fromDay, toDay)    one point per Chicago day (daily digest)
 //   shippedBetween(fromIso, toIso)    live releases in the window (changelog)
 //
 // The numbers are NOT re-derived here. Each comes from the loader of the
@@ -219,6 +219,29 @@ async function readWeekly(n: number): Promise<WeeklyKpiPoint[]> {
       weeklyActives: act ? windowActives(act, w.fromDay, w.toDay) : null,
       mrr: subs ? end.mrr : null,
     };
+  });
+}
+
+export type DailyKpiPoint = { day: string; visitors: number | null; accounts: number | null; activated: number | null };
+
+/**
+ * One point per Chicago day in [fromDay, toDay), oldest first: Analytics'
+ * own per-day series (signupsOverTime) for that custom range, so each day
+ * reads as Analytics set to that one day.
+ */
+export async function dailyKpiSeries(fromDay: string, toDay: string): Promise<DailyKpiPoint[]> {
+  return cached(`kpi:daily:${fromDay}:${toDay}`, CACHE_MS, async () => {
+    const notes: string[] = [];
+    const d = await analyticsFor(windowInfo(chicagoMidnightIso(fromDay), chicagoMidnightIso(toDay)), notes);
+    if (notes.length) console.error("kpi daily:", notes.join(" · "));
+    const byDay = new Map((d?.signupsOverTime ?? []).map((p) => [p.date, p]));
+    const appOn = !!d && d.appConnected;
+    const out: DailyKpiPoint[] = [];
+    for (let day = fromDay; day < toDay; day = addDays(day, 1)) {
+      const p = byDay.get(day);
+      out.push({ day, visitors: d ? p?.visitors ?? 0 : null, accounts: appOn ? p?.signups ?? 0 : null, activated: appOn ? p?.activated ?? 0 : null });
+    }
+    return out;
   });
 }
 

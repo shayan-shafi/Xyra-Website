@@ -1,425 +1,288 @@
-import type { DigestData, DigestAction } from "@/lib/analyticsDigest";
+// The founders' two internal digests, built from the KPI snapshot
+// (src/lib/kpiSnapshot.ts) so every number matches /admin/snapshot:
+//
+//   daily   yesterday (Chicago): visitors, pressed Start, accounts,
+//           visit → account, activated, each vs the same weekday last week;
+//           the last 7 days as small columns; yesterday's new accounts.
+//   weekly  last Mon–Sun (Chicago): the week's KPIs vs the week before, 12
+//           weeks of visitors and accounts, what we shipped, what we did.
+//
+// Data is read in src/lib/digests.ts; this module only lays it out, so the
+// cron routes, the admin preview (/admin/snapshot/digest-preview) and the
+// tests all render the same bytes. A KPI whose source isn't reachable is
+// null and reads "—".
+//
+// Look: the admin's light theme (src/lib/emailKit.ts → tokens.css), tables +
+// inline styles only, readable in Gmail on a phone. Plain text alongside.
+//
+// Pure module: imports only other pure modules, by their .ts path, so
+// node:test loads it straight.
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+import { barChart, barChartText, bulletList, button, C, card, digestShell, esc, FONT, heading, kpiTable, miniColumns, mutedLine, tileGrid, type EmailChart, type EmailTile } from "./emailKit.ts";
+import { EMAIL_KPIS, fmtKpi, fmtKpiInt, fmtKpiMoney, KPI_DEF, kpiDelta, kpiRows, type KpiKey, type KpiSnapshot, type WeeklyKpiPoint } from "./kpiDefs.ts";
+import { moreLine, shippedTitles, type ShipLike } from "./shippedList.ts";
+import { addDays, chicagoDay } from "./kpiWindows.ts";
 
-function esc(val: unknown): string {
-  return String(val ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
+export const SNAPSHOT_URL = "https://xyra.dev/admin/snapshot";
 
+export type BuiltDigest = { subject: string; html: string; text: string };
 
-function fmtDate(d: Date): string {
-  return d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-}
+export type DigestDay = { day: string; visitors: number | null; accounts: number | null };
+export type DigestAccount = { name: string | null; email: string; ai: boolean };
 
-function bar(pctVal: number, color = "#0f0f0f"): string {
-  const w = Math.min(100, Math.max(0, Math.round(pctVal)));
-  const empty = 100 - w;
-  if (w === 0) {
-    return `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr><td height="5" style="background:#e5e7eb;font-size:0;line-height:0;">&nbsp;</td></tr></table>`;
-  }
-  if (w === 100) {
-    return `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr><td height="5" style="background:${color};font-size:0;line-height:0;">&nbsp;</td></tr></table>`;
-  }
-  return `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;"><tr><td width="${w}%" height="5" style="background:${color};font-size:0;line-height:0;">&nbsp;</td><td width="${empty}%" height="5" style="background:#e5e7eb;font-size:0;line-height:0;">&nbsp;</td></tr></table>`;
-}
+export type DailyDigestInput = {
+  /** Window = yesterday; prevWindow = the same weekday a week before. */
+  snapshot: KpiSnapshot;
+  /** The last 7 days, oldest first, yesterday last. */
+  days: DigestDay[];
+  /** Yesterday's new accounts; null = the app database isn't reachable. */
+  newAccounts: DigestAccount[] | null;
+  demo?: boolean;
+};
 
-function statCell(label: string, value: string, sub?: string): string {
-  return `
-    <td style="padding:14px 12px;background:#f9fafb;border:1px solid #e5e7eb;text-align:center;vertical-align:top;">
-      <div style="font-size:26px;font-weight:700;color:#0f0f0f;line-height:1;">${esc(value)}</div>
-      <div style="font-size:10px;color:#6b7280;text-transform:uppercase;letter-spacing:0.06em;margin-top:4px;">${esc(label)}</div>
-      ${sub ? `<div style="font-size:10px;color:#9ca3af;margin-top:2px;">${esc(sub)}</div>` : ""}
-    </td>`;
-}
+export type WeeklyDigestInput = {
+  /** Window = last Mon–Sun; prevWindow = the week before. */
+  snapshot: KpiSnapshot;
+  /** Complete weeks, oldest first (the running week left out). */
+  weeks: WeeklyKpiPoint[];
+  /** The week's product releases; null = the changelog isn't readable. */
+  shipped: ShipLike[] | null;
+  /** Growth activity lines (snapshot/activity.ts). */
+  activity: { text: string; detail?: string | null }[];
+  demo?: boolean;
+};
 
-function section(title: string, body: string): string {
-  return `
-    <tr><td style="padding-top:28px;padding-bottom:4px;">
-      <p style="margin:0;font-size:11px;font-weight:600;color:#6b7280;text-transform:uppercase;letter-spacing:0.08em;border-bottom:1px solid #e5e7eb;padding-bottom:8px;">${esc(title)}</p>
-    </td></tr>
-    <tr><td>${body}</td></tr>`;
-}
+export const DAILY_KPIS: KpiKey[] = ["visitors", "startPressed", "accounts", "conversion", "activated"];
+export const WEEKLY_TILES: KpiKey[] = ["visitors", "accounts", "weeklyActives", "mrr"];
+export const NEW_ACCOUNTS_MAX = 25;
 
-function tagStyle(tag: DigestAction["tag"]): string {
-  const map: Record<DigestAction["tag"], string> = {
-    Fix: "background:#fee2e2;color:#b91c1c;",
-    Watch: "background:#fef3c7;color:#92400e;",
-    "Double down": "background:#dcfce7;color:#166534;",
-    Promising: "background:#dbeafe;color:#1e40af;",
+/** The daily window: yesterday (Chicago), compared with the same weekday a week earlier. */
+export function dailyWindows(now: number = Date.now()) {
+  const today = chicagoDay(now);
+  const day = addDays(today, -1);
+  const prevDay = addDays(day, -7);
+  return {
+    day,
+    cur: { fromDay: day, toDay: today },
+    prev: { fromDay: prevDay, toDay: addDays(prevDay, 1) },
+    /** The 7 days ending yesterday. */
+    series: { fromDay: addDays(day, -6), toDay: today },
   };
-  return map[tag] ?? "";
 }
 
-// ── Builder ───────────────────────────────────────────────────────────────────
+// ── labels ──────────────────────────────────────────────────────────────────
 
-export function buildDigestHtml(data: DigestData): string {
-  const { period, trackingStartDate, summary, funnel, sources, topSources, topCampaigns, referrals, ctas, sections, scrollDepth, featureCards, survey, actions } = data;
+const atNoon = (day: string) => new Date(`${day}T12:00:00Z`);
+/** "Tue, Dec 8" */
+export const dayLabel = (day: string) => atNoon(day).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+/** "Tue" */
+const weekday = (day: string) => atNoon(day).toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
 
-  const periodStr = `${fmtDate(period.start)} – ${fmtDate(period.end)}`;
-
-  const trackingDateLabel = trackingStartDate
-    ? new Date(trackingStartDate).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
-    : null;
-
-  const showTrackingNote = summary.legacySignups > 0 || trackingStartDate !== null;
-
-  // Tracking note (shown when legacy signups exist)
-  const trackingNote = showTrackingNote ? `
-    <tr><td style="padding-top:20px;">
-      <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-left:3px solid #f59e0b;background:#fffbeb;">
-        <tr>
-          <td style="padding:10px 14px;font-size:12px;color:#92400e;line-height:1.5;">
-            Conversion rates include only tracked signups (visitor_id present${trackingDateLabel ? `, after ${esc(trackingDateLabel)}` : ""}).
-            ${summary.legacySignups > 0 ? `<strong>${summary.legacySignups} pre-tracking signup${summary.legacySignups === 1 ? "" : "s"}</strong> excluded from conversion calculations.` : ""}
-          </td>
-        </tr>
-      </table>
-    </td></tr>` : "";
-
-  // Summary row 1: visitors, sessions, tracked signups, conversion, survey rate
-  const summaryRow1 = `
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:2px;">
-      <tr>
-        ${statCell("Visitors", summary.uniqueVisitors.toLocaleString())}
-        ${statCell("Sessions", summary.totalSessions.toLocaleString())}
-        ${statCell("Tracked signups", summary.successfulSignups.toLocaleString(), summary.legacySignups > 0 ? `+${summary.legacySignups} pre-tracking` : undefined)}
-        ${statCell("Conversion", `${summary.conversionRate}%`, "tracked visitors→signup")}
-        ${statCell("Survey rate", `${summary.surveyCompletionRate}%`, "tracked signups→survey")}
-      </tr>
-    </table>`;
-
-  // Summary row 2: CTA clickers, waitlist views, email submits, survey, skips
-  const summaryRow2 = `
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-      <tr>
-        ${statCell("CTA clicks", summary.ctaClickers.toLocaleString())}
-        ${statCell("Waitlist views", summary.waitlistViewers.toLocaleString())}
-        ${statCell("Email submits", summary.emailSubmitters.toLocaleString())}
-        ${statCell("Survey submits", summary.surveySubmitters.toLocaleString())}
-        ${statCell("Survey skips", summary.surveySkippers.toLocaleString())}
-      </tr>
-    </table>`;
-
-  // Funnel
-  const funnelBody = funnel.map((step, i) => `
-    <tr>
-      <td style="padding:8px 0;border-bottom:1px solid #f3f4f6;">
-        <table width="100%" cellpadding="0" cellspacing="0">
-          <tr>
-            <td style="font-size:13px;color:#374151;font-weight:${i === 0 ? "600" : "400"};width:40%;">${esc(step.step)}</td>
-            <td style="font-size:14px;font-weight:600;color:#0f0f0f;text-align:right;width:60px;">${step.count.toLocaleString()}</td>
-            <td style="font-size:11px;color:#9ca3af;text-align:right;padding-right:12px;width:60px;">${i > 0 ? `${step.pctOfPrev}% of prev` : ""}</td>
-            <td style="width:120px;vertical-align:middle;">${bar(i === 0 ? 100 : step.pctOfPrev)}</td>
-          </tr>
-        </table>
-      </td>
-    </tr>`).join("");
-
-  // Sources table
-  const sourcesBody = sources.length === 0
-    ? `<p style="margin:8px 0;font-size:13px;color:#9ca3af;font-style:italic;">No source data for this period.</p>`
-    : `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-        <tr style="border-bottom:1px solid #e5e7eb;">
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;">Source</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Med.</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Visitors</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Signups</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Conv.</td>
-        </tr>
-        ${sources.map(s => `
-        <tr style="border-bottom:1px solid #f9fafb;">
-          <td style="font-size:13px;font-weight:500;color:#111827;padding:7px 0;">${esc(s.source)}</td>
-          <td style="font-size:12px;color:#6b7280;text-align:right;padding:7px 0 7px 8px;">${esc(s.medium ?? "—")}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0 7px 8px;">${s.visitors.toLocaleString()}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0 7px 8px;">${s.signups.toLocaleString()}</td>
-          <td style="font-size:13px;font-weight:600;color:${s.conversionRate > 15 ? "#16a34a" : s.conversionRate > 5 ? "#d97706" : "#374151"};text-align:right;padding:7px 0 7px 8px;">${s.conversionRate}%</td>
-        </tr>`).join("")}
-      </table>`;
-
-  // Top Campaigns / Marketing Performance — source totals first (so "Instagram
-  // overall" is visible without summing rows), then the campaign/content
-  // breakdown grouped by marketing identity (source + medium + campaign +
-  // content + ref code), capped to the top rows by signups so the email
-  // stays a summary rather than a raw data dump.
-  const topSourcesBody = topSources.length === 0
-    ? `<p style="margin:8px 0;font-size:13px;color:#9ca3af;font-style:italic;">No source data for this period.</p>`
-    : `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-        <tr style="border-bottom:1px solid #e5e7eb;">
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;">Source</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Visitors</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Signups</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Conv.</td>
-        </tr>
-        ${topSources.map(s => `
-        <tr style="border-bottom:1px solid #f9fafb;">
-          <td style="font-size:13px;font-weight:600;color:#111827;padding:7px 0;text-transform:capitalize;">${esc(s.source)}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0 7px 8px;">${s.visitors.toLocaleString()}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0 7px 8px;">${s.signups.toLocaleString()}</td>
-          <td style="font-size:13px;font-weight:600;color:${s.conversionRate > 15 ? "#16a34a" : s.conversionRate > 5 ? "#d97706" : "#374151"};text-align:right;padding:7px 0 7px 8px;">${s.conversionRate}%</td>
-        </tr>`).join("")}
-      </table>`;
-
-  // Referral-code traffic with no stronger UTM source shouldn't read as plain
-  // "direct" in the email — see marketingSourceLabel in page.tsx for the same
-  // rule on the dashboard.
-  const campaignLabel = (c: { source: string; medium: string | null; campaign: string | null; content: string | null; refCode: string | null }) => {
-    const sourceLabel = c.source === "direct" && c.refCode ? "Referral" : c.source;
-    return c.medium || c.campaign || c.content
-      ? [sourceLabel, c.medium, c.campaign, c.content].filter(Boolean).join(" / ")
-      : sourceLabel;
-  };
-  const topCampaignsBody = topCampaigns.length === 0
-    ? `<p style="margin:8px 0;font-size:13px;color:#9ca3af;font-style:italic;">No campaign data for this period.</p>`
-    : `<p style="margin:0 0 8px;font-size:11px;font-weight:600;color:#9ca3af;text-transform:uppercase;">Campaign / Content Breakdown</p>
-      <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-        <tr style="border-bottom:1px solid #e5e7eb;">
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;">Campaign</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Visitors</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Signups</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Conv.</td>
-        </tr>
-        ${topCampaigns.map(c => `
-        <tr style="border-bottom:1px solid #f9fafb;">
-          <td style="font-size:13px;font-weight:500;color:#111827;padding:7px 8px 7px 0;word-break:break-word;">${esc(campaignLabel(c))}${c.refCode ? `<div style="font-size:11px;color:#9ca3af;margin-top:1px;">ref: ${esc(c.refCode)}</div>` : ""}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0 7px 8px;white-space:nowrap;">${c.visitors.toLocaleString()}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0 7px 8px;white-space:nowrap;">${c.signups.toLocaleString()}</td>
-          <td style="font-size:13px;font-weight:600;color:${c.conversionRate > 15 ? "#16a34a" : c.conversionRate > 5 ? "#d97706" : "#374151"};text-align:right;padding:7px 0 7px 8px;white-space:nowrap;">${c.conversionRate}%</td>
-        </tr>`).join("")}
-      </table>
-      <p style="margin:10px 0 0;font-size:11px;color:#9ca3af;line-height:1.5;">
-        Exact post-level attribution only works when that post/ad/link used a unique UTM or referral code — posts sharing the same link collapse into one row above. Some signups counted in source totals above aren't shown in this breakdown because their converting visit was never tracked (ad blocker, private browsing, or a first touch outside this window).
-      </p>`;
-
-  // Referral Performance — only rendered when referral-code activity exists
-  // in this window. This is a MARKETING-attribution view, attributed the
-  // same way as the campaign breakdown above (converting session's ref code,
-  // falling back to first-touch only when no conversion event was tracked).
-  // It is NOT the app's actual referral reward/leaderboard logic — real
-  // referral_count credit is keyed primarily off the visitor's
-  // first-ever-touch ref code (see src/app/api/waitlist/route.ts), so the
-  // two can disagree for a visitor who clicks a different referral link on
-  // a later visit before signing up.
-  const referralsBody = referrals.length === 0
-    ? ""
-    : `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-        <tr style="border-bottom:1px solid #e5e7eb;">
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;">Ref Code</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Visitors</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Attributed</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Conv.</td>
-        </tr>
-        ${referrals.map(r => `
-        <tr style="border-bottom:1px solid #f9fafb;">
-          <td style="font-size:13px;font-weight:600;color:#111827;font-family:monospace;padding:7px 0;">${esc(r.refCode)}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0 7px 8px;">${r.visitors.toLocaleString()}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0 7px 8px;">${r.attributedSignups.toLocaleString()}</td>
-          <td style="font-size:13px;font-weight:600;text-align:right;padding:7px 0 7px 8px;color:${r.conversionRate === null ? "#d97706" : r.conversionRate > 15 ? "#16a34a" : r.conversionRate > 5 ? "#d97706" : "#374151"};">${esc(r.conversionLabel)}</td>
-        </tr>`).join("")}
-      </table>
-      <p style="margin:10px 0 0;font-size:11px;color:#9ca3af;line-height:1.5;">
-        Marketing attribution, not the app&#39;s referral reward logic — &quot;Attributed&quot; credits whichever ref code was active in the session that converted (matching the campaign breakdown above), falling back to first-touch only when that session wasn&#39;t tracked. The actual referral reward/leaderboard credit is keyed primarily off the visitor&#39;s first-ever-touch ref code instead, so the two can disagree. If a signup is attributed to a ref code but the matching visit/session is missing, conversion may be approximate or unavailable.
-      </p>`;
-
-  // CTA table
-  const ctaBody = ctas.length === 0
-    ? `<p style="margin:8px 0;font-size:13px;color:#9ca3af;font-style:italic;">No CTA click data for this period.</p>`
-    : `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-        <tr style="border-bottom:1px solid #e5e7eb;">
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;">Location</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;">Label</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Clicks</td>
-          <td style="font-size:10px;font-weight:600;color:#9ca3af;text-transform:uppercase;padding:0 0 6px;text-align:right;">Uniq.</td>
-        </tr>
-        ${ctas.map(c => `
-        <tr style="border-bottom:1px solid #f9fafb;">
-          <td style="font-size:11px;color:#9ca3af;padding:7px 0;">${esc(c.location)}</td>
-          <td style="font-size:13px;font-weight:500;color:#111827;padding:7px 8px;">${esc(c.label)}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0;">${c.clicks}</td>
-          <td style="font-size:13px;color:#374151;text-align:right;padding:7px 0 7px 8px;">${c.uniqueClickers}</td>
-        </tr>`).join("")}
-      </table>`;
-
-  // Section + Scroll side by side
-  const sectionRows = sections.map(s => `
-    <tr>
-      <td style="font-size:12px;color:#374151;padding:5px 0 2px;text-transform:capitalize;">${esc(s.section)}</td>
-      <td style="font-size:12px;font-weight:600;color:#0f0f0f;text-align:right;padding:5px 0 2px;padding-left:8px;white-space:nowrap;">${s.pctOfSessions}%</td>
-    </tr>
-    <tr>
-      <td colspan="2" style="padding-bottom:5px;">${bar(s.pctOfSessions)}</td>
-    </tr>`).join("");
-
-  const scrollRows = scrollDepth.map(s => {
-    const color = s.pctOfSessions > 60 ? "#16a34a" : s.pctOfSessions > 30 ? "#d97706" : "#dc2626";
-    return `
-    <tr>
-      <td style="font-size:12px;color:#374151;padding:5px 0 2px;">${s.threshold}% scrolled</td>
-      <td style="font-size:12px;font-weight:600;color:#0f0f0f;text-align:right;padding:5px 0 2px;padding-left:8px;white-space:nowrap;">${s.pctOfSessions}%</td>
-    </tr>
-    <tr>
-      <td colspan="2" style="padding-bottom:5px;">${bar(s.pctOfSessions, color)}</td>
-    </tr>`;
-  }).join("");
-
-  const engagementBody = `
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">
-      <tr>
-        <td width="48%" style="vertical-align:top;padding-right:16px;">
-          <p style="margin:0 0 8px;font-size:11px;font-weight:600;color:#374151;">Section reach</p>
-          <table width="100%" cellpadding="0" cellspacing="0">${sectionRows}</table>
-        </td>
-        <td width="4%"></td>
-        <td width="48%" style="vertical-align:top;">
-          <p style="margin:0 0 8px;font-size:11px;font-weight:600;color:#374151;">Scroll depth</p>
-          <table width="100%" cellpadding="0" cellspacing="0">${scrollRows}</table>
-        </td>
-      </tr>
-    </table>`;
-
-  // Feature cards
-  const maxCardClicks = featureCards[0]?.clicks ?? 1;
-  const cardsBody = featureCards.length === 0
-    ? `<p style="margin:8px 0;font-size:13px;color:#9ca3af;font-style:italic;">No feature card clicks recorded.</p>`
-    : featureCards.map(c => `
-      <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:8px;">
-        <tr>
-          <td style="font-size:13px;color:#374151;text-transform:capitalize;font-weight:500;">${esc(c.card)}</td>
-          <td style="font-size:12px;color:#6b7280;text-align:right;white-space:nowrap;">${c.uniqueClickers} uniq · ${c.clicks} clicks</td>
-        </tr>
-        <tr><td colspan="2" style="padding-top:4px;">${bar((c.clicks / maxCardClicks) * 100)}</td></tr>
-      </table>`).join("");
-
-  // Survey
-  const surveyBody = `
-    <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin-bottom:12px;">
-      <tr>
-        ${statCell("Signups", survey.signups.toLocaleString())}
-        ${statCell("Submitted", survey.submits.toLocaleString())}
-        ${statCell("Skipped", survey.skips.toLocaleString())}
-        ${statCell("Completion", `${survey.completionRate}%`)}
-        ${statCell("Skip rate", `${survey.skipRate}%`)}
-      </tr>
-    </table>
-    <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:6px;">
-      <tr>
-        <td style="font-size:12px;color:#374151;padding-bottom:4px;">Completion</td>
-        <td style="font-size:12px;font-weight:600;text-align:right;padding-bottom:4px;color:#0f0f0f;">${survey.completionRate}%</td>
-      </tr>
-      <tr><td colspan="2">${bar(survey.completionRate, "#16a34a")}</td></tr>
-    </table>
-    <table width="100%" cellpadding="0" cellspacing="0">
-      <tr>
-        <td style="font-size:12px;color:#374151;padding:6px 0 4px;">Skip rate</td>
-        <td style="font-size:12px;font-weight:600;text-align:right;padding:6px 0 4px;color:#0f0f0f;">${survey.skipRate}%</td>
-      </tr>
-      <tr><td colspan="2">${bar(survey.skipRate, "#d97706")}</td></tr>
-    </table>`;
-
-  // Actions
-  const actionsBody = actions.length === 0
-    ? `<p style="margin:8px 0;font-size:13px;color:#9ca3af;font-style:italic;">Not enough data to surface recommendations.</p>`
-    : actions.map(a => `
-      <table width="100%" cellpadding="0" cellspacing="0" style="margin-bottom:8px;">
-        <tr>
-          <td style="vertical-align:top;padding-right:10px;width:1%;white-space:nowrap;">
-            <span style="display:inline-block;font-size:10px;font-weight:700;padding:2px 8px;border-radius:99px;${tagStyle(a.tag)}">${esc(a.tag)}</span>
-          </td>
-          <td style="font-size:13px;color:#374151;vertical-align:top;line-height:1.5;">${esc(a.message)}</td>
-        </tr>
-      </table>`).join("");
-
-  // ── Full email HTML ───────────────────────────────────────────
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="color-scheme" content="light">
-  <meta name="supported-color-schemes" content="light">
-  <title>Xyra Analytics Digest</title>
-</head>
-<body style="margin:0;padding:0;background:#f3f4f6;font-family:system-ui,-apple-system,'Segoe UI',Arial,sans-serif;-webkit-text-size-adjust:100%;-ms-text-size-adjust:100%;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f6;">
-    <tr>
-      <td align="center" style="padding:32px 16px;">
-
-        <!-- Container -->
-        <table role="presentation" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;">
-
-          <!-- Header -->
-          <tr>
-            <td style="background:#0f0f0f;padding:24px 32px;border-radius:12px 12px 0 0;">
-              <p style="margin:0;font-size:20px;font-weight:700;color:#ffffff;letter-spacing:-0.01em;">Xyra Analytics Digest</p>
-              <p style="margin:5px 0 0;font-size:12px;color:#9ca3af;">${esc(periodStr)} &nbsp;·&nbsp; Last ${period.days} days &nbsp;·&nbsp; Internal only</p>
-            </td>
-          </tr>
-
-          <!-- Body -->
-          <tr>
-            <td style="background:#ffffff;padding:28px 32px 36px;border:1px solid #e5e7eb;border-top:0;border-radius:0 0 12px 12px;">
-              <table role="presentation" width="100%" cellpadding="0" cellspacing="0">
-
-                <!-- Summary -->
-                ${section("Summary", summaryRow1 + summaryRow2)}
-
-                <!-- Tracking note -->
-                ${trackingNote}
-
-                <!-- Funnel -->
-                ${section("Conversion Funnel", `<table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;">${funnelBody}</table>`)}
-
-                <!-- Sources -->
-                ${section("Traffic Sources", sourcesBody)}
-
-                <!-- Top Campaigns -->
-                ${section("Top Campaigns", topSourcesBody + `<div style="margin-top:18px;">${topCampaignsBody}</div>`)}
-
-                <!-- Referral Performance (only when referral-code activity exists) -->
-                ${referrals.length > 0 ? section("Referral Performance", referralsBody) : ""}
-
-                <!-- CTAs -->
-                ${section("CTA Performance", ctaBody)}
-
-                <!-- Engagement -->
-                ${section("Section & Scroll Engagement", engagementBody)}
-
-                <!-- Feature cards -->
-                ${section("Feature Card Engagement", cardsBody)}
-
-                <!-- Survey -->
-                ${section("Survey Completion", surveyBody)}
-
-                <!-- Actions -->
-                ${section("Recommended Actions", actionsBody)}
-
-              </table>
-            </td>
-          </tr>
-
-          <!-- Footer -->
-          <tr>
-            <td style="padding:20px 0 0;text-align:center;">
-              <p style="margin:0;font-size:11px;color:#9ca3af;line-height:1.6;">
-                This digest is sent every ${period.days} days · Xyra first-party analytics · Internal use only
-              </p>
-            </td>
-          </tr>
-
-        </table>
-      </td>
-    </tr>
-  </table>
-</body>
-</html>`;
+function tiles(s: KpiSnapshot, keys: KpiKey[], prevName: string): EmailTile[] {
+  return keys.map((k) => {
+    const v = s.kpis[k];
+    const d = kpiDelta(k, v, s.currency);
+    return {
+      label: KPI_DEF[k].label,
+      value: fmtKpi(k, v.value, s.currency),
+      delta: d.text,
+      tone: d.tone,
+      foot: `${prevName}: ${fmtKpi(k, v.prev, s.currency)}`,
+    };
+  });
 }
 
-export function buildDigestSubject(data: DigestData): string {
-  const { period } = data;
-  const start = period.start.toLocaleDateString("en-US", { month: "short", day: "numeric" });
-  const end = period.end.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
-  return `Xyra Analytics Digest — ${start} – ${end}`;
+const hasNull = (s: KpiSnapshot, keys: KpiKey[]) => keys.some((k) => s.kpis[k].value == null);
+
+function footnotes(s: KpiSnapshot, keys: KpiKey[], demo?: boolean): string[] {
+  const out: string[] = [];
+  if (demo) out.push("Sample data (?demo=1): nothing was read.");
+  if (hasNull(s, keys)) out.push("— = that source isn't reachable from here.");
+  for (const n of s.notes.slice(0, 3)) out.push(n);
+  return out;
+}
+
+function footer(notes: string[]): string[] {
+  const rows = [button(SNAPSHOT_URL, "Open the Snapshot →", 20)];
+  rows.push(
+    `<tr><td style="padding:14px 4px 0 4px;font-family:${FONT};font-size:12px;line-height:17px;color:${C.muted};">Same numbers as <a href="${SNAPSHOT_URL}" style="color:${C.accentText};text-decoration:none;">xyra.dev/admin/snapshot</a>. Chicago time; team, test and hidden people left out.</td></tr>`,
+  );
+  for (const n of notes) rows.push(`<tr><td style="padding:4px 4px 0 4px;font-family:${FONT};font-size:12px;line-height:17px;color:${C.muted};">${esc(n)}</td></tr>`);
+  return rows;
+}
+
+/** button() sits in the page column; give it the same 4px side gutter as the cards. */
+const padded = (rows: string[]) => rows.map((r) => r.replace(/^<tr><td style="padding:(\d+)px 0 0 0;">/, '<tr><td style="padding:$1px 4px 0 4px;">'));
+
+// ── daily ───────────────────────────────────────────────────────────────────
+
+export function buildDailyDigest(input: DailyDigestInput): BuiltDigest {
+  const s = input.snapshot;
+  const day = s.window.fromDay;
+  const prevName = `last ${weekday(s.prevWindow.fromDay)}`;
+  const v = (k: KpiKey) => fmtKpi(k, s.kpis[k].value, s.currency);
+
+  const subject = `xyra daily · ${dayLabel(day)} · ${v("visitors")} visitors, ${v("accounts")} accounts${input.demo ? " [sample]" : ""}`;
+  const meta = `Yesterday, Chicago time · changes vs ${dayLabel(s.prevWindow.fromDay)} (same weekday last week)`;
+
+  const rows: string[] = [];
+  rows.push(tileGrid(tiles(s, DAILY_KPIS, prevName), 3));
+
+  const days = input.days.slice(-7);
+  const col = (k: "visitors" | "accounts") => days.map((d) => ({ label: weekday(d.day), value: d[k], display: fmtKpiInt(d[k]), highlight: d.day === day }));
+  const charts: string[] = [];
+  if (days.some((d) => d.visitors != null)) charts.push(miniColumns("Visitors", col("visitors")));
+  if (days.some((d) => d.accounts != null)) {
+    if (charts.length) charts.push(`<tr><td style="height:14px;line-height:14px;font-size:1px;">&nbsp;</td></tr>`);
+    charts.push(miniColumns("Accounts", col("accounts")));
+  }
+  if (charts.length) rows.push(card([heading("Last 7 days", 14), ...charts]));
+
+  if (input.newAccounts) {
+    const list = input.newAccounts;
+    const body: string[] = [heading(`New accounts yesterday (${list.length})`, 14)];
+    if (list.length === 0) body.push(mutedLine("None."));
+    else {
+      body.push(bulletList(list.slice(0, NEW_ACCOUNTS_MAX).map((a) => ({ main: accountLine(a) }))));
+      const more = moreLine(list.length - NEW_ACCOUNTS_MAX);
+      if (more) body.push(mutedLine(more));
+    }
+    rows.push(card(body));
+  }
+
+  rows.push(...padded(footer(footnotes(s, DAILY_KPIS, input.demo))));
+
+  const html = digestShell({
+    title: subject,
+    eyebrow: `xyra · daily${input.demo ? " · sample data" : ""}`,
+    heading: dayLabel(day),
+    meta,
+    preheader: DAILY_KPIS.map((k) => `${KPI_DEF[k].label} ${v(k)}`).join(" · "),
+    rows,
+  });
+
+  const t: string[] = [];
+  t.push(`xyra daily · ${dayLabel(day)}${input.demo ? " (sample data)" : ""}`);
+  t.push(meta);
+  t.push("");
+  t.push(...kpiText(s, DAILY_KPIS, prevName));
+  if (days.length) {
+    t.push("");
+    t.push("LAST 7 DAYS (visitors / accounts)");
+    for (const d of days) t.push(`${dayLabel(d.day).padEnd(12)} ${fmtKpiInt(d.visitors).padStart(6)} / ${fmtKpiInt(d.accounts)}`);
+  }
+  if (input.newAccounts) {
+    t.push("");
+    t.push(`NEW ACCOUNTS YESTERDAY (${input.newAccounts.length})`);
+    if (input.newAccounts.length === 0) t.push("None.");
+    for (const a of input.newAccounts.slice(0, NEW_ACCOUNTS_MAX)) t.push(`- ${accountLine(a)}`);
+    const more = moreLine(input.newAccounts.length - NEW_ACCOUNTS_MAX);
+    if (more) t.push(more);
+  }
+  t.push(...textFooter(footnotes(s, DAILY_KPIS, input.demo)));
+  return { subject, html, text: t.join("\n") + "\n" };
+}
+
+function accountLine(a: DigestAccount): string {
+  return `${a.name ? `${a.name} · ` : ""}${a.email}${a.ai ? " · connected an AI" : ""}`;
+}
+
+function kpiText(s: KpiSnapshot, keys: KpiKey[], prevName: string): string[] {
+  const rows = kpiRows(s, keys);
+  const w = Math.max(0, ...rows.map((r) => r.label.length));
+  const vw = Math.max(0, ...rows.map((r) => r.value.length));
+  return rows.map((r) => `${r.label.padEnd(w)}  ${r.value.padStart(vw)}  ${r.delta ?? "—"} (${prevName}: ${r.prev})`);
+}
+
+function textFooter(notes: string[]): string[] {
+  return ["", `Snapshot: ${SNAPSHOT_URL}`, ...notes];
+}
+
+// ── weekly ──────────────────────────────────────────────────────────────────
+
+function weekChart(weeks: WeeklyKpiPoint[], key: "visitors" | "accounts", title: string, color: string, currency: string): EmailChart | null {
+  const bars = weeks.map((w) => ({ label: w.label, value: w[key], display: key === "accounts" || key === "visitors" ? fmtKpiInt(w[key]) : fmtKpiMoney(w[key], currency) }));
+  if (bars.every((b) => b.value == null)) return null;
+  return { title, bars, color };
+}
+
+export function buildWeeklyDigest(input: WeeklyDigestInput): BuiltDigest {
+  const s = input.snapshot;
+  const label = s.window.label;
+  const prevLabel = s.prevWindow.label;
+  const acc = s.kpis.accounts;
+  const accDelta = kpiDelta("accounts", acc, s.currency);
+  const subject = `xyra weekly · ${label} · ${fmtKpi("accounts", acc.value)} accounts${accDelta.text && accDelta.text !== "no change" ? ` (${accDelta.text.replace(/ \(.*\)$/, "")})` : ""} · ${fmtKpi("mrr", s.kpis.mrr.value, s.currency)} MRR${input.demo ? " [sample]" : ""}`;
+  const meta = `Mon–Sun, Chicago time · changes vs ${prevLabel}`;
+
+  const rows: string[] = [];
+  rows.push(tileGrid(tiles(s, WEEKLY_TILES, "week before"), 2));
+
+  rows.push(card([heading("The week's numbers", 14), kpiTable(kpiRows(s, EMAIL_KPIS), { cur: "this week", change: "vs week before" })]));
+
+  const n = input.weeks.length;
+  const charts = [
+    weekChart(input.weeks, "visitors", `Visitors per week, last ${n} weeks`, C.accent, s.currency),
+    weekChart(input.weeks, "accounts", `Accounts per week, last ${n} weeks`, C.series2, s.currency),
+  ].filter((c): c is EmailChart => !!c);
+  if (charts.length) {
+    const body = [heading("Week over week", 14)];
+    charts.forEach((c, i) => {
+      if (i) body.push(`<tr><td style="height:16px;line-height:16px;font-size:1px;">&nbsp;</td></tr>`);
+      body.push(barChart(c));
+    });
+    rows.push(card(body));
+  }
+
+  const { titles, more } = shippedTitles(input.shipped);
+  const shippedBody = [heading("What we shipped", 14)];
+  if (input.shipped === null) shippedBody.push(mutedLine("The changelog isn't readable from here."));
+  else if (titles.length === 0) shippedBody.push(mutedLine("No app, phone or backend releases this week."));
+  else {
+    shippedBody.push(bulletList(titles.map((main) => ({ main }))));
+    const m = moreLine(more);
+    if (m) shippedBody.push(mutedLine(m));
+  }
+  rows.push(card(shippedBody));
+
+  const didBody = [heading("What we did", 14)];
+  if (input.activity.length === 0) didBody.push(mutedLine("Nothing logged on /admin/activity this week."));
+  else didBody.push(bulletList(input.activity.map((a) => ({ main: a.text, sub: a.detail ? [a.detail] : undefined }))));
+  rows.push(card(didBody));
+
+  rows.push(...padded(footer(footnotes(s, EMAIL_KPIS, input.demo))));
+
+  const html = digestShell({
+    title: subject,
+    eyebrow: `xyra · weekly${input.demo ? " · sample data" : ""}`,
+    heading: `Week of ${label}`,
+    meta,
+    preheader: WEEKLY_TILES.map((k) => `${KPI_DEF[k].label} ${fmtKpi(k, s.kpis[k].value, s.currency)}`).join(" · "),
+    rows,
+  });
+
+  const t: string[] = [];
+  t.push(`xyra weekly · week of ${label}${input.demo ? " (sample data)" : ""}`);
+  t.push(meta);
+  t.push("");
+  t.push("THE WEEK'S NUMBERS");
+  t.push(...kpiText(s, EMAIL_KPIS, "week before"));
+  for (const c of charts) {
+    t.push("");
+    t.push(c.title.toUpperCase());
+    t.push(...barChartText(c));
+  }
+  t.push("");
+  t.push("WHAT WE SHIPPED");
+  if (input.shipped === null) t.push("The changelog isn't readable from here.");
+  else if (titles.length === 0) t.push("No app, phone or backend releases this week.");
+  for (const x of titles) t.push(`- ${x}`);
+  const m = moreLine(more);
+  if (m) t.push(m);
+  t.push("");
+  t.push("WHAT WE DID");
+  if (input.activity.length === 0) t.push("Nothing logged on /admin/activity this week.");
+  for (const a of input.activity) t.push(`- ${a.text}${a.detail ? ` (${a.detail})` : ""}`);
+  t.push(...textFooter(footnotes(s, EMAIL_KPIS, input.demo)));
+  return { subject, html, text: t.join("\n") + "\n" };
 }

@@ -48,11 +48,23 @@ export default async function SnapshotPage({ searchParams }: { searchParams: Sea
             : "Company KPIs"
         }
         actions={
-          <RangeControl
-            options={RANGE_OPTIONS}
-            value={range?.key ?? "lastweek"}
-            custom={{ start: range?.key === "custom" ? range.fromDay : searchParams.start, end: range?.key === "custom" ? range.toDay : searchParams.end }}
-          />
+          <>
+            <span className="text-[12px] text-ui-muted" title="The founders' daily and weekly digest emails, as they'd go out now (nothing is sent)">
+              Digest emails:{" "}
+              <a className="text-ui-accent-text hover:underline" href={`/admin/snapshot/digest-preview?kind=daily${demo ? "&demo=1" : ""}`}>
+                daily
+              </a>
+              {" · "}
+              <a className="text-ui-accent-text hover:underline" href={`/admin/snapshot/digest-preview?kind=weekly${demo ? "&demo=1" : ""}`}>
+                weekly
+              </a>
+            </span>
+            <RangeControl
+              options={RANGE_OPTIONS}
+              value={range?.key ?? "lastweek"}
+              custom={{ start: range?.key === "custom" ? range.fromDay : searchParams.start, end: range?.key === "custom" ? range.toDay : searchParams.end }}
+            />
+          </>
         }
       />
       {error || !data ? (

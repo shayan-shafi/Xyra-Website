@@ -14,10 +14,13 @@
 //
 // Voice (like _ui/emailDraft.ts): Cole, lowercase, short, plain. Signed "cole".
 //
-// Pure module with NO imports (node:test loads it straight).
+// Pure module: imports only other pure modules, by their .ts path, so
+// node:test loads it straight.
 
-export type EmailKpi = { label: string; value: string; delta: string | null; tone: "good" | "bad" | "neutral" };
-export type EmailBar = { label: string; value: number | null; display: string; partial?: boolean };
+import { barChart, barChartText, bulletList, C, esc, heading, kpiTable, mutedLine, paragraphs, textBlock, type EmailBar, type EmailKpi } from "./emailKit.ts";
+
+export { barWidths } from "./emailKit.ts";
+export type { EmailBar, EmailKpi };
 export type EmailShipped = { headline: string; items?: string[] };
 /** One thing we did (growth activity log, src/lib/growthActivity.ts, plugged in later). */
 export type EmailActivity = { text: string; detail?: string | null };
@@ -32,7 +35,10 @@ export type InvestorEmailInput = {
   prevLabel: string;
   kpis: EmailKpi[];
   chart: { title: string; bars: EmailBar[] } | null;
+  /** Titles (src/lib/shippedList.ts: de-duplicated, capped). */
   shipped: EmailShipped[];
+  /** Releases cut by the cap: a "+N more" line. */
+  shippedMore?: number;
   /** Optional "what we did" section; empty or missing = left out. */
   activity?: EmailActivity[] | null;
   /** Lines after the sections, e.g. "talk soon,\ncole". */
@@ -55,102 +61,14 @@ export function defaultIntro(periodLabel: string): string {
 }
 
 // ── HTML ────────────────────────────────────────────────────────────────────
-
-const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
-
-const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif";
-const INK = "#111111";
-const MUTED = "#6b6b6b";
-const LINE = "#e6e6e6";
-const BAR = "#2a78d6"; // admin series-1 blue
-const BAR_PARTIAL = "#a9c9ef"; // this week, still running
-const TONE: Record<EmailKpi["tone"], string> = { good: "#15803d", bad: "#b91c1c", neutral: MUTED };
-
-const paragraphs = (text: string) =>
-  text
-    .split(/\n\s*\n/)
-    .map((p) => p.trim())
-    .filter(Boolean);
-
-function heading(text: string): string {
-  return `<tr><td style="padding:28px 0 8px 0;font-family:${FONT};font-size:13px;font-weight:600;letter-spacing:0.02em;text-transform:uppercase;color:${MUTED};">${esc(text)}</td></tr>`;
-}
-
-function kpiTable(rows: EmailKpi[], prevLabel: string): string {
-  const head = `<tr>
-<td style="padding:6px 8px 6px 0;font-family:${FONT};font-size:12px;color:${MUTED};border-bottom:1px solid ${LINE};">&nbsp;</td>
-<td align="right" style="padding:6px 8px;font-family:${FONT};font-size:12px;color:${MUTED};border-bottom:1px solid ${LINE};white-space:nowrap;">this period</td>
-<td align="right" style="padding:6px 0 6px 8px;font-family:${FONT};font-size:12px;color:${MUTED};border-bottom:1px solid ${LINE};white-space:nowrap;">vs ${esc(prevLabel.toLowerCase())}</td>
-</tr>`;
-  const body = rows
-    .map(
-      (r) => `<tr>
-<td style="padding:8px 8px 8px 0;font-family:${FONT};font-size:14px;color:${INK};border-bottom:1px solid ${LINE};">${esc(r.label)}</td>
-<td align="right" style="padding:8px;font-family:${FONT};font-size:14px;font-weight:600;color:${INK};border-bottom:1px solid ${LINE};white-space:nowrap;">${esc(r.value)}</td>
-<td align="right" style="padding:8px 0 8px 8px;font-family:${FONT};font-size:13px;color:${TONE[r.tone]};border-bottom:1px solid ${LINE};white-space:nowrap;">${esc(r.delta ?? "—")}</td>
-</tr>`,
-    )
-    .join("\n");
-  return `<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">${head}\n${body}</table></td></tr>`;
-}
-
-/** Bar width in % of the widest bar (at least 1% for any non-zero value). */
-export function barWidths(values: (number | null)[]): number[] {
-  const max = Math.max(0, ...values.map((v) => (typeof v === "number" && Number.isFinite(v) ? v : 0)));
-  return values.map((v) => {
-    if (!(typeof v === "number" && Number.isFinite(v)) || v <= 0 || max <= 0) return 0;
-    return Math.max(1, Math.round((v / max) * 100));
-  });
-}
-
-function barChart(chart: NonNullable<InvestorEmailInput["chart"]>): string {
-  const widths = barWidths(chart.bars.map((b) => b.value));
-  const rows = chart.bars
-    .map((b, i) => {
-      const w = widths[i];
-      const bar =
-        w > 0
-          ? `<table role="presentation" width="${w}%" cellpadding="0" cellspacing="0" border="0"><tr><td height="14" style="height:14px;line-height:14px;font-size:1px;background:${b.partial ? BAR_PARTIAL : BAR};border-radius:2px;">&nbsp;</td></tr></table>`
-          : `&nbsp;`;
-      return `<tr>
-<td width="64" style="width:64px;padding:3px 8px 3px 0;font-family:${FONT};font-size:12px;color:${MUTED};white-space:nowrap;">${esc(b.label)}</td>
-<td style="padding:3px 0;">${bar}</td>
-<td width="72" align="right" style="width:72px;padding:3px 0 3px 8px;font-family:${FONT};font-size:12px;color:${INK};white-space:nowrap;">${esc(b.display)}${b.partial ? `<span style="color:${MUTED};"> so far</span>` : ""}</td>
-</tr>`;
-    })
-    .join("\n");
-  return `<tr><td style="padding:0 0 4px 0;font-family:${FONT};font-size:13px;color:${INK};">${esc(chart.title)}</td></tr>
-<tr><td><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border-collapse:collapse;">${rows}</table></td></tr>`;
-}
-
-function bulletList(items: { main: string; sub?: string[] }[]): string {
-  const li = items
-    .map(
-      (it) =>
-        `<li style="margin:0 0 8px 0;font-family:${FONT};font-size:14px;line-height:20px;color:${INK};">${esc(it.main)}${
-          it.sub && it.sub.length
-            ? `<ul style="margin:4px 0 0 0;padding-left:18px;">${it.sub.map((s) => `<li style="margin:0 0 2px 0;font-size:13px;line-height:18px;color:${MUTED};">${esc(s)}</li>`).join("")}</ul>`
-            : ""
-        }</li>`,
-    )
-    .join("\n");
-  return `<tr><td><ul style="margin:0;padding-left:18px;">${li}</ul></td></tr>`;
-}
-
-function textBlock(text: string, top = 0): string {
-  return paragraphs(text)
-    .map(
-      (p, i) =>
-        `<tr><td style="padding:${i === 0 ? top : 12}px 0 0 0;font-family:${FONT};font-size:15px;line-height:22px;color:${INK};">${esc(p).replace(/\n/g, "<br>")}</td></tr>`,
-    )
-    .join("\n");
-}
+// The blocks (KPI table, bar chart, lists) live in src/lib/emailKit.ts, shared
+// with the founders' daily / weekly digests.
 
 export function buildInvestorEmailHtml(input: InvestorEmailInput): string {
   const parts: string[] = [];
   parts.push(textBlock(input.intro));
   parts.push(heading(`the numbers · ${input.periodLabel.toLowerCase()}`));
-  parts.push(kpiTable(input.kpis, input.prevLabel));
+  parts.push(kpiTable(input.kpis, { cur: "this period", change: `vs ${input.prevLabel.toLowerCase()}` }));
   if (input.chart && input.chart.bars.length) {
     parts.push(heading("week by week"));
     parts.push(barChart(input.chart));
@@ -158,6 +76,7 @@ export function buildInvestorEmailHtml(input: InvestorEmailInput): string {
   if (input.shipped.length) {
     parts.push(heading("what we shipped"));
     parts.push(bulletList(input.shipped.map((s) => ({ main: s.headline, sub: s.items }))));
+    if (input.shippedMore) parts.push(mutedLine(`+${input.shippedMore} more`));
   }
   if (input.activity && input.activity.length) {
     parts.push(heading("what we did"));
@@ -167,8 +86,8 @@ export function buildInvestorEmailHtml(input: InvestorEmailInput): string {
 
   return `<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(input.subject)}</title></head>
-<body style="margin:0;padding:0;background:#ffffff;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#ffffff;"><tr><td align="center" style="padding:24px 16px;">
+<body style="margin:0;padding:0;background:${C.surface};">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:${C.surface};"><tr><td align="center" style="padding:24px 16px;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;">
 ${parts.join("\n")}
 </table>
@@ -188,12 +107,7 @@ export function buildInvestorEmailText(input: InvestorEmailInput): string {
   if (input.chart && input.chart.bars.length) {
     out.push("");
     out.push(`WEEK BY WEEK: ${input.chart.title.toLowerCase()}`);
-    const widths = barWidths(input.chart.bars.map((b) => b.value));
-    const lw = Math.max(0, ...input.chart.bars.map((b) => b.label.length));
-    input.chart.bars.forEach((b, i) => {
-      const n = Math.round(widths[i] / 5); // 20 chars at the widest
-      out.push(`${b.label.padEnd(lw)}  ${"█".repeat(n)}${n ? " " : ""}${b.display}${b.partial ? " so far" : ""}`);
-    });
+    out.push(...barChartText(input.chart));
   }
   if (input.shipped.length) {
     out.push("");
@@ -202,6 +116,7 @@ export function buildInvestorEmailText(input: InvestorEmailInput): string {
       out.push(`- ${s.headline}`);
       for (const it of s.items ?? []) out.push(`    - ${it}`);
     }
+    if (input.shippedMore) out.push(`+${input.shippedMore} more`);
   }
   if (input.activity && input.activity.length) {
     out.push("");
