@@ -10,6 +10,7 @@ export const NAV: NavGroup[] = [
   {
     label: "Grow",
     items: [
+      { key: "snapshot", label: "Snapshot", href: "/admin/snapshot" },
       { key: "analytics", label: "Analytics", href: "/admin/analytics" },
       { key: "funnel", label: "Funnel", href: "/admin/funnel" },
       { key: "referrals", label: "Referrals", href: "/admin/referrals" },

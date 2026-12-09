@@ -2,8 +2,7 @@ import { NextResponse } from "next/server";
 import { resend } from "@/lib/resend";
 import { isAdminRequest } from "@/lib/adminApiAuth";
 import { getGrowthTemplate, resolveSenderFrom } from "@/lib/growthEmailTemplates";
-import { isValidEmail } from "@/lib/emailValidation";
-import { isTeamInbox } from "@/lib/teamAccounts";
+import { internalTestRecipients } from "@/lib/emailTestRecipients";
 
 // ── Test send ────────────────────────────────────────────────────────────────
 // Renders a template and sends it ONLY to internal/admin recipients (from env),
@@ -12,17 +11,9 @@ import { isTeamInbox } from "@/lib/teamAccounts";
 // It never writes the email_campaign_* logs, so test sends can't interfere with
 // real-send duplicate protection.
 
-function internalRecipients(): string[] {
-  const raw =
-    process.env.GROWTH_EMAIL_TEST_RECIPIENTS ||
-    process.env.ANALYTICS_REPORT_RECIPIENTS ||
-    process.env.DAILY_SIGNUPS_RECIPIENTS ||
-    "";
-  // Exclude malformed addresses before any send (same rule as the real-send route).
-  // Test sends only ever go to the founders' work inboxes (Cole 2026-12-03:
-  // "just me and Shay"), whatever else the env var lists.
-  return raw.split(",").map(e => e.trim()).filter(e => isValidEmail(e) && isTeamInbox(e));
-}
+// Malformed addresses are excluded before any send (same rule as the real-send
+// route), and only the founders' work inboxes ever get a test send.
+const internalRecipients = internalTestRecipients;
 
 function serializeError(err: unknown): Record<string, unknown> {
   if (err == null) return { raw: String(err) };

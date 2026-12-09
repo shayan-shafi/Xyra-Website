@@ -1,0 +1,64 @@
+import { lastWeeks, windowIso, type SnapshotRange } from "@/lib/kpiWindows";
+import { emptyKpis, type KpiSnapshot, type WeeklyKpiPoint } from "@/lib/kpiDefs";
+import type { ShippedEntry } from "./emailInput";
+
+// ?demo=1: synthetic numbers (no database or Stripe read) to check the layout
+// and the email locally, like the Users and Retention tabs' sample data.
+// Never used for a real send: the routes refuse demo mode.
+
+export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot: KpiSnapshot; weekly: WeeklyKpiPoint[]; shipped: ShippedEntry[] } {
+  const now = Date.now();
+  const cur = windowIso(range);
+  const prev = windowIso(range.prev);
+  const kpis = emptyKpis();
+  const set = (k: keyof typeof kpis, value: number, p: number) => (kpis[k] = { value, prev: p });
+  set("visitors", 1842, 1517);
+  set("startPressed", 311, 268);
+  set("accounts", 64, 51);
+  set("conversion", 49 / 1842, 41 / 1517);
+  set("activated", 27, 19);
+  set("weeklyActives", 143, 131);
+  set("paying", 38, 35);
+  set("mrr", 38_000, 35_000);
+  set("newSubs", 4, 3);
+  set("canceledSubs", 1, 2);
+  set("codeSignups", 12, 7);
+
+  const ws = lastWeeks(weeks, now);
+  const weekly: WeeklyKpiPoint[] = ws.map((w, i) => {
+    const g = 1 + i * 0.09;
+    const wob = 1 + 0.12 * Math.sin(i * 1.7);
+    const part = w.partial ? 0.45 : 1;
+    return {
+      weekStart: w.weekStart,
+      label: w.label,
+      partial: w.partial,
+      visitors: Math.round(900 * g * wob * part),
+      accounts: Math.round(28 * g * wob * part),
+      activated: Math.round(11 * g * wob * part),
+      weeklyActives: Math.round(70 + i * 7 * wob),
+      mrr: 18_000 + i * 1_800 + (i % 3) * 400,
+    };
+  });
+
+  const at = (d: number) => new Date(Date.parse(cur.fromIso) + d * 86_400_000 + 15 * 3_600_000).toISOString();
+  const shipped: ShippedEntry[] = [
+    { id: -1, kind: "web", at: at(4), headline: "Boards you can share with a link", items: ["Share any board read-only with one link", "Fixed: long notes no longer cut off on phones"] },
+    { id: -2, kind: "phone", at: at(2), headline: "iPhone build 1.8 with the new home screen widget", items: ["Your to-dos on the home screen, tick them off without opening xyra"] },
+    { id: -3, kind: "functions", at: at(1), headline: "Faster memory search for connected AIs", items: [] },
+  ];
+
+  return {
+    snapshot: {
+      generatedAt: now,
+      window: { fromIso: cur.fromIso, toIso: cur.toIso, fromDay: range.fromDay, toDay: range.toDay, label: range.label },
+      prevWindow: { fromIso: prev.fromIso, toIso: prev.toIso, fromDay: range.prev.fromDay, toDay: range.prev.toDay, label: range.prev.label },
+      kpis,
+      sources: { site: true, app: true, stripe: true },
+      currency: "usd",
+      notes: [],
+    },
+    weekly,
+    shipped,
+  };
+}

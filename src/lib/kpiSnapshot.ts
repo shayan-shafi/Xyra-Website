@@ -1,0 +1,254 @@
+// Company KPIs for any window, and a week-by-week trend. SERVER-ONLY: it
+// reads with service-role clients and the Stripe admin key, so never import
+// it from a client component (types live in src/lib/kpiDefs.ts for that).
+//
+// Used by /admin/snapshot (page, investor email send / test-send). Meant to
+// be reused by the daily and weekly digests (src/lib/analyticsDigest.ts,
+// src/lib/dailySignupsDigest.ts).
+//
+//   computeKpis({ fromIso, toIso })   KPIs for [fromIso, toIso) and the
+//                                     previous equal window (for deltas)
+//   weeklyKpiSeries(weeks = 12)       one point per Chicago week (Mon–Sun)
+//   shippedBetween(fromIso, toIso)    live releases in the window (changelog)
+//
+// The numbers are NOT re-derived here. Each comes from the loader of the
+// admin tab that shows it, with that tab's rules, so a snapshot of a window
+// reads the same as the tab set to that window:
+//
+//   KPI                     loader                                     same as
+//   visitors                analytics/data.ts fetchDashboardData       Analytics → Visitors (custom range)
+//   startPressed            ″ summary.ctaClickers (lib/startPress.ts)  Analytics → Pressed Start
+//   accounts                ″ summary.realSignups                      Analytics → Accounts
+//   conversion              ″ successfulSignups ÷ uniqueVisitors       Analytics → Visit → account
+//   activated               ″ summary.activated (agent tokens minus    Analytics → Activated
+//                             the iPhone widget, lib/agentTokens.ts)
+//   codeSignups             ″ summary.inviteAccounts (lib/codeSource)  Analytics → Accounts with an invite code
+//   weeklyActives           users/data.ts fetchUsersData → activity,   Users → Actives chart (week)
+//                             counted with users/actives.ts windowActives
+//   paying, mrr             revenue/data.ts fetchCountedSubs +         Revenue → MRR / Paying
+//                             revenue/subMetrics.ts (live now, or the
+//                             MRR-trend reconstruction at a past end)
+//   newSubs, canceledSubs   revenue/subMetrics.ts subsInWindow         Revenue → New / Churned
+//
+// Team, test and hidden people are left out by those loaders (isExcluded,
+// hiddenScope; Revenue drops hidden people with isHidden, as its tab does).
+// A source that isn't reachable (no app service key, no Stripe key, a read
+// that failed) gives null for its KPIs, shown as "—", never a fake 0.
+//
+// Cached per server instance (src/lib/ttlCache.ts) for 3 minutes, on top of
+// the loaders' own caches.
+
+import { cached } from "@/lib/ttlCache";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
+import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
+import { isStripeConfigured } from "@/lib/stripeAdmin";
+import { fetchDashboardData, type DashboardData, type ResolvedWindow } from "@/app/admin/analytics/data";
+import { fetchUsersData } from "@/app/admin/users/data";
+import { windowActives, type ActivityDays } from "@/app/admin/users/actives";
+import { fetchCountedSubs, type RevenueSub } from "@/app/admin/revenue/data";
+import { liveMrr, mrrAt, subsInWindow } from "@/app/admin/revenue/subMetrics";
+import { fetchShipEvents } from "@/app/admin/changelog/data";
+import { addDays, chicagoDay, chicagoMidnightIso, lastWeeks, windowLabel } from "@/lib/kpiWindows";
+import { emptyKpis, type KpiSnapshot, type KpiWindowInfo, type WeeklyKpiPoint } from "@/lib/kpiDefs";
+
+export type { KpiSnapshot, WeeklyKpiPoint, KpiKey, KpiValue } from "@/lib/kpiDefs";
+
+const CACHE_MS = 3 * 60_000;
+
+// ── windows ─────────────────────────────────────────────────────────────────
+
+function windowInfo(fromIso: string, toIso: string): KpiWindowInfo {
+  const fromDay = chicagoDay(fromIso);
+  // toIso is exclusive: the last instant inside is toIso − 1 ms.
+  const toDay = addDays(chicagoDay(Date.parse(toIso) - 1), 1);
+  return { fromIso, toIso, fromDay, toDay, label: windowLabel({ fromDay, toDay }) };
+}
+
+/** True when an ISO instant is 00:00 in Chicago (a whole-day bound). */
+const isChicagoMidnight = (iso: string) => chicagoMidnightIso(chicagoDay(iso)) === new Date(iso).toISOString();
+
+/**
+ * The same window Analytics builds for a custom range. Whole Chicago days keep
+ * the Analytics cache key (its dates); any other instant gets its ISO in the
+ * key so two different windows never share a cache entry.
+ */
+function analyticsWindow(w: KpiWindowInfo): ResolvedWindow {
+  const whole = isChicagoMidnight(w.fromIso) && isChicagoMidnight(w.toIso);
+  return {
+    preset: "custom",
+    startIso: new Date(w.fromIso).toISOString(),
+    endIso: new Date(w.toIso).toISOString(),
+    startDateCT: whole ? w.fromDay : w.fromIso,
+    endDateCT: whole ? w.toDay : w.toIso,
+    label: `${w.fromDay} → ${w.toDay}`,
+    error: null,
+  };
+}
+
+// ── sources (each null when unreachable) ────────────────────────────────────
+
+async function analyticsFor(w: KpiWindowInfo, notes: string[]): Promise<DashboardData | null> {
+  if (!supabaseAdmin) return null;
+  try {
+    return await fetchDashboardData(analyticsWindow(w));
+  } catch (e) {
+    notes.push(`Site analytics didn't load (${w.label}): ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
+/** Every real account's active days (the Users tab's read, cached here: it's a big one). */
+async function activity(notes: string[]): Promise<ActivityDays | null> {
+  if (!supabaseAppAdmin) return null;
+  try {
+    const data = await cached("kpi:users", CACHE_MS, fetchUsersData);
+    return data?.overview.activity ?? null;
+  } catch (e) {
+    notes.push(`Users didn't load: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
+async function subscriptions(notes: string[]): Promise<RevenueSub[] | null> {
+  if (!isStripeConfigured) return null;
+  try {
+    return await fetchCountedSubs();
+  } catch (e) {
+    notes.push(`Stripe didn't load: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
+  }
+}
+
+// ── KPI rules on top of the loaders ─────────────────────────────────────────
+
+// Weekly actives: users/actives.ts windowActives (a week or less counts whole,
+// longer windows their last 7 days). The Users tab keys activity by UTC day;
+// the Chicago dates map onto those days.
+
+/** MRR + paying at the end of a window: live numbers when it runs into now, else the Revenue trend's reconstruction. */
+function mrrAtEnd(subs: RevenueSub[], toIso: string, now: number): { mrr: number; paying: number } {
+  const end = Date.parse(toIso);
+  return end >= now ? liveMrr(subs) : mrrAt(subs, end - 1);
+}
+
+// ── public API ──────────────────────────────────────────────────────────────
+
+/**
+ * KPIs for [fromIso, toIso) and for the previous window (default: the same
+ * length just before). Pass whole Chicago days (src/lib/kpiWindows.ts
+ * windowIso) to line up with the tabs' day-based ranges.
+ */
+export async function computeKpis(opts: { fromIso: string; toIso: string; prevFromIso?: string; prevToIso?: string }): Promise<KpiSnapshot> {
+  const from = Date.parse(opts.fromIso);
+  const to = Date.parse(opts.toIso);
+  if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) throw new Error("computeKpis: fromIso must be before toIso");
+  const prevFromIso = opts.prevFromIso ?? new Date(from - (to - from)).toISOString();
+  const prevToIso = opts.prevToIso ?? new Date(from).toISOString();
+  const key = `kpi:snap:${opts.fromIso}:${opts.toIso}:${prevFromIso}:${prevToIso}`;
+  return cached(key, CACHE_MS, () => readKpis(windowInfo(opts.fromIso, opts.toIso), windowInfo(prevFromIso, prevToIso)));
+}
+
+async function readKpis(cur: KpiWindowInfo, prev: KpiWindowInfo): Promise<KpiSnapshot> {
+  const now = Date.now();
+  const notes: string[] = [];
+  const [a, ap, act, subs] = await Promise.all([analyticsFor(cur, notes), analyticsFor(prev, notes), activity(notes), subscriptions(notes)]);
+
+  const kpis = emptyKpis();
+  const site = (d: DashboardData | null) => (d ? d.summary : null);
+  const app = (d: DashboardData | null) => (d && d.appConnected ? d.summary : null);
+  const put = <K extends keyof typeof kpis>(k: K, f: (d: DashboardData | null) => number | null) => {
+    kpis[k] = { value: f(a), prev: f(ap) };
+  };
+
+  put("visitors", (d) => site(d)?.uniqueVisitors ?? null);
+  put("startPressed", (d) => site(d)?.ctaClickers ?? null);
+  put("accounts", (d) => app(d)?.realSignups ?? null);
+  put("conversion", (d) => {
+    const s = app(d);
+    return s && s.uniqueVisitors > 0 ? s.successfulSignups / s.uniqueVisitors : null;
+  });
+  put("activated", (d) => app(d)?.activated ?? null);
+  put("codeSignups", (d) => app(d)?.inviteAccounts ?? null);
+
+  if (act) kpis.weeklyActives = { value: windowActives(act, cur.fromDay, cur.toDay), prev: windowActives(act, prev.fromDay, prev.toDay) };
+
+  if (subs) {
+    const c = mrrAtEnd(subs, cur.toIso, now);
+    const p = mrrAtEnd(subs, prev.toIso, now);
+    kpis.mrr = { value: c.mrr, prev: p.mrr };
+    kpis.paying = { value: c.paying, prev: p.paying };
+    const w = subsInWindow(subs, Date.parse(cur.fromIso), Math.min(Date.parse(cur.toIso), now));
+    const wp = subsInWindow(subs, Date.parse(prev.fromIso), Math.min(Date.parse(prev.toIso), now));
+    kpis.newSubs = { value: w.newSubs, prev: wp.newSubs };
+    kpis.canceledSubs = { value: w.churned, prev: wp.churned };
+  }
+
+  const sources = { site: !!a, app: !!(a?.appConnected || act), stripe: !!subs };
+  if (!supabaseAdmin) notes.push("Site analytics not connected (SUPABASE_SERVICE_ROLE_KEY): visitors and Start presses read —.");
+  if (!supabaseAppAdmin) notes.push("App database not connected (APP_SUPABASE_SERVICE_ROLE_KEY): accounts, activation, weekly actives and code signups read —.");
+  if (!isStripeConfigured) notes.push("Stripe not connected (STRIPE_ADMIN_KEY): MRR and subscriptions read —.");
+
+  return { generatedAt: now, window: cur, prevWindow: prev, kpis, sources, currency: "usd", notes };
+}
+
+/** One point per Chicago week (Mon–Sun), oldest first; the last is this week so far. */
+export async function weeklyKpiSeries(weeks = 12): Promise<WeeklyKpiPoint[]> {
+  const n = Math.max(1, Math.min(52, Math.floor(weeks)));
+  return cached(`kpi:weekly:${n}:${chicagoDay(Date.now())}`, CACHE_MS, () => readWeekly(n));
+}
+
+async function readWeekly(n: number): Promise<WeeklyKpiPoint[]> {
+  const now = Date.now();
+  const ws = lastWeeks(n, now);
+  const notes: string[] = [];
+  const span = windowInfo(chicagoMidnightIso(ws[0].fromDay), chicagoMidnightIso(ws[ws.length - 1].toDay));
+  const [d, act, subs] = await Promise.all([analyticsFor(span, notes), activity(notes), subscriptions(notes)]);
+  if (notes.length) console.error("kpi weekly:", notes.join(" · "));
+
+  return ws.map((w) => {
+    const days = d ? d.signupsOverTime.filter((p) => p.date >= w.fromDay && p.date < w.toDay) : [];
+    const appOn = !!d && d.appConnected;
+    const end = mrrAtEnd(subs ?? [], chicagoMidnightIso(w.toDay), now);
+    return {
+      weekStart: w.weekStart,
+      label: w.label,
+      partial: w.partial,
+      visitors: d ? d.visitorsByWeek[w.weekStart] ?? 0 : null,
+      accounts: appOn ? days.reduce((s, p) => s + p.signups, 0) : null,
+      activated: appOn ? days.reduce((s, p) => s + p.activated, 0) : null,
+      weeklyActives: act ? windowActives(act, w.fromDay, w.toDay) : null,
+      mrr: subs ? end.mrr : null,
+    };
+  });
+}
+
+export type ShippedItem = {
+  id: number;
+  kind: string;
+  at: string;
+  headline: string;
+  /** "New" and "Fixed" lines of its release note (under-the-hood left out). */
+  items: string[];
+};
+
+/**
+ * Live releases in [fromIso, toIso), newest first, as the Changelog tab
+ * words them (its headline, else the first commit). Null when the site
+ * database or the ship_events table isn't there.
+ */
+export async function shippedBetween(fromIso: string, toIso: string): Promise<ShippedItem[] | null> {
+  if (!supabaseAdmin) return null;
+  const { events, tableMissing } = await cached("kpi:ship_events", CACHE_MS, fetchShipEvents);
+  if (tableMissing) return null;
+  const from = Date.parse(fromIso);
+  const to = Date.parse(toIso);
+  return events
+    .filter((e) => e.status === "live" && Date.parse(e.shipped_at) >= from && Date.parse(e.shipped_at) < to)
+    .map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      at: e.shipped_at,
+      headline: e.summary?.headline ?? e.commits[0]?.subject ?? "Release",
+      items: (e.summary?.items ?? []).filter((i) => i.type !== "under_the_hood").map((i) => i.text),
+    }));
+}
