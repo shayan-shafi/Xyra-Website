@@ -70,6 +70,19 @@ export default function BrainHero() {
       <div className="mx-auto grid w-full max-w-[1400px] items-center gap-12 px-6 pt-8 pb-16 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pt-14 lg:pb-16">
         {/* the line, the ways in */}
         <div>
+          {/* who backs it */}
+          <motion.a
+            {...rise(0)}
+            href="https://notyet.vc"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="mb-6 inline-flex items-center gap-2 rounded-full border border-black/10 bg-white/70 py-1.5 pl-3 pr-3.5 text-[14px] transition-colors hover:border-black/30"
+          >
+            <span className="text-[#8e8c88]">backed by</span>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/assets/logos/not-yet-ventures.png" alt="" width={18} height={18} className="h-[18px] w-[18px]" />
+            not yet ventures
+          </motion.a>
           {/* the wordmark, big like the original hero */}
           <motion.div
             {...rise(0)}
@@ -117,21 +130,6 @@ export default function BrainHero() {
             {/* any other mcp agent connects with a token (Settings → agents → connect an agent) */}
             <span className="text-[#8e8c88]">+ more</span>
           </motion.div>
-
-          {/* who backs it */}
-          <motion.p {...rise(0.36)} className="mt-3 flex items-center gap-x-4 text-[14px]">
-            <span className="text-[#8e8c88]">backed by</span>
-            <a
-              href="https://notyet.vc"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 transition-opacity hover:opacity-70"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/assets/logos/not-yet-ventures.png" alt="" width={20} height={20} className="-my-0.5 h-5 w-5" />
-              not yet ventures
-            </a>
-          </motion.p>
         </div>
 
         {/* the laptop, the animation on its own */}
