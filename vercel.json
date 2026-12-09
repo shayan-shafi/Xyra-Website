@@ -2,7 +2,7 @@
   "crons": [
     {
       "path": "/api/cron/analytics-report",
-      "schedule": "0 9 * * *"
+      "schedule": "0 15 * * 1"
     },
     {
       "path": "/api/cron/daily-signups",

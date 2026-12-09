@@ -1,5 +1,6 @@
 import { fmtKpiInt, fmtKpiMoney, kpiRows, TREND_METRICS, type KpiSnapshot, type TrendMetric, type WeeklyKpiPoint } from "@/lib/kpiDefs";
 import type { EmailActivity, EmailShipped, InvestorEmailInput } from "@/lib/investorEmail";
+import { shippedTitles } from "@/lib/shippedList";
 
 // Snapshot data + what Cole typed → the investor email's input. Shared by the
 // page (live preview, copy) and the send / test-send routes (which re-read the
@@ -27,9 +28,14 @@ export function chartFor(points: WeeklyKpiPoint[], metric: TrendMetric, currency
   return { title: `${m.label.toLowerCase()}, last ${points.length} weeks (mon–sun)`, bars };
 }
 
-export function shippedFor(shipped: ShippedEntry[] | null, ids: number[] | null): EmailShipped[] {
+/**
+ * The ticked releases as the email lists them: titles only, near-duplicates
+ * collapsed, untitled ones dropped, capped with "+N more" (src/lib/shippedList.ts).
+ */
+export function shippedFor(shipped: ShippedEntry[] | null, ids: number[] | null): { shipped: EmailShipped[]; more: number } {
   const keep = ids ? new Set(ids) : null;
-  return (shipped ?? []).filter((s) => !keep || keep.has(s.id)).map((s) => ({ headline: s.headline, items: s.items.slice(0, 3) }));
+  const { titles, more } = shippedTitles((shipped ?? []).filter((s) => !keep || keep.has(s.id)));
+  return { shipped: titles.map((headline) => ({ headline })), more };
 }
 
 export function investorEmailInput(args: {
@@ -48,7 +54,10 @@ export function investorEmailInput(args: {
     prevLabel: s.prevWindow.label,
     kpis: kpiRows(s).map((r) => ({ label: r.label, value: r.value, delta: r.delta, tone: r.tone })),
     chart: chartFor(args.weekly, f.chartMetric, s.currency),
-    shipped: shippedFor(args.shipped, f.shippedIds),
+    ...(() => {
+      const s = shippedFor(args.shipped, f.shippedIds);
+      return { shipped: s.shipped, shippedMore: s.more };
+    })(),
     activity: args.activity,
   };
 }

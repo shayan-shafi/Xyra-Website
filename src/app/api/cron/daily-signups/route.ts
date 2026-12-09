@@ -1,8 +1,18 @@
 import { NextResponse } from "next/server";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resend } from "@/lib/resend";
-import { fetchDailySignupsData } from "@/lib/dailySignupsDigest";
-import { buildDailySignupsSubject, buildDailySignupsText, buildDailySignupsHtml } from "@/lib/dailySignupsEmail";
+import { dailyDigest } from "@/lib/digests";
+
+// The founders' DAILY digest: yesterday (Chicago) in five numbers (visitors,
+// pressed Start, accounts, visit → account, activated) vs the same weekday a
+// week before, the last 7 days, and yesterday's new accounts. Numbers come
+// from the KPI snapshot, so they match /admin/snapshot (src/lib/digests.ts).
+// Schedule: vercel.json, "0 11 * * *" = 5am Chicago in winter (CST, UTC−6),
+// 6am in summer (CDT, UTC−5); Vercel cron runs in UTC.
+// See it without sending: /admin/snapshot/digest-preview?kind=daily
+
+export const dynamic = "force-dynamic";
+export const maxDuration = 60;
 
 function unauthorized() {
   return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
@@ -44,6 +54,14 @@ function serializeError(err: unknown): Record<string, unknown> {
   return result;
 }
 
+function recipientList(): string[] {
+  const recipientsRaw = process.env.DAILY_SIGNUPS_RECIPIENTS || process.env.ANALYTICS_REPORT_RECIPIENTS || "";
+  return recipientsRaw
+    .split(",")
+    .map(e => e.trim())
+    .filter(e => e.includes("@"));
+}
+
 export async function GET(request: Request) {
   if (!authOk(request)) return unauthorized();
 
@@ -51,28 +69,31 @@ export async function GET(request: Request) {
   const dryRun = url.searchParams.get("dryRun") === "1";
   const force = url.searchParams.get("force") === "1";
   const previewSend = url.searchParams.get("previewSend") === "1";
+  // Sample numbers: only for a dry run (never sent).
+  const demo = dryRun && url.searchParams.get("demo") === "1";
 
-  const data = await fetchDailySignupsData();
-  if (!data) {
-    return NextResponse.json(
-      { error: "Failed to fetch signup data. Check SUPABASE_SERVICE_ROLE_KEY." },
-      { status: 500 }
-    );
+  let digest;
+  try {
+    digest = await dailyDigest({ demo });
+  } catch (e) {
+    console.error("Daily digest build failed:", e);
+    return NextResponse.json({ error: "Failed to build the daily digest.", detail: e instanceof Error ? e.message : String(e) }, { status: 500 });
   }
+  const windowDate = digest.windowDate; // "YYYY-MM-DD", the Chicago day summarized
 
   if (dryRun) {
     // Render the actual subject/text/html so the design can be previewed
     // without sending anything — no email send, no DB write below this point.
     return NextResponse.json({
       dryRun: true,
-      data,
-      preview: {
-        subject: buildDailySignupsSubject(data),
-        text: buildDailySignupsText(data),
-        html: buildDailySignupsHtml(data),
-      },
+      windowDate,
+      kpis: digest.snapshot.kpis,
+      notes: digest.snapshot.notes,
+      preview: { subject: digest.subject, text: digest.text, html: digest.html },
     });
   }
+
+  const fromEmail = process.env.ANALYTICS_REPORT_FROM_EMAIL ?? "shayan@xyra.dev";
 
   // ── Preview send: sends the real HTML/text to the real recipients (so you
   // can check actual Gmail rendering), but is entirely separate from the real
@@ -81,34 +102,24 @@ export async function GET(request: Request) {
   // duplicate-send protection. Subject is prefixed so recipients can tell
   // it apart from the real daily digest. ──────────────────────────────────
   if (previewSend) {
-    const recipientsRaw = process.env.DAILY_SIGNUPS_RECIPIENTS || process.env.ANALYTICS_REPORT_RECIPIENTS || "";
-    const recipients = recipientsRaw
-      .split(",")
-      .map(e => e.trim())
-      .filter(e => e.includes("@"));
-
+    const recipients = recipientList();
     if (recipients.length === 0) {
       return NextResponse.json(
         { error: "No recipients configured. Set DAILY_SIGNUPS_RECIPIENTS or ANALYTICS_REPORT_RECIPIENTS." },
         { status: 500 }
       );
     }
-
     if (!resend) {
       return NextResponse.json({ error: "RESEND_API_KEY is not configured." }, { status: 500 });
     }
 
-    const fromEmail = process.env.ANALYTICS_REPORT_FROM_EMAIL ?? "shayan@xyra.dev";
-    const subject = `[Preview] ${buildDailySignupsSubject(data)}`;
-    const text = buildDailySignupsText(data);
-    const html = buildDailySignupsHtml(data);
-
+    const subject = `[Preview] ${digest.subject}`;
     const { error: sendError } = await resend.emails.send({
       from: `Xyra Daily Signups <${fromEmail}>`,
       to: recipients,
       subject,
-      html,
-      text,
+      html: digest.html,
+      text: digest.text,
     });
 
     if (sendError) {
@@ -123,7 +134,6 @@ export async function GET(request: Request) {
   // ── Duplicate-send guard: one send per Chicago calendar date, not a rolling
   // hours-since-last-send check, so a cron firing a few minutes early/late
   // never causes a double-send or a skipped day. ──────────────────────────
-  const windowDate = data.windowStart.slice(0, 10); // "YYYY-MM-DD" of the Chicago day being summarized
   if (!force && supabaseAdmin) {
     const { data: existing } = await supabaseAdmin
       .from("daily_signup_digest_runs")
@@ -134,18 +144,13 @@ export async function GET(request: Request) {
     if (existing) {
       return NextResponse.json({
         skipped: true,
-        reason: `Daily signups digest for ${windowDate} was already sent.`,
+        reason: `Daily digest for ${windowDate} was already sent.`,
       });
     }
   }
 
   // ── Send email ────────────────────────────────────────────────
-  const recipientsRaw = process.env.DAILY_SIGNUPS_RECIPIENTS || process.env.ANALYTICS_REPORT_RECIPIENTS || "";
-  const recipients = recipientsRaw
-    .split(",")
-    .map(e => e.trim())
-    .filter(e => e.includes("@"));
-
+  const recipients = recipientList();
   if (recipients.length === 0) {
     return NextResponse.json(
       { error: "No recipients configured. Set DAILY_SIGNUPS_RECIPIENTS or ANALYTICS_REPORT_RECIPIENTS." },
@@ -157,17 +162,12 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: "RESEND_API_KEY is not configured." }, { status: 500 });
   }
 
-  const fromEmail = process.env.ANALYTICS_REPORT_FROM_EMAIL ?? "shayan@xyra.dev";
-  const subject = buildDailySignupsSubject(data);
-  const text = buildDailySignupsText(data);
-  const html = buildDailySignupsHtml(data);
-
   const { error: sendError } = await resend.emails.send({
     from: `Xyra Daily Signups <${fromEmail}>`,
     to: recipients,
-    subject,
-    html,
-    text,
+    subject: digest.subject,
+    html: digest.html,
+    text: digest.text,
   });
 
   if (sendError) {
@@ -186,12 +186,13 @@ export async function GET(request: Request) {
     if (dbErr && dbErr.code !== "23505") console.error("Failed to record daily signups run:", dbErr.message);
   }
 
+  const k = digest.snapshot.kpis;
   return NextResponse.json({
     sent: true,
     recipients,
-    subject,
+    subject: digest.subject,
     windowDate,
-    newSignups: data.newSignups,
-    totalWaitlist: data.totalWaitlist,
+    visitors: k.visitors.value,
+    accounts: k.accounts.value,
   });
 }
