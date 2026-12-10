@@ -1,4 +1,4 @@
-import { fmtKpiInt, fmtKpiMoney, kpiRows, TREND_METRICS, type KpiSnapshot, type TrendMetric, type WeeklyKpiPoint } from "@/lib/kpiDefs";
+import { fmtKpi, kpiRows, TREND_METRICS, type KpiSnapshot, type TrendMetric, type WeeklyKpiPoint } from "@/lib/kpiDefs";
 import type { EmailActivity, EmailShipped, InvestorEmailInput } from "@/lib/investorEmail";
 import { shippedTitles } from "@/lib/shippedList";
 
@@ -22,7 +22,7 @@ export function chartFor(points: WeeklyKpiPoint[], metric: TrendMetric, currency
   const m = TREND_METRICS.find((t) => t.key === metric) ?? TREND_METRICS[0];
   const bars = points.map((p) => {
     const v = p[m.key];
-    return { label: p.label, value: v, display: m.format === "money" ? fmtKpiMoney(v, currency) : fmtKpiInt(v), partial: p.partial };
+    return { label: p.label, value: v, display: fmtKpi(m.key, v, currency), partial: p.partial };
   });
   if (bars.every((b) => b.value == null)) return null; // source not connected: leave the chart out
   return { title: `${m.label.toLowerCase()}, last ${points.length} weeks (mon–sun)`, bars };

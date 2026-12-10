@@ -17,7 +17,12 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
   set("accounts", 64, 51);
   set("conversion", 49 / 1842, 41 / 1517);
   set("activated", 27, 19);
+  set("dailyActives", 41, 36);
   set("weeklyActives", 143, 131);
+  set("monthlyActives", 298, 270);
+  set("dailyActions", 19, 17);
+  set("weeklyActions", 61, 55);
+  set("monthlyActions", 122, 110);
   set("paying", 38, 35);
   set("mrr", 38_000, 35_000);
   set("newSubs", 4, 3);
@@ -29,15 +34,28 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
     const g = 1 + i * 0.09;
     const wob = 1 + 0.12 * Math.sin(i * 1.7);
     const part = w.partial ? 0.45 : 1;
+    const v = (base: number) => Math.round(base * g * wob * part);
+    const visitors = v(900);
     return {
       weekStart: w.weekStart,
       label: w.label,
       partial: w.partial,
-      visitors: Math.round(900 * g * wob * part),
-      accounts: Math.round(28 * g * wob * part),
-      activated: Math.round(11 * g * wob * part),
+      visitors,
+      startPressed: v(150),
+      accounts: v(28),
+      conversion: visitors ? v(24) / visitors : null,
+      activated: v(11),
+      codeSignups: v(5),
+      dailyActives: Math.round(20 + i * 2 * wob),
       weeklyActives: Math.round(70 + i * 7 * wob),
+      monthlyActives: Math.round(160 + i * 12),
+      dailyActions: Math.round(9 + i * wob),
+      weeklyActions: Math.round(30 + i * 3 * wob),
+      monthlyActions: Math.round(70 + i * 5),
       mrr: 18_000 + i * 1_800 + (i % 3) * 400,
+      paying: 18 + Math.round(i * 1.8),
+      newSubs: Math.round(2 + (i % 4) * part),
+      canceledSubs: i % 3 === 0 ? 1 : 0,
     };
   });
 

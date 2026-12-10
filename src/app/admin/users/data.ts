@@ -671,6 +671,8 @@ export async function fetchUsersData(): Promise<UsersData | null> {
   const seenEmails = new Set<string>();
   const appDaysById = new Map<string, Set<string>>();
   const aiDaysById = new Map<string, Set<string>>();
+  // Days they put something in (by hand or through their AI): no opens, no AI reads.
+  const actionDaysById = new Map<string, Set<string>>();
 
   for (const u of authUsers) {
     const email = (u.email ?? "").toLowerCase();
@@ -701,6 +703,9 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     for (const r of [agentWrites, agentUse, agentBrain]) for (const d of r.days.get(id) ?? []) aiDaySet.add(d);
     appDaysById.set(id, appDaySet);
     aiDaysById.set(id, aiDaySet);
+    const actionDaySet = new Set<string>();
+    for (const r of [dash, items, chats, dumps, appBrain, agentWrites, agentBrain]) for (const d of r.days.get(id) ?? []) actionDaySet.add(d);
+    actionDaysById.set(id, actionDaySet);
     const in30 = (set: Set<string>) => [...set].filter((d) => d >= day30).length;
     const activeDaySet = new Set([...appDaySet, ...aiDaySet].filter((d) => d >= day30));
     const appDays30 = in30(appDaySet);
@@ -947,7 +952,7 @@ export async function fetchUsersData(): Promise<UsersData | null> {
     writtenWindows: writtenByWindow([...factRows, ...noteRows], new Set(real.map((u) => u.key)), now),
     planMismatch: real.filter((u) => u.planMismatch).map((u) => ({ key: u.key, name: u.name ?? u.email })),
     weekly,
-    activity: activityDays(real, appDaysById, aiDaysById, now),
+    activity: activityDays(real, appDaysById, aiDaysById, actionDaysById, now),
   };
 
   return {
@@ -974,6 +979,7 @@ function activityDays(
   real: { key: string; signedUpAt: string | null }[],
   appDays: Map<string, Set<string>>,
   aiDays: Map<string, Set<string>>,
+  actionDays: Map<string, Set<string>>,
   now: number,
 ): ActivityDays {
   const start = isoDay(now - 729 * DAY);
@@ -986,7 +992,7 @@ function activityDays(
     today,
     users: real.map((u) => {
       const s = u.signedUpAt ? num(u.signedUpAt) : null;
-      return { a: days(appDays.get(u.key)), i: days(aiDays.get(u.key)), s: s !== null && s >= 0 && s <= today ? s : null };
+      return { a: days(appDays.get(u.key)), i: days(aiDays.get(u.key)), x: days(actionDays.get(u.key)), s: s !== null && s >= 0 && s <= today ? s : null };
     }),
   };
 }

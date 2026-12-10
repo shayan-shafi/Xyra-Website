@@ -374,6 +374,10 @@ export type DashboardData = {
   // clipped to the window. Visitors don't add up across days, so the KPI
   // snapshot's week-by-week trend (src/lib/kpiSnapshot.ts) reads this.
   visitorsByWeek: Record<string, number>;
+  // Unique Start pressers per Chicago week, and code accounts per Chicago day
+  // (the snapshot's week-by-week trend for those tiles).
+  startersByWeek: Record<string, number>;
+  codeAccountsByDay: Record<string, number>;
   accountDays: AccountDay[];
   campaignPerformance: CampaignPerfRow[];
   contentPerformance: ContentRow[];
@@ -1510,6 +1514,13 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   const weekVisitors: Record<string, Set<string>> = {};
   for (const e of windowedEvents) (weekVisitors[mondayOf(chicagoDayKey(e.created_at))] ??= new Set()).add(e.visitor_id);
   const visitorsByWeek = Object.fromEntries(Object.entries(weekVisitors).map(([wk, v]) => [wk, v.size]));
+  // Same per week for Start presses (people, as summary.ctaClickers counts them).
+  const weekStarters: Record<string, Set<string>> = {};
+  for (const e of windowedEvents) if (startKind(e) !== null) (weekStarters[mondayOf(chicagoDayKey(e.created_at))] ??= new Set()).add(e.visitor_id);
+  const startersByWeek = Object.fromEntries(Object.entries(weekStarters).map(([wk, v]) => [wk, v.size]));
+  // Accounts that came in with a code, per Chicago day (summary.inviteAccounts by day).
+  const codeAccountsByDay: Record<string, number> = {};
+  for (const w of realWaitlist) if (w.invite) codeAccountsByDay[chicagoDayKey(w.created_at)] = (codeAccountsByDay[chicagoDayKey(w.created_at)] ?? 0) + 1;
   // A bounded window spans every Chicago day in it (quiet days are zeros, and
   // day i lines up with day i of the previous window); "all time" spans the
   // days that have data.
@@ -1606,6 +1617,8 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     campaigns,
     signupsOverTime,
     visitorsByWeek,
+    startersByWeek,
+    codeAccountsByDay,
     accountDays,
     campaignPerformance,
     contentPerformance,

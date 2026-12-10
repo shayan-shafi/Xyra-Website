@@ -25,6 +25,10 @@
 //   codeSignups             ″ summary.inviteAccounts (lib/codeSource)  Analytics → Accounts with an invite code
 //   weeklyActives           users/data.ts fetchUsersData → activity,   Users → Actives chart (week)
 //                             counted with users/actives.ts windowActives
+//   dailyActives (DAU),     ″ activity, users/actives.ts               Users → Actives chart (day)
+//   monthlyActives (MAU)      avgDailyActives / monthlyActives
+//   daily/weekly/monthly-     ″ same helpers, mode "action" (put
+//   Actions                   something in; no opens, no AI reads)
 //   paying, mrr             revenue/data.ts fetchCountedSubs +         Revenue → MRR / Paying
 //                             revenue/subMetrics.ts (live now, or the
 //                             MRR-trend reconstruction at a past end)
@@ -44,7 +48,7 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { isStripeConfigured } from "@/lib/stripeAdmin";
 import { fetchDashboardData, type DashboardData, type ResolvedWindow } from "@/app/admin/analytics/data";
 import { fetchUsersData } from "@/app/admin/users/data";
-import { windowActives, type ActivityDays } from "@/app/admin/users/actives";
+import { avgDailyActives, monthlyActives, windowActives, type ActivityDays } from "@/app/admin/users/actives";
 import { fetchCountedSubs, type RevenueSub } from "@/app/admin/revenue/data";
 import { liveMrr, mrrAt, subsInWindow } from "@/app/admin/revenue/subMetrics";
 import { fetchShipEvents } from "@/app/admin/changelog/data";
@@ -170,7 +174,14 @@ async function readKpis(cur: KpiWindowInfo, prev: KpiWindowInfo): Promise<KpiSna
   put("activated", (d) => app(d)?.activated ?? null);
   put("codeSignups", (d) => app(d)?.inviteAccounts ?? null);
 
-  if (act) kpis.weeklyActives = { value: windowActives(act, cur.fromDay, cur.toDay), prev: windowActives(act, prev.fromDay, prev.toDay) };
+  if (act) {
+    kpis.dailyActives = { value: avgDailyActives(act, cur.fromDay, cur.toDay), prev: avgDailyActives(act, prev.fromDay, prev.toDay) };
+    kpis.weeklyActives = { value: windowActives(act, cur.fromDay, cur.toDay), prev: windowActives(act, prev.fromDay, prev.toDay) };
+    kpis.monthlyActives = { value: monthlyActives(act, cur.toDay), prev: monthlyActives(act, prev.toDay) };
+    kpis.dailyActions = { value: avgDailyActives(act, cur.fromDay, cur.toDay, "action"), prev: avgDailyActives(act, prev.fromDay, prev.toDay, "action") };
+    kpis.weeklyActions = { value: windowActives(act, cur.fromDay, cur.toDay, "action"), prev: windowActives(act, prev.fromDay, prev.toDay, "action") };
+    kpis.monthlyActions = { value: monthlyActives(act, cur.toDay, "action"), prev: monthlyActives(act, prev.toDay, "action") };
+  }
 
   if (subs) {
     const c = mrrAtEnd(subs, cur.toIso, now);
@@ -185,7 +196,7 @@ async function readKpis(cur: KpiWindowInfo, prev: KpiWindowInfo): Promise<KpiSna
 
   const sources = { site: !!a, app: !!(a?.appConnected || act), stripe: !!subs };
   if (!supabaseAdmin) notes.push("Site analytics not connected (SUPABASE_SERVICE_ROLE_KEY): visitors and Start presses read —.");
-  if (!supabaseAppAdmin) notes.push("App database not connected (APP_SUPABASE_SERVICE_ROLE_KEY): accounts, activation, weekly actives and code signups read —.");
+  if (!supabaseAppAdmin) notes.push("App database not connected (APP_SUPABASE_SERVICE_ROLE_KEY): accounts, activation, active / action DAU, WAU, MAU and code signups read —.");
   if (!isStripeConfigured) notes.push("Stripe not connected (STRIPE_ADMIN_KEY): MRR and subscriptions read —.");
 
   return { generatedAt: now, window: cur, prevWindow: prev, kpis, sources, currency: "usd", notes };
@@ -208,16 +219,34 @@ async function readWeekly(n: number): Promise<WeeklyKpiPoint[]> {
   return ws.map((w) => {
     const days = d ? d.signupsOverTime.filter((p) => p.date >= w.fromDay && p.date < w.toDay) : [];
     const appOn = !!d && d.appConnected;
-    const end = mrrAtEnd(subs ?? [], chicagoMidnightIso(w.toDay), now);
+    const sum = (f: (p: (typeof days)[number]) => number) => days.reduce((s, p) => s + f(p), 0);
+    const visitors = d ? d.visitorsByWeek[w.weekStart] ?? 0 : null;
+    const fromIso = chicagoMidnightIso(w.fromDay);
+    const toIso = chicagoMidnightIso(w.toDay);
+    const end = mrrAtEnd(subs ?? [], toIso, now);
+    const moved = subs ? subsInWindow(subs, Date.parse(fromIso), Math.min(Date.parse(toIso), now)) : null;
+    const siteAccounts = sum((p) => p.siteSignups);
     return {
       weekStart: w.weekStart,
       label: w.label,
       partial: w.partial,
-      visitors: d ? d.visitorsByWeek[w.weekStart] ?? 0 : null,
-      accounts: appOn ? days.reduce((s, p) => s + p.signups, 0) : null,
-      activated: appOn ? days.reduce((s, p) => s + p.activated, 0) : null,
+      visitors,
+      startPressed: d ? d.startersByWeek[w.weekStart] ?? 0 : null,
+      accounts: appOn ? sum((p) => p.signups) : null,
+      // Same rule as the conversion tile: site-tracked accounts ÷ visitors.
+      conversion: appOn && visitors ? siteAccounts / visitors : null,
+      activated: appOn ? sum((p) => p.activated) : null,
+      codeSignups: appOn ? Object.entries(d!.codeAccountsByDay).reduce((s, [day, n]) => (day >= w.fromDay && day < w.toDay ? s + n : s), 0) : null,
+      dailyActives: act ? avgDailyActives(act, w.fromDay, w.toDay) : null,
       weeklyActives: act ? windowActives(act, w.fromDay, w.toDay) : null,
+      monthlyActives: act ? monthlyActives(act, w.toDay) : null,
+      dailyActions: act ? avgDailyActives(act, w.fromDay, w.toDay, "action") : null,
+      weeklyActions: act ? windowActives(act, w.fromDay, w.toDay, "action") : null,
+      monthlyActions: act ? monthlyActives(act, w.toDay, "action") : null,
       mrr: subs ? end.mrr : null,
+      paying: subs ? end.paying : null,
+      newSubs: moved ? moved.newSubs : null,
+      canceledSubs: moved ? moved.churned : null,
     };
   });
 }

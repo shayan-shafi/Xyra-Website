@@ -13,7 +13,6 @@ import {
   Notice,
   Pill,
   Section,
-  Segmented,
   Stack,
   StatusLine,
   Textarea,
@@ -45,13 +44,20 @@ import ActivitySlot from "./ActivitySlot";
 // email preview and both copy buttons use the same builder the send routes
 // use (src/lib/investorEmail.ts), fed the numbers on this page.
 
-const ROWS: { title: string; keys: KpiKey[] }[] = [
+const ROWS: { title: string; sub?: string; keys: KpiKey[] }[] = [
   { title: "Growth", keys: ["visitors", "startPressed", "accounts", "conversion"] },
-  { title: "Product", keys: ["activated", "weeklyActives", "codeSignups"] },
+  { title: "Active", sub: "opened or used xyra, or their AI read or wrote the brain", keys: ["dailyActives", "weeklyActives", "monthlyActives"] },
+  { title: "Action", sub: "put something in: a board row, chat, memory or note, or an AI write. Opening alone doesn't count", keys: ["dailyActions", "weeklyActions", "monthlyActions"] },
+  { title: "Product", keys: ["activated", "codeSignups"] },
   { title: "Money", keys: ["mrr", "paying", "newSubs", "canceledSubs"] },
 ];
 
 const SPARK: Partial<Record<KpiKey, TrendMetric>> = { visitors: "visitors", accounts: "accounts", activated: "activated", weeklyActives: "weeklyActives", mrr: "mrr" };
+
+// Shorter tile names on this page only (the emails keep KPI_DEF's labels);
+// the row heading says which kind. The chart names both kinds in full.
+const TILE_LABEL: Partial<Record<KpiKey, string>> = { weeklyActives: "WAU", dailyActions: "DAU", weeklyActions: "WAU", monthlyActions: "MAU" };
+const CHART_LABEL: Partial<Record<KpiKey, string>> = { dailyActives: "Active DAU", weeklyActives: "Active WAU", monthlyActives: "Active MAU" };
 
 const SOURCE_OF: Record<KpiKey, "site" | "app" | "stripe"> = {
   visitors: "site",
@@ -59,7 +65,12 @@ const SOURCE_OF: Record<KpiKey, "site" | "app" | "stripe"> = {
   accounts: "app",
   conversion: "app",
   activated: "app",
+  dailyActives: "app",
   weeklyActives: "app",
+  monthlyActives: "app",
+  dailyActions: "app",
+  weeklyActions: "app",
+  monthlyActions: "app",
   codeSignups: "app",
   mrr: "stripe",
   paying: "stripe",
@@ -183,8 +194,11 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
       <Stack>
         {ROWS.map((row) => (
           <div key={row.title} className="min-w-0">
-            <h2 className="mb-1.5 text-[12px] font-semibold uppercase tracking-[0.04em] text-ui-muted">{row.title}</h2>
-            <KpiRow cols={row.keys.length === 3 ? 3 : 4}>
+            <h2 className="mb-1.5 text-[12px] text-ui-muted">
+              <span className="font-semibold uppercase tracking-[0.04em]">{row.title}</span>
+              {row.sub && <span className="ml-2">{row.sub}</span>}
+            </h2>
+            <KpiRow cols={row.keys.length === 2 ? 2 : row.keys.length === 3 ? 3 : 4}>
               {row.keys.map((key) => {
                 const def = KPI_DEF[key];
                 const v = s.kpis[key];
@@ -204,12 +218,17 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
                 return (
                   <KpiTile
                     key={key}
-                    label={def.label}
+                    label={TILE_LABEL[key] ?? def.label}
                     info={def.info}
                     href={def.href}
                     value={fmtKpi(key, v.value, s.currency)}
                     delta={delta}
                     spark={spark && sparkVals.every((x) => x != null) ? { values: sparkVals as number[], partialLast: true, label: `${def.label}, last ${weekly.length} weeks` } : undefined}
+                    onSelect={() => {
+                      setMetric(key);
+                      document.getElementById("snapshot-trend")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }}
+                    selected={metric === key}
                     foot={!known ? NOT_CONNECTED[SOURCE_OF[key]] : delta ? undefined : `${fmtKpi(key, v.prev, s.currency)} before`}
                   />
                 );
@@ -219,12 +238,26 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
         ))}
 
         <Section
-          title="Week by week"
-          info="Chicago weeks, Monday to Sunday. The last bar is this week so far. Visitors are unique per week; accounts and activated are by sign-up week; weekly actives used xyra that week; MRR is at the end of each week (Revenue's trend rule). The metric picked here is also the chart in the email."
-          aside={<Segmented label="Metric" options={TREND_METRICS.map((t) => ({ value: t.key, label: t.label }))} value={metric} onChange={setMetric} />}
+          id="snapshot-trend"
+          title={`${CHART_LABEL[m.key] ?? m.label}, week by week`}
+          info="Click any tile above to chart it here. Chicago weeks, Monday to Sunday; the last bar is this week so far. Each bar reads that tile's number with the week as the period (visitors and Start presses unique per week, accounts by sign-up week, DAU the week's daily average, MAU the 30 days to the week's end, MRR and paying at the week's end). The metric shown here is also the chart in the email."
+          aside={
+            <select
+              aria-label="Metric"
+              className="h-8 rounded-md border border-ui-line bg-ui-surface px-2 text-[13px] text-ui-fg"
+              value={metric}
+              onChange={(e) => setMetric(e.target.value as TrendMetric)}
+            >
+              {TREND_METRICS.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {CHART_LABEL[t.key] ?? t.label}
+                </option>
+              ))}
+            </select>
+          }
         >
           {trendKnown ? (
-            <TrendChart data={trendData} series={trendSeries} x="label" y={m.format === "money" ? "money" : "int"} partialLast label={`${m.label}, last ${weekly.length} weeks`} minBar={2} />
+            <TrendChart data={trendData} series={trendSeries} x="label" y={m.format === "money" ? "money" : m.format === "ratio" ? "pct" : "int"} partialLast label={`${m.label}, last ${weekly.length} weeks`} minBar={2} />
           ) : (
             <EmptyState compact title={`${m.label}: source not connected`} hint="This metric reads — until its database or Stripe key is set." />
           )}
