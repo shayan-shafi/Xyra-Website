@@ -25,8 +25,9 @@
 //   codeSignups             ″ summary.inviteAccounts (lib/codeSource)  Analytics → Accounts with an invite code
 //   weeklyActives           users/data.ts fetchUsersData → activity,   Users → Actives chart (week)
 //                             counted with users/actives.ts windowActives
-//   dailyActives (DAU),     ″ activity, users/actives.ts               Users → Actives chart (day)
-//   monthlyActives (MAU)      avgDailyActives / monthlyActives
+//   daily/weekly/monthly-   ″ activity, users/actives.ts               (snapshot only)
+//   ReadOnly                  avgDailyActives / windowActives /
+//                             monthlyActives, mode "readonly"
 //   daily/weekly/monthly-     ″ same helpers, mode "action" (put
 //   Actions                   something in; no opens, no AI reads)
 //   paying, mrr             revenue/data.ts fetchCountedSubs +         Revenue → MRR / Paying
@@ -175,9 +176,10 @@ async function readKpis(cur: KpiWindowInfo, prev: KpiWindowInfo): Promise<KpiSna
   put("codeSignups", (d) => app(d)?.inviteAccounts ?? null);
 
   if (act) {
-    kpis.dailyActives = { value: avgDailyActives(act, cur.fromDay, cur.toDay), prev: avgDailyActives(act, prev.fromDay, prev.toDay) };
     kpis.weeklyActives = { value: windowActives(act, cur.fromDay, cur.toDay), prev: windowActives(act, prev.fromDay, prev.toDay) };
-    kpis.monthlyActives = { value: monthlyActives(act, cur.toDay), prev: monthlyActives(act, prev.toDay) };
+    kpis.dailyReadOnly = { value: avgDailyActives(act, cur.fromDay, cur.toDay, "readonly"), prev: avgDailyActives(act, prev.fromDay, prev.toDay, "readonly") };
+    kpis.weeklyReadOnly = { value: windowActives(act, cur.fromDay, cur.toDay, "readonly"), prev: windowActives(act, prev.fromDay, prev.toDay, "readonly") };
+    kpis.monthlyReadOnly = { value: monthlyActives(act, cur.toDay, "readonly"), prev: monthlyActives(act, prev.toDay, "readonly") };
     kpis.dailyActions = { value: avgDailyActives(act, cur.fromDay, cur.toDay, "action"), prev: avgDailyActives(act, prev.fromDay, prev.toDay, "action") };
     kpis.weeklyActions = { value: windowActives(act, cur.fromDay, cur.toDay, "action"), prev: windowActives(act, prev.fromDay, prev.toDay, "action") };
     kpis.monthlyActions = { value: monthlyActives(act, cur.toDay, "action"), prev: monthlyActives(act, prev.toDay, "action") };
@@ -237,9 +239,10 @@ async function readWeekly(n: number): Promise<WeeklyKpiPoint[]> {
       conversion: appOn && visitors ? siteAccounts / visitors : null,
       activated: appOn ? sum((p) => p.activated) : null,
       codeSignups: appOn ? Object.entries(d!.codeAccountsByDay).reduce((s, [day, n]) => (day >= w.fromDay && day < w.toDay ? s + n : s), 0) : null,
-      dailyActives: act ? avgDailyActives(act, w.fromDay, w.toDay) : null,
       weeklyActives: act ? windowActives(act, w.fromDay, w.toDay) : null,
-      monthlyActives: act ? monthlyActives(act, w.toDay) : null,
+      dailyReadOnly: act ? avgDailyActives(act, w.fromDay, w.toDay, "readonly") : null,
+      weeklyReadOnly: act ? windowActives(act, w.fromDay, w.toDay, "readonly") : null,
+      monthlyReadOnly: act ? monthlyActives(act, w.toDay, "readonly") : null,
       dailyActions: act ? avgDailyActives(act, w.fromDay, w.toDay, "action") : null,
       weeklyActions: act ? windowActives(act, w.fromDay, w.toDay, "action") : null,
       monthlyActions: act ? monthlyActives(act, w.toDay, "action") : null,

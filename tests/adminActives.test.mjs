@@ -73,3 +73,23 @@ test("action mode: only days they put something in (no opens, no AI reads)", () 
   // days 34–39 (today dropped): one action day → 1 / 6
   assert.equal(avgDailyActives(acts, dayIso(acts.start, 34), to, "action"), 1 / 6);
 });
+
+test("readonly mode: showed up but added nothing; readonly + action = active", () => {
+  const acts = {
+    start: "2026-01-01",
+    today: 40,
+    users: [
+      { a: [38, 39], i: [], x: [39], s: null }, // opened on 38, added on 39 → action
+      { a: [], i: [37], x: [], s: null }, // their AI only read → read-only
+      { a: [], i: [36], x: [36], s: null }, // their AI wrote a memory → action
+      { a: [40], i: [], s: null }, // opened today, nothing added → read-only
+    ],
+  };
+  const from = dayIso(acts.start, 34), to = dayIso(acts.start, 41);
+  assert.equal(windowActives(acts, from, to, "readonly"), 2);
+  assert.equal(windowActives(acts, from, to, "action"), 2);
+  assert.equal(windowActives(acts, from, to, "readonly") + windowActives(acts, from, to, "action"), windowActives(acts, from, to));
+  assert.equal(monthlyActives(acts, to, "readonly"), 2);
+  // per day (34–39, today dropped): 38 read-only (opened, acted next day), 37 read-only → 2 / 6
+  assert.equal(avgDailyActives(acts, from, to, "readonly"), 2 / 6);
+});

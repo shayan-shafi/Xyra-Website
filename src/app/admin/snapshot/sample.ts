@@ -17,9 +17,10 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
   set("accounts", 64, 51);
   set("conversion", 49 / 1842, 41 / 1517);
   set("activated", 27, 19);
-  set("dailyActives", 41, 36);
   set("weeklyActives", 143, 131);
-  set("monthlyActives", 298, 270);
+  set("dailyReadOnly", 22, 19);
+  set("weeklyReadOnly", 82, 76);
+  set("monthlyReadOnly", 176, 160);
   set("dailyActions", 19, 17);
   set("weeklyActions", 61, 55);
   set("monthlyActions", 122, 110);
@@ -46,9 +47,10 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
       conversion: visitors ? v(24) / visitors : null,
       activated: v(11),
       codeSignups: v(5),
-      dailyActives: Math.round(20 + i * 2 * wob),
       weeklyActives: Math.round(70 + i * 7 * wob),
-      monthlyActives: Math.round(160 + i * 12),
+      dailyReadOnly: Math.round(11 + i * wob),
+      weeklyReadOnly: Math.round(40 + i * 4 * wob),
+      monthlyReadOnly: Math.round(90 + i * 7),
       dailyActions: Math.round(9 + i * wob),
       weeklyActions: Math.round(30 + i * 3 * wob),
       monthlyActions: Math.round(70 + i * 5),
