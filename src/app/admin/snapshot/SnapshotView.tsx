@@ -46,8 +46,8 @@ import ActivitySlot from "./ActivitySlot";
 
 const ROWS: { title: string; sub?: string; keys: KpiKey[] }[] = [
   { title: "Growth", keys: ["visitors", "startPressed", "accounts", "conversion"] },
-  { title: "Active", sub: "opened or used xyra, or their AI read or wrote the brain", keys: ["dailyActives", "weeklyActives", "monthlyActives"] },
-  { title: "Action", sub: "put something in: a board row, chat, memory or note, or an AI write. Opening alone doesn't count", keys: ["dailyActions", "weeklyActions", "monthlyActions"] },
+  { title: "Active", sub: "read-only: opened xyra or their AI read the brain, but added nothing", keys: ["dailyReadOnly", "weeklyReadOnly", "monthlyReadOnly"] },
+  { title: "Action", sub: "added something: a board row, chat, memory or note, or an AI write. Active + Action = everyone", keys: ["dailyActions", "weeklyActions", "monthlyActions"] },
   { title: "Product", keys: ["activated", "codeSignups"] },
   { title: "Money", keys: ["mrr", "paying", "newSubs", "canceledSubs"] },
 ];
@@ -56,8 +56,8 @@ const SPARK: Partial<Record<KpiKey, TrendMetric>> = { visitors: "visitors", acco
 
 // Shorter tile names on this page only (the emails keep KPI_DEF's labels);
 // the row heading says which kind. The chart names both kinds in full.
-const TILE_LABEL: Partial<Record<KpiKey, string>> = { weeklyActives: "WAU", dailyActions: "DAU", weeklyActions: "WAU", monthlyActions: "MAU" };
-const CHART_LABEL: Partial<Record<KpiKey, string>> = { dailyActives: "Active DAU", weeklyActives: "Active WAU", monthlyActives: "Active MAU" };
+const TILE_LABEL: Partial<Record<KpiKey, string>> = { dailyReadOnly: "DAU", weeklyReadOnly: "WAU", monthlyReadOnly: "MAU", dailyActions: "DAU", weeklyActions: "WAU", monthlyActions: "MAU" };
+const CHART_LABEL: Partial<Record<KpiKey, string>> = { weeklyActives: "Weekly actives, all (Active + Action)" };
 
 const SOURCE_OF: Record<KpiKey, "site" | "app" | "stripe"> = {
   visitors: "site",
@@ -65,9 +65,10 @@ const SOURCE_OF: Record<KpiKey, "site" | "app" | "stripe"> = {
   accounts: "app",
   conversion: "app",
   activated: "app",
-  dailyActives: "app",
   weeklyActives: "app",
-  monthlyActives: "app",
+  dailyReadOnly: "app",
+  weeklyReadOnly: "app",
+  monthlyReadOnly: "app",
   dailyActions: "app",
   weeklyActions: "app",
   monthlyActions: "app",

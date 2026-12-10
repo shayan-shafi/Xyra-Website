@@ -15,17 +15,32 @@ export type ActivityDays = {
 
 /**
  * How a person counts for DAU / WAU / MAU:
- *   active – opened xyra (web or phone) or used it, or their AI read or wrote
- *            the brain (the Users tab's rule)
- *   action – put something in that day: a board row, a chat message, a
- *            memory or note, an AI write. Opening the app or an AI read alone
- *            doesn't count.
+ *   active   – opened xyra (web or phone) or used it, or their AI read or
+ *              wrote the brain (the Users tab's rule): everyone who showed up
+ *   action   – put something in: a board row, a chat message, a memory or
+ *              note, an AI write (agentic writes count)
+ *   readonly – showed up but put nothing in (opened the app, or their AI only
+ *              read). readonly + action = active, nobody in both.
+ * For a window, a person is "action" if they acted on any day in it, else
+ * "readonly" if they showed up at all; for DAU the same, day by day.
  */
-export type ActiveMode = "active" | "action";
+export type ActiveMode = "active" | "action" | "readonly";
 
-const hitIn = (u: ActivityDays["users"][number], a: number, b: number, mode: ActiveMode) =>
-  mode === "action" ? (u.x ?? []).some((d) => d >= a && d <= b) : u.a.some((d) => d >= a && d <= b) || u.i.some((d) => d >= a && d <= b);
-const daysOf = (u: ActivityDays["users"][number], mode: ActiveMode) => (mode === "action" ? u.x ?? [] : [...u.a, ...u.i]);
+type ActUser = ActivityDays["users"][number];
+const anyIn = (days: number[], a: number, b: number) => days.some((d) => d >= a && d <= b);
+const hitIn = (u: ActUser, a: number, b: number, mode: ActiveMode) => {
+  const acted = anyIn(u.x ?? [], a, b);
+  if (mode === "action") return acted;
+  const showed = anyIn(u.a, a, b) || anyIn(u.i, a, b) || acted;
+  return mode === "readonly" ? showed && !acted : showed;
+};
+const daysOf = (u: ActUser, mode: ActiveMode) => {
+  if (mode === "action") return u.x ?? [];
+  const all = [...u.a, ...u.i];
+  if (mode === "active") return all;
+  const acted = new Set(u.x ?? []);
+  return all.filter((d) => !acted.has(d));
+};
 
 export type Grain = "day" | "week" | "month";
 export type ActiveBucket = { label: string; from: string; to: string; app: number; ai: number; both: number; signups: number };
