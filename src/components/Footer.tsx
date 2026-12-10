@@ -27,6 +27,7 @@ export default function Footer() {
 
           <div className="flex items-center gap-5 font-[family-name:var(--font-jetbrains)] text-[11px] text-black/40 lowercase">
             <span>&copy; {new Date().getFullYear()} xyra</span>
+            <Link href="/whats-new" className="hover:text-black transition-colors">what&apos;s new</Link>
             <Link href="/privacy" className="hover:text-black transition-colors">privacy</Link>
             <Link href="/terms" className="hover:text-black transition-colors">terms</Link>
             <button onClick={openPrivacySettings} className="hover:text-black transition-colors underline underline-offset-4 decoration-black/20 hover:decoration-black">

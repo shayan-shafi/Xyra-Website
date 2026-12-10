@@ -5,8 +5,11 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { isExcluded } from "@/lib/teamAccounts";
 import { cached } from "@/lib/ttlCache";
+import { publicView } from "@/lib/publicShips";
+import { dedupeShipped } from "@/lib/shippedList";
 
-// Server-only: the two PUBLIC reads behind shayanshafi.com (api/public/*).
+// Server-only: the PUBLIC reads behind shayanshafi.com (api/public/*) and
+// xyra.dev/whats-new (publicChangelog).
 // Everything here leaves the building, so each function returns aggregates or
 // hand-picked fields and nothing else: no ids, emails, shas, commit text or
 // notes. Counts follow the admin rule (team, test and hidden people left out)
@@ -70,6 +73,14 @@ export type PublicShipped = {
 
 const DAYS = 84;
 
+type Summary = { headline?: unknown; items?: { type?: unknown; text?: unknown }[] } | null;
+
+/** The summary's "new" lines (never fixes or under-the-hood notes). */
+const newItems = (summary: Summary) =>
+  (summary?.items ?? [])
+    .filter((i) => i?.type === "new" && typeof i.text === "string" && i.text.trim())
+    .map((i) => String(i.text).trim());
+
 export async function publicShipped(limit = 8): Promise<PublicShipped | null> {
   const site = supabaseAdmin;
   if (!site) return null;
@@ -109,13 +120,58 @@ export async function publicShipped(limit = 8): Promise<PublicShipped | null> {
       const summary = row.summary as { headline?: unknown; items?: { type?: unknown; text?: unknown }[] } | null;
       const headline = typeof summary?.headline === "string" ? summary.headline.trim() : "";
       if (!headline) continue;
-      const items = (summary?.items ?? [])
-        .filter((i) => i?.type === "new" && typeof i.text === "string" && i.text.trim())
-        .map((i) => String(i.text).trim())
-        .slice(0, 4);
-      out.push({ shippedAt: String(row.shipped_at), surface: SURFACE[String(row.kind)], headline, items });
+      const items = newItems(summary);
+      // Public-safe only (src/lib/publicShips.ts): no codes, tracking, admin or people.
+      const ship = publicView({ shippedAt: String(row.shipped_at), surface: SURFACE[String(row.kind)], headline, items });
+      if (!ship) continue;
+      out.push(ship);
       if (out.length >= limit) break;
     }
     return { ships: out, days };
+  });
+}
+
+// ── xyra.dev/whats-new ──────────────────────────────────────────────────────
+
+export type PublicChangelog = {
+  /** newest first: app releases only, public-safe, same-day repeats collapsed */
+  ships: PublicShip[];
+  /** how far back the list goes (ISO) */
+  since: string;
+};
+
+const CHANGELOG_DAYS = 180;
+
+/**
+ * Every app release of the last ~6 months for the public "what's new" page:
+ * phone, web app and brain (server) only, never the marketing site or admin.
+ * One feature that went out as a web + server release on the same day shows
+ * once (src/lib/shippedList.ts dedupeShipped, the investor email's rule), and
+ * each release passes the public filter (src/lib/publicShips.ts).
+ */
+export async function publicChangelog(): Promise<PublicChangelog | null> {
+  const site = supabaseAdmin;
+  if (!site) return null;
+  return cached("public/changelog", HOUR, async () => {
+    const since = new Date(Date.now() - CHANGELOG_DAYS * 24 * HOUR).toISOString();
+    const { data, error } = await site
+      .from("ship_events")
+      .select("id, kind, shipped_at, summary")
+      .eq("status", "live")
+      .in("kind", Object.keys(SURFACE))
+      .not("summary", "is", null)
+      .gte("shipped_at", since)
+      .order("shipped_at", { ascending: false })
+      .limit(600);
+    if (error) throw new Error(`public/changelog: ${error.message}`);
+
+    const rows = (data ?? []).flatMap((row) => {
+      const summary = row.summary as Summary;
+      const headline = typeof summary?.headline === "string" ? summary.headline.trim() : "";
+      const ship = publicView({ id: Number(row.id), kind: String(row.kind), at: String(row.shipped_at), headline, items: newItems(summary) }, 6);
+      return ship ? [ship] : [];
+    });
+    const ships = dedupeShipped(rows).map((r) => ({ shippedAt: r.at, surface: SURFACE[r.kind], headline: r.headline, items: r.items ?? [] }));
+    return { ships, since };
   });
 }
