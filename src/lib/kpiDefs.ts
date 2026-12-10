@@ -83,28 +83,20 @@ export type KpiSnapshot = {
   notes: string[];
 };
 
-/** One Chicago week (Mon–Sun) of the trend. null = source not reachable. */
+/**
+ * One Chicago week (Mon–Sun) of the trend: every KPI, read as the snapshot
+ * reads it with that week as the period. null = source not reachable.
+ */
 export type WeeklyKpiPoint = {
   weekStart: string;
   label: string;
   /** This week, still running. */
   partial: boolean;
-  visitors: number | null;
-  accounts: number | null;
-  activated: number | null;
-  weeklyActives: number | null;
-  /** MRR (cents) at the end of the week; now for this week. */
-  mrr: number | null;
-};
+} & Record<KpiKey, number | null>;
 
-export type TrendMetric = "visitors" | "accounts" | "activated" | "weeklyActives" | "mrr";
-export const TREND_METRICS: { key: TrendMetric; label: string; format: KpiFormat }[] = [
-  { key: "visitors", label: "Visitors", format: "int" },
-  { key: "accounts", label: "Accounts", format: "int" },
-  { key: "activated", label: "Activated", format: "int" },
-  { key: "weeklyActives", label: "Weekly actives", format: "int" },
-  { key: "mrr", label: "MRR", format: "money" },
-];
+/** Every KPI has a weekly trend (the Snapshot chart; the email chart picks one). */
+export type TrendMetric = KpiKey;
+export const TREND_METRICS: { key: TrendMetric; label: string; format: KpiFormat }[] = KPI_DEFS.map((d) => ({ key: d.key, label: d.label, format: d.format }));
 
 /** Blank KPI set (everything unknown). */
 export function emptyKpis(): Record<KpiKey, KpiValue> {

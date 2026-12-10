@@ -214,16 +214,31 @@ async function readWeekly(n: number): Promise<WeeklyKpiPoint[]> {
   return ws.map((w) => {
     const days = d ? d.signupsOverTime.filter((p) => p.date >= w.fromDay && p.date < w.toDay) : [];
     const appOn = !!d && d.appConnected;
-    const end = mrrAtEnd(subs ?? [], chicagoMidnightIso(w.toDay), now);
+    const sum = (f: (p: (typeof days)[number]) => number) => days.reduce((s, p) => s + f(p), 0);
+    const visitors = d ? d.visitorsByWeek[w.weekStart] ?? 0 : null;
+    const fromIso = chicagoMidnightIso(w.fromDay);
+    const toIso = chicagoMidnightIso(w.toDay);
+    const end = mrrAtEnd(subs ?? [], toIso, now);
+    const moved = subs ? subsInWindow(subs, Date.parse(fromIso), Math.min(Date.parse(toIso), now)) : null;
+    const siteAccounts = sum((p) => p.siteSignups);
     return {
       weekStart: w.weekStart,
       label: w.label,
       partial: w.partial,
-      visitors: d ? d.visitorsByWeek[w.weekStart] ?? 0 : null,
-      accounts: appOn ? days.reduce((s, p) => s + p.signups, 0) : null,
-      activated: appOn ? days.reduce((s, p) => s + p.activated, 0) : null,
+      visitors,
+      startPressed: d ? d.startersByWeek[w.weekStart] ?? 0 : null,
+      accounts: appOn ? sum((p) => p.signups) : null,
+      // Same rule as the conversion tile: site-tracked accounts ÷ visitors.
+      conversion: appOn && visitors ? siteAccounts / visitors : null,
+      activated: appOn ? sum((p) => p.activated) : null,
+      codeSignups: appOn ? Object.entries(d!.codeAccountsByDay).reduce((s, [day, n]) => (day >= w.fromDay && day < w.toDay ? s + n : s), 0) : null,
+      dailyActives: act ? avgDailyActives(act, w.fromDay, w.toDay) : null,
       weeklyActives: act ? windowActives(act, w.fromDay, w.toDay) : null,
+      monthlyActives: act ? monthlyActives(act, w.toDay) : null,
       mrr: subs ? end.mrr : null,
+      paying: subs ? end.paying : null,
+      newSubs: moved ? moved.newSubs : null,
+      canceledSubs: moved ? moved.churned : null,
     };
   });
 }

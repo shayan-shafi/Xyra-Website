@@ -13,7 +13,6 @@ import {
   Notice,
   Pill,
   Section,
-  Segmented,
   Stack,
   StatusLine,
   Textarea,
@@ -216,6 +215,11 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
                     value={fmtKpi(key, v.value, s.currency)}
                     delta={delta}
                     spark={spark && sparkVals.every((x) => x != null) ? { values: sparkVals as number[], partialLast: true, label: `${def.label}, last ${weekly.length} weeks` } : undefined}
+                    onSelect={() => {
+                      setMetric(key);
+                      document.getElementById("snapshot-trend")?.scrollIntoView({ behavior: "smooth", block: "center" });
+                    }}
+                    selected={metric === key}
                     foot={!known ? NOT_CONNECTED[SOURCE_OF[key]] : delta ? undefined : `${fmtKpi(key, v.prev, s.currency)} before`}
                   />
                 );
@@ -225,12 +229,26 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
         ))}
 
         <Section
-          title="Week by week"
-          info="Chicago weeks, Monday to Sunday. The last bar is this week so far. Visitors are unique per week; accounts and activated are by sign-up week; weekly actives used xyra that week; MRR is at the end of each week (Revenue's trend rule). The metric picked here is also the chart in the email."
-          aside={<Segmented label="Metric" options={TREND_METRICS.map((t) => ({ value: t.key, label: t.label }))} value={metric} onChange={setMetric} />}
+          id="snapshot-trend"
+          title={`${TILE_LABEL[m.key] ?? m.label}, week by week`}
+          info="Click any tile above to chart it here. Chicago weeks, Monday to Sunday; the last bar is this week so far. Each bar reads that tile's number with the week as the period (visitors and Start presses unique per week, accounts by sign-up week, DAU the week's daily average, MAU the 30 days to the week's end, MRR and paying at the week's end). The metric shown here is also the chart in the email."
+          aside={
+            <select
+              aria-label="Metric"
+              className="h-8 rounded-md border border-ui-line bg-ui-surface px-2 text-[13px] text-ui-fg"
+              value={metric}
+              onChange={(e) => setMetric(e.target.value as TrendMetric)}
+            >
+              {TREND_METRICS.map((t) => (
+                <option key={t.key} value={t.key}>
+                  {TILE_LABEL[t.key] ?? t.label}
+                </option>
+              ))}
+            </select>
+          }
         >
           {trendKnown ? (
-            <TrendChart data={trendData} series={trendSeries} x="label" y={m.format === "money" ? "money" : "int"} partialLast label={`${m.label}, last ${weekly.length} weeks`} minBar={2} />
+            <TrendChart data={trendData} series={trendSeries} x="label" y={m.format === "money" ? "money" : m.format === "ratio" ? "pct" : "int"} partialLast label={`${m.label}, last ${weekly.length} weeks`} minBar={2} />
           ) : (
             <EmptyState compact title={`${m.label}: source not connected`} hint="This metric reads — until its database or Stripe key is set." />
           )}

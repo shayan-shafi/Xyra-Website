@@ -15,6 +15,9 @@ import { cx } from "./cx";
 // the tile (a connector name) truncates with an ellipsis; the full text is in
 // its title.
 //
+// With `onSelect` the tile itself is a button (e.g. Snapshot: show this
+// metric's chart) and only the ↗ arrow links to `href`; `selected` outlines it.
+//
 // `pending` marks a slot whose data is coming (e.g. engaged time, D7): shows
 // "—" and "Not live yet" (the same words as a pending funnel step) so per-tab builders can wire it later without layout shifts.
 
@@ -29,15 +32,23 @@ export type KpiTileProps = {
   pending?: boolean;
   /** Use for the one number that most needs attention right now. */
   attention?: boolean;
+  onSelect?: () => void;
+  selected?: boolean;
 };
 
-export function KpiTile({ label, value, info, delta, spark, foot, href, pending, attention }: KpiTileProps) {
+export function KpiTile({ label, value, info, delta, spark, foot, href, pending, attention, onSelect, selected }: KpiTileProps) {
   const body = (
     <>
       <div className="flex items-center gap-1.5">
         <span className="truncate text-[13px] font-medium text-ui-fg-2">{label}</span>
         {info && <InfoTip label={label}>{info}</InfoTip>}
-        {href && <ArrowUpRight size={14} className="ml-auto shrink-0 text-ui-muted group-hover:text-ui-fg" aria-hidden="true" />}
+        {href && onSelect ? (
+          <HrefLink href={href} className="-m-1 ml-auto shrink-0 rounded p-1 text-ui-muted hover:text-ui-fg" aria-label={`Open ${label} in its tab`} title="Open its tab">
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </HrefLink>
+        ) : (
+          href && <ArrowUpRight size={14} className="ml-auto shrink-0 text-ui-muted group-hover:text-ui-fg" aria-hidden="true" />
+        )}
       </div>
       <div className="mt-1.5 flex items-end justify-between gap-3">
         <div
@@ -67,9 +78,34 @@ export function KpiTile({ label, value, info, delta, spark, foot, href, pending,
 
   const cls = cx(
     "group block min-w-0 rounded-[10px] border bg-ui-surface px-4 py-3.5",
-    attention ? "border-ui-warn/50" : "border-ui-line",
-    href && "transition-colors hover:border-ui-line-strong",
+    selected ? "border-ui-accent ring-1 ring-ui-accent" : attention ? "border-ui-warn/50" : "border-ui-line",
+    (href || onSelect) && "transition-colors hover:border-ui-line-strong",
+    onSelect && "cursor-pointer text-left",
   );
+  if (onSelect) {
+    // A div, not a <button>: the tile holds the ⓘ button and the ↗ link.
+    // Clicks on those do their own thing and don't select.
+    const pick = (e: { target: EventTarget }) => {
+      if (!(e.target as HTMLElement).closest("a, button")) onSelect();
+    };
+    return (
+      <div
+        role="button"
+        tabIndex={0}
+        aria-pressed={!!selected}
+        className={cls}
+        onClick={pick}
+        onKeyDown={(e) => {
+          if ((e.key === "Enter" || e.key === " ") && e.target === e.currentTarget) {
+            e.preventDefault();
+            onSelect();
+          }
+        }}
+      >
+        {body}
+      </div>
+    );
+  }
   return href ? (
     <HrefLink href={href} className={cls}>
       {body}
