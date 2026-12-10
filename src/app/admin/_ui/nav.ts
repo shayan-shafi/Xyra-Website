@@ -39,6 +39,7 @@ export const NAV: NavGroup[] = [
       { key: "email", label: "Email Ops", href: "/admin/growth/email" },
       { key: "changelog", label: "Changelog", href: "/admin/changelog" },
       { key: "blog", label: "Blog", href: "/admin/blog" },
+      { key: "docs", label: "Docs", href: "/admin/docs" },
     ],
   },
 ];

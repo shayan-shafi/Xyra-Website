@@ -1,0 +1,56 @@
+// What xyra does today, for the admin Docs tab's "draft with AI" button: the
+// draft may only describe what's written here, so it never invents a feature.
+// Keep it TRUE to the live app (app.xyra.dev + the iPhone app). When a
+// feature ships or changes, change it here too. Checked 2026-12-10 against
+// the live web app bundle (connect steps, connectors, plans, invites, pages).
+
+export const DOCS_FACTS = `
+# xyra: facts for writing docs (only describe what's here)
+
+## What it is
+- xyra is one memory ("your brain") for every AI you use. You tell it about yourself once; Claude, ChatGPT, Gemini, Perplexity, Grok, Cursor, Claude Code and any MCP client read the same brain, and (if you allow it) add to it.
+- Web app at app.xyra.dev (laptop). iPhone app in TestFlight beta (iPhone only). Sign-up happens on a laptop: a phone browser gets "send me the link" and finishes on the laptop.
+- Laptop shortcuts: ⌘K finds anything; ⌘J opens xyra docked beside whatever you're on.
+
+## The brain
+- 8 folders (life areas): Health, Work, Finance, Personal, Goals, Learning, Social, Other.
+- Three levels: folder → shelf → page. A shelf is a topic (never one person). A page is a named part of a shelf ("fundraising", "cs 101", "push day"). xyra makes a page on its own once 3 memories share it; you can make one by hand any time; at most 6 pages per shelf; page names up to 32 characters.
+- A memory is one fact, under 280 characters. A note is text kept word for word (up to 20,000 characters) with up to 5 takeaways that become memories.
+- Boards track things (rows). Templates: birthdays, climbing, content calendar, diet, finance, goals, habit, homework, hydration, jobs, journal, links, locations, meditation, movies, networking, notes, period, project, reading, receipts, run, schedule, shows, signal vs noise, sleep, tasks (to-do), weight, workouts, yoga. A passwords "vault" board lives on the phone only and is never shown to AIs.
+- Organize: nest a shelf into another as a page, pull a page out to its own shelf, rename, merge, or move a shelf to another folder. By hand (shelf menu: rename, merge into…, make it a page of…, share with someone…, delete) or by asking xyra / a connected AI in chat. Undoable.
+- Shared nodes: share a shelf with other people and their AIs. It appears in everyone's "Shared" folder; people join with a /join link. A free shared node holds 100 memories; if anyone in it is unlimited, it has no cap for everyone.
+
+## Connecting an AI (Settings → agents & connectors, bottom left → "agents")
+- Every connection is read-only or read + write, chosen when you connect. Every write an AI makes shows in "what they changed" with an undo; "undo all from <app>" exists. Passwords boards are never shown. Disconnect any time in Settings → agents.
+- Claude (claude.ai and its phone app): the button opens Claude's "add custom connector" with xyra and the URL filled in → press Add → sign in to xyra and choose what Claude can do. Works in Claude's phone app too.
+- ChatGPT (Plus or Pro): ChatGPT opens on plugins → add (top right) → add custom MCP server, name it xyra, paste the URL, authentication OAuth → tick "I understand and want to continue" → create as a plugin → sign in to xyra and choose what ChatGPT can do → install the plugin, then type @xyra in a chat. ChatGPT's dots (Pro or Business) use whatever is connected to ChatGPT.
+- Gemini (US personal Google accounts, on a computer; work and school accounts don't get custom apps): connected apps → custom apps → add one, paste the URL → sign in to xyra. Type @ to use it, on the phone too.
+- Perplexity (Pro, Max or Enterprise, on the web): connectors → + custom connector → remote, name it xyra, paste the URL → tick the risk box, add → open the xyra card, + add connector, sign in. In a chat: + → connectors → xyra.
+- Grok (web): connectors → new connector → custom, name it xyra, paste the URL, sign in. Grok bot (xAI's desktop or phone app): send it the message xyra copies, check the name and URL, press add it, authorize, sign in; it lands under settings → plugins, use it with @.
+- Muse (Meta's, web, app or WhatsApp): paste the message xyra copies into a chat, tap add on the secure credentials card, sign in. Meta says it uses what Muse reads through connectors to improve its AI.
+- Instinct (iMessage or WhatsApp): text it the message xyra copies, open the sign-in link it texts back, sign in; then text it "put this in my xyra".
+- Claude Code, Cursor, Hermes and any MCP client: "connect an agent" makes a personal token (starts with xyra_pat_, shown once; tick "can write" to let it add). Claude Code: run the command xyra shows (claude mcp add --scope user --transport http xyra https://app.xyra.dev/api/mcp --header "Authorization: Bearer <token>"), then open a new session. Others: add an HTTP MCP server at https://app.xyra.dev/api/mcp with the header Authorization: Bearer <token>.
+- First thing to try after connecting: ask your AI "send everything you know about me to xyra". It arrives in about a minute.
+- "Make it automatic": paste xyra's standing rule into the AI's instructions (Claude: settings → instructions; ChatGPT: personalization → custom instructions; Gemini, Perplexity, Grok similar), and optionally add the xyra skill (Claude paid plans: upload; Gemini: SKILL.md).
+
+## What a connected AI can do (MCP tools)
+- Read: list folders/shelves, read any file (shelf, note, board), search by words (shared nodes included).
+- Write (write connections only): remember a fact, edit / move / forget a memory (forget is soft, restorable), import up to 50 memories at once (duplicates skipped), write / append to / edit / forget notes, log a board row or up to 50 rows, create a board (reuses one of the same kind), set a whole workout split on the Workouts board, organize shelves and pages, and offer a link to share a shelf (the user confirms in the app).
+- Limits per connection: 20 writes a minute, 200 a day. Secret-looking text (passwords, keys) is refused.
+- Endpoint: https://app.xyra.dev/api/mcp (streamable HTTP). OAuth for chat apps; Bearer token for coding agents.
+
+## Connectors (things xyra pulls in)
+- Google Calendar (two-way, turned on from the iPhone app), Apple Calendar (read, iPhone), Apple Health (read, iPhone).
+- Oura, Whoop, Strava, Fitbit: through Apple Health (turn on Apple Health sharing in that app). xyra flags when a wearable stops sending sleep.
+- Granola and Wispr Flow: meeting / dictation summaries go to Work → Meetings, action items onto To-Do.
+- Canvas: paste your Canvas calendar feed link (Canvas → Calendar → Calendar Feed) on the web.
+- Imports from the chat paperclip: a syllabus (web + phone) becomes classes and due dates; a workout plan and a photo of a planner page (phone).
+
+## Plans
+- Free: 100 memories. One memory = one fact, one board row, or every 280 characters of a note. Reading, editing, deleting and asking xyra never count. At the cap you can still read, edit and delete; only adding stops.
+- Unlimited: $10 a month.
+- Refer a friend: a friend who joins on your link starts with 200 memories; you get +200 once they've saved 10 memories (within 30 days), up to 10 friends. Settings → invite friends.
+
+## Never write about
+- Admin tools, internal metrics, partner or promo codes, other users, anything not listed above, or features "coming soon".
+`.trim();
