@@ -17,7 +17,9 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
   set("accounts", 64, 51);
   set("conversion", 49 / 1842, 41 / 1517);
   set("activated", 27, 19);
+  set("dailyActives", 41, 36);
   set("weeklyActives", 143, 131);
+  set("monthlyActives", 298, 270);
   set("paying", 38, 35);
   set("mrr", 38_000, 35_000);
   set("newSubs", 4, 3);

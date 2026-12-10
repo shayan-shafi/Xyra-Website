@@ -47,11 +47,15 @@ import ActivitySlot from "./ActivitySlot";
 
 const ROWS: { title: string; keys: KpiKey[] }[] = [
   { title: "Growth", keys: ["visitors", "startPressed", "accounts", "conversion"] },
-  { title: "Product", keys: ["activated", "weeklyActives", "codeSignups"] },
+  { title: "Actives", keys: ["dailyActives", "weeklyActives", "monthlyActives"] },
+  { title: "Product", keys: ["activated", "codeSignups"] },
   { title: "Money", keys: ["mrr", "paying", "newSubs", "canceledSubs"] },
 ];
 
 const SPARK: Partial<Record<KpiKey, TrendMetric>> = { visitors: "visitors", accounts: "accounts", activated: "activated", weeklyActives: "weeklyActives", mrr: "mrr" };
+
+// Shorter tile names on this page only (the emails keep KPI_DEF's labels).
+const TILE_LABEL: Partial<Record<KpiKey, string>> = { weeklyActives: "WAU" };
 
 const SOURCE_OF: Record<KpiKey, "site" | "app" | "stripe"> = {
   visitors: "site",
@@ -59,7 +63,9 @@ const SOURCE_OF: Record<KpiKey, "site" | "app" | "stripe"> = {
   accounts: "app",
   conversion: "app",
   activated: "app",
+  dailyActives: "app",
   weeklyActives: "app",
+  monthlyActives: "app",
   codeSignups: "app",
   mrr: "stripe",
   paying: "stripe",
@@ -184,7 +190,7 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
         {ROWS.map((row) => (
           <div key={row.title} className="min-w-0">
             <h2 className="mb-1.5 text-[12px] font-semibold uppercase tracking-[0.04em] text-ui-muted">{row.title}</h2>
-            <KpiRow cols={row.keys.length === 3 ? 3 : 4}>
+            <KpiRow cols={row.keys.length === 2 ? 2 : row.keys.length === 3 ? 3 : 4}>
               {row.keys.map((key) => {
                 const def = KPI_DEF[key];
                 const v = s.kpis[key];
@@ -204,7 +210,7 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
                 return (
                   <KpiTile
                     key={key}
-                    label={def.label}
+                    label={TILE_LABEL[key] ?? def.label}
                     info={def.info}
                     href={def.href}
                     value={fmtKpi(key, v.value, s.currency)}

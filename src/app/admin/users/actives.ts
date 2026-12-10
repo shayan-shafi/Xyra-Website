@@ -77,3 +77,44 @@ export function windowActives(act: ActivityDays, fromDay: string, toDay: string)
   if (b < a) return 0;
   return activeBuckets(act, a, b, "week").reduce((n, x) => n + x.app + x.ai + x.both, 0);
 }
+
+/** The window's last day (toDay exclusive) as a day number, capped at today. */
+const lastDayOf = (act: ActivityDays, toDay: string) => Math.min(dayNum(act.start, toDay) - 1, act.today);
+
+/**
+ * MAU: people active in the 30 days ending on the window's last day (today,
+ * if the window runs past it), counted once each. Same activity as the
+ * Actives chart (app or AI). Used by the KPI snapshot.
+ */
+export function monthlyActives(act: ActivityDays, toDay: string): number {
+  const b = lastDayOf(act, toDay);
+  const a = Math.max(b - 29, 0);
+  if (b < 0) return 0;
+  let n = 0;
+  for (const u of act.users) if (u.a.some((x) => x >= a && x <= b) || u.i.some((x) => x >= a && x <= b)) n++;
+  return n;
+}
+
+/**
+ * DAU: average people active per day over [fromDay, toDay). Days past today
+ * are cut off, and today (still running) is left out unless it's the only
+ * day in the window. Used by the KPI snapshot.
+ */
+export function avgDailyActives(act: ActivityDays, fromDay: string, toDay: string): number {
+  let b = lastDayOf(act, toDay);
+  const a = Math.max(dayNum(act.start, fromDay), 0);
+  if (b === act.today && b > a) b--;
+  if (b < a) return 0;
+  const perDay = new Map<number, Set<number>>();
+  act.users.forEach((u, idx) => {
+    for (const x of [...u.a, ...u.i]) {
+      if (x < a || x > b) continue;
+      const s = perDay.get(x) ?? new Set<number>();
+      s.add(idx);
+      perDay.set(x, s);
+    }
+  });
+  let total = 0;
+  for (const s of perDay.values()) total += s.size;
+  return total / (b - a + 1);
+}

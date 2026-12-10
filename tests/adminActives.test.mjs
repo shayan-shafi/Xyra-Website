@@ -1,7 +1,7 @@
 // Users tab: actives over any range (users/actives.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeBuckets, autoGrain, dayIso, dayNum } from "../src/app/admin/users/actives.ts";
+import { activeBuckets, autoGrain, avgDailyActives, dayIso, dayNum, monthlyActives } from "../src/app/admin/users/actives.ts";
 
 const act = {
   start: "2026-01-01",
@@ -39,4 +39,18 @@ test("activeBuckets by day and month", () => {
   assert.deepEqual(m.map((b) => [b.from, b.to]), [["2026-01-01", "2026-01-31"], ["2026-02-01", "2026-02-10"]]);
   assert.equal(m[0].app, 1);
   assert.equal(m[1].both, 1);
+});
+
+test("monthlyActives: once each in the 30 days ending on the window's last day, capped at today", () => {
+  assert.equal(monthlyActives(act, dayIso(act.start, 41)), 3); // days 11–40
+  assert.equal(monthlyActives(act, dayIso(act.start, 60)), 3); // runs past today → ends today
+  assert.equal(monthlyActives(act, dayIso(act.start, 10)), 1); // days 0–9: only the first person
+});
+
+test("avgDailyActives: average per day, today left out unless it's the only day", () => {
+  // days 34–39 (today, 40, dropped): 36 → 1, 38 → 1, 39 → 1 → 3 / 6
+  assert.equal(avgDailyActives(act, dayIso(act.start, 34), dayIso(act.start, 41)), 0.5);
+  assert.equal(avgDailyActives(act, dayIso(act.start, 40), dayIso(act.start, 41)), 1); // today only
+  const twice = { start: "2026-01-01", today: 10, users: [{ a: [5], i: [5], s: null }] };
+  assert.equal(avgDailyActives(twice, dayIso(twice.start, 5), dayIso(twice.start, 6)), 1); // app + AI same day = 1
 });
