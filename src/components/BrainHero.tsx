@@ -29,6 +29,13 @@ function Nav() {
     <div className="relative z-[70] mx-auto flex h-16 w-full max-w-[1400px] items-center justify-end px-6 sm:px-10">
       <div className="flex items-center gap-6 text-[15px]">
         <a
+          href="/whats-new"
+          onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: "whats_new" })}
+          className={`hidden sm:inline ${MUTED} transition-colors hover:text-[#141414]`}
+        >
+          what&apos;s new
+        </a>
+        <a
           href="#pricing"
           onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: "pricing" })}
           className={`${MUTED} transition-colors hover:text-[#141414]`}
