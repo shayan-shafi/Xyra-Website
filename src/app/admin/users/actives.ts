@@ -8,8 +8,24 @@ export type ActivityDays = {
   start: string;
   /** Today's day number. */
   today: number;
-  users: { a: number[]; i: number[]; s: number | null }[]; // app days, AI days, signup day
+  // app days, AI days, signup day; x = days they put something in (by hand or
+  // through their AI: boards, chat, memories, notes, AI writes; no opens, no AI reads)
+  users: { a: number[]; i: number[]; x?: number[]; s: number | null }[];
 };
+
+/**
+ * How a person counts for DAU / WAU / MAU:
+ *   active – opened xyra (web or phone) or used it, or their AI read or wrote
+ *            the brain (the Users tab's rule)
+ *   action – put something in that day: a board row, a chat message, a
+ *            memory or note, an AI write. Opening the app or an AI read alone
+ *            doesn't count.
+ */
+export type ActiveMode = "active" | "action";
+
+const hitIn = (u: ActivityDays["users"][number], a: number, b: number, mode: ActiveMode) =>
+  mode === "action" ? (u.x ?? []).some((d) => d >= a && d <= b) : u.a.some((d) => d >= a && d <= b) || u.i.some((d) => d >= a && d <= b);
+const daysOf = (u: ActivityDays["users"][number], mode: ActiveMode) => (mode === "action" ? u.x ?? [] : [...u.a, ...u.i]);
 
 export type Grain = "day" | "week" | "month";
 export type ActiveBucket = { label: string; from: string; to: string; app: number; ai: number; both: number; signups: number };
@@ -71,11 +87,11 @@ export function activeBuckets(act: ActivityDays, from: number, to: number, grain
  * last 7 days, so the answer is always a WEEKLY active number. Days past
  * today are cut off. Used by the KPI snapshot (src/lib/kpiSnapshot.ts).
  */
-export function windowActives(act: ActivityDays, fromDay: string, toDay: string): number {
+export function windowActives(act: ActivityDays, fromDay: string, toDay: string, mode: ActiveMode = "active"): number {
   const b = Math.min(dayNum(act.start, toDay) - 1, act.today);
   const a = Math.max(dayNum(act.start, fromDay), b - 6, 0);
   if (b < a) return 0;
-  return activeBuckets(act, a, b, "week").reduce((n, x) => n + x.app + x.ai + x.both, 0);
+  return act.users.filter((u) => hitIn(u, a, b, mode)).length;
 }
 
 /** The window's last day (toDay exclusive) as a day number, capped at today. */
@@ -84,15 +100,13 @@ const lastDayOf = (act: ActivityDays, toDay: string) => Math.min(dayNum(act.star
 /**
  * MAU: people active in the 30 days ending on the window's last day (today,
  * if the window runs past it), counted once each. Same activity as the
- * Actives chart (app or AI). Used by the KPI snapshot.
+ * Actives chart (app or AI), or only action days. Used by the KPI snapshot.
  */
-export function monthlyActives(act: ActivityDays, toDay: string): number {
+export function monthlyActives(act: ActivityDays, toDay: string, mode: ActiveMode = "active"): number {
   const b = lastDayOf(act, toDay);
   const a = Math.max(b - 29, 0);
   if (b < 0) return 0;
-  let n = 0;
-  for (const u of act.users) if (u.a.some((x) => x >= a && x <= b) || u.i.some((x) => x >= a && x <= b)) n++;
-  return n;
+  return act.users.filter((u) => hitIn(u, a, b, mode)).length;
 }
 
 /**
@@ -100,14 +114,14 @@ export function monthlyActives(act: ActivityDays, toDay: string): number {
  * are cut off, and today (still running) is left out unless it's the only
  * day in the window. Used by the KPI snapshot.
  */
-export function avgDailyActives(act: ActivityDays, fromDay: string, toDay: string): number {
+export function avgDailyActives(act: ActivityDays, fromDay: string, toDay: string, mode: ActiveMode = "active"): number {
   let b = lastDayOf(act, toDay);
   const a = Math.max(dayNum(act.start, fromDay), 0);
   if (b === act.today && b > a) b--;
   if (b < a) return 0;
   const perDay = new Map<number, Set<number>>();
   act.users.forEach((u, idx) => {
-    for (const x of [...u.a, ...u.i]) {
+    for (const x of daysOf(u, mode)) {
       if (x < a || x > b) continue;
       const s = perDay.get(x) ?? new Set<number>();
       s.add(idx);

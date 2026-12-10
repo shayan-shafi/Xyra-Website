@@ -1,7 +1,7 @@
 // Users tab: actives over any range (users/actives.ts).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { activeBuckets, autoGrain, avgDailyActives, dayIso, dayNum, monthlyActives } from "../src/app/admin/users/actives.ts";
+import { activeBuckets, autoGrain, avgDailyActives, dayIso, dayNum, monthlyActives, windowActives } from "../src/app/admin/users/actives.ts";
 
 const act = {
   start: "2026-01-01",
@@ -53,4 +53,23 @@ test("avgDailyActives: average per day, today left out unless it's the only day"
   assert.equal(avgDailyActives(act, dayIso(act.start, 40), dayIso(act.start, 41)), 1); // today only
   const twice = { start: "2026-01-01", today: 10, users: [{ a: [5], i: [5], s: null }] };
   assert.equal(avgDailyActives(twice, dayIso(twice.start, 5), dayIso(twice.start, 6)), 1); // app + AI same day = 1
+});
+
+test("action mode: only days they put something in (no opens, no AI reads)", () => {
+  const acts = {
+    start: "2026-01-01",
+    today: 40,
+    users: [
+      { a: [38, 39], i: [], x: [39], s: null }, // opened on 38, added on 39
+      { a: [], i: [37], x: [], s: null }, // their AI only read
+      { a: [40], i: [], s: null }, // no action days recorded at all
+    ],
+  };
+  const to = dayIso(acts.start, 41);
+  assert.equal(windowActives(acts, dayIso(acts.start, 34), to), 3);
+  assert.equal(windowActives(acts, dayIso(acts.start, 34), to, "action"), 1);
+  assert.equal(monthlyActives(acts, to), 3);
+  assert.equal(monthlyActives(acts, to, "action"), 1);
+  // days 34–39 (today dropped): one action day → 1 / 6
+  assert.equal(avgDailyActives(acts, dayIso(acts.start, 34), to, "action"), 1 / 6);
 });

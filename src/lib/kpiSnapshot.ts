@@ -27,6 +27,8 @@
 //                             counted with users/actives.ts windowActives
 //   dailyActives (DAU),     ″ activity, users/actives.ts               Users → Actives chart (day)
 //   monthlyActives (MAU)      avgDailyActives / monthlyActives
+//   daily/weekly/monthly-     ″ same helpers, mode "action" (put
+//   Actions                   something in; no opens, no AI reads)
 //   paying, mrr             revenue/data.ts fetchCountedSubs +         Revenue → MRR / Paying
 //                             revenue/subMetrics.ts (live now, or the
 //                             MRR-trend reconstruction at a past end)
@@ -176,6 +178,9 @@ async function readKpis(cur: KpiWindowInfo, prev: KpiWindowInfo): Promise<KpiSna
     kpis.dailyActives = { value: avgDailyActives(act, cur.fromDay, cur.toDay), prev: avgDailyActives(act, prev.fromDay, prev.toDay) };
     kpis.weeklyActives = { value: windowActives(act, cur.fromDay, cur.toDay), prev: windowActives(act, prev.fromDay, prev.toDay) };
     kpis.monthlyActives = { value: monthlyActives(act, cur.toDay), prev: monthlyActives(act, prev.toDay) };
+    kpis.dailyActions = { value: avgDailyActives(act, cur.fromDay, cur.toDay, "action"), prev: avgDailyActives(act, prev.fromDay, prev.toDay, "action") };
+    kpis.weeklyActions = { value: windowActives(act, cur.fromDay, cur.toDay, "action"), prev: windowActives(act, prev.fromDay, prev.toDay, "action") };
+    kpis.monthlyActions = { value: monthlyActives(act, cur.toDay, "action"), prev: monthlyActives(act, prev.toDay, "action") };
   }
 
   if (subs) {
@@ -191,7 +196,7 @@ async function readKpis(cur: KpiWindowInfo, prev: KpiWindowInfo): Promise<KpiSna
 
   const sources = { site: !!a, app: !!(a?.appConnected || act), stripe: !!subs };
   if (!supabaseAdmin) notes.push("Site analytics not connected (SUPABASE_SERVICE_ROLE_KEY): visitors and Start presses read —.");
-  if (!supabaseAppAdmin) notes.push("App database not connected (APP_SUPABASE_SERVICE_ROLE_KEY): accounts, activation, DAU / WAU / MAU and code signups read —.");
+  if (!supabaseAppAdmin) notes.push("App database not connected (APP_SUPABASE_SERVICE_ROLE_KEY): accounts, activation, active / action DAU, WAU, MAU and code signups read —.");
   if (!isStripeConfigured) notes.push("Stripe not connected (STRIPE_ADMIN_KEY): MRR and subscriptions read —.");
 
   return { generatedAt: now, window: cur, prevWindow: prev, kpis, sources, currency: "usd", notes };
@@ -235,6 +240,9 @@ async function readWeekly(n: number): Promise<WeeklyKpiPoint[]> {
       dailyActives: act ? avgDailyActives(act, w.fromDay, w.toDay) : null,
       weeklyActives: act ? windowActives(act, w.fromDay, w.toDay) : null,
       monthlyActives: act ? monthlyActives(act, w.toDay) : null,
+      dailyActions: act ? avgDailyActives(act, w.fromDay, w.toDay, "action") : null,
+      weeklyActions: act ? windowActives(act, w.fromDay, w.toDay, "action") : null,
+      monthlyActions: act ? monthlyActives(act, w.toDay, "action") : null,
       mrr: subs ? end.mrr : null,
       paying: subs ? end.paying : null,
       newSubs: moved ? moved.newSubs : null,

@@ -19,6 +19,9 @@ export type KpiKey =
   | "dailyActives"
   | "weeklyActives"
   | "monthlyActives"
+  | "dailyActions"
+  | "weeklyActions"
+  | "monthlyActions"
   | "paying"
   | "mrr"
   | "newSubs"
@@ -46,9 +49,12 @@ export const KPI_DEFS: KpiDef[] = [
   { key: "accounts", label: "Accounts created", format: "int", good: "up", tab: "Analytics", href: "/admin/analytics", info: "Every account made on app.xyra.dev, any source; team, test and hidden accounts left out. Analytics → Accounts." },
   { key: "conversion", label: "Visit → account", format: "ratio", good: "up", tab: "Analytics", href: "/admin/analytics", info: "Accounts made through a xyra.dev button ÷ visitors. Analytics → Visit → account." },
   { key: "activated", label: "Activated", format: "int", good: "up", tab: "Analytics", href: "/admin/funnel", info: "Accounts made in this period that have connected an AI by now (the iPhone widget key is not an AI). Analytics → Activated." },
-  { key: "dailyActives", label: "DAU", format: "int", good: "up", tab: "Users", href: "/admin/users", info: "Daily active users: people who used xyra (in the app or through their AI) on an average day of the period. Today is left out while it's still running. Same activity rule as the Users → Actives chart (day view)." },
+  { key: "dailyActives", label: "DAU", format: "int", good: "up", tab: "Users", href: "/admin/users", info: "Daily active users: people who opened or used xyra, or whose AI read or wrote their brain, on an average day of the period. Today is left out while it's still running. Same activity rule as the Users → Actives chart (day view)." },
   { key: "weeklyActives", label: "Weekly actives", format: "int", good: "up", tab: "Users", href: "/admin/users", info: "People who used xyra (in the app or through their AI) in the period's last 7 days (the whole period when it's a week or shorter). Same rule as the Users → Actives chart." },
-  { key: "monthlyActives", label: "MAU", format: "int", good: "up", tab: "Users", href: "/admin/users", info: "Monthly active users: people who used xyra (in the app or through their AI) in the 30 days ending on the period's last day (today, if it runs into today). Same activity rule as the Users → Actives chart." },
+  { key: "monthlyActives", label: "MAU", format: "int", good: "up", tab: "Users", href: "/admin/users", info: "Monthly active users: people who opened or used xyra, or whose AI read or wrote their brain, in the 30 days ending on the period's last day (today, if it runs into today). Same activity rule as the Users → Actives chart." },
+  { key: "dailyActions", label: "Action DAU", format: "int", good: "up", tab: "Users", href: "/admin/users", info: "People who put something in on an average day of the period: a board row, a chat message, a memory or note, or a write from their AI. Opening the app or an AI only reading doesn't count. Today is left out while it's still running." },
+  { key: "weeklyActions", label: "Action WAU", format: "int", good: "up", tab: "Users", href: "/admin/users", info: "People who put something in (board row, chat, memory, note, or an AI write) in the period's last 7 days. Opening the app or an AI only reading doesn't count." },
+  { key: "monthlyActions", label: "Action MAU", format: "int", good: "up", tab: "Users", href: "/admin/users", info: "People who put something in (board row, chat, memory, note, or an AI write) in the 30 days ending on the period's last day. Opening the app or an AI only reading doesn't count." },
   { key: "paying", label: "Paying subscribers", format: "int", good: "up", tab: "Revenue", href: "/admin/revenue", info: "Active or past-due subscriptions paying more than $0, at the end of the period (now, if the period runs into today). Revenue → Paying." },
   { key: "mrr", label: "MRR", format: "money", good: "up", tab: "Revenue", href: "/admin/revenue", info: "Monthly recurring revenue after coupons, at the end of the period (now, if it runs into today). Revenue → MRR." },
   { key: "newSubs", label: "New subscriptions", format: "int", good: "up", tab: "Revenue", href: "/admin/revenue", info: "Subscriptions that started paying in the period (after any trial). Revenue → New." },

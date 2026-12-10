@@ -20,6 +20,9 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
   set("dailyActives", 41, 36);
   set("weeklyActives", 143, 131);
   set("monthlyActives", 298, 270);
+  set("dailyActions", 19, 17);
+  set("weeklyActions", 61, 55);
+  set("monthlyActions", 122, 110);
   set("paying", 38, 35);
   set("mrr", 38_000, 35_000);
   set("newSubs", 4, 3);
@@ -46,6 +49,9 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
       dailyActives: Math.round(20 + i * 2 * wob),
       weeklyActives: Math.round(70 + i * 7 * wob),
       monthlyActives: Math.round(160 + i * 12),
+      dailyActions: Math.round(9 + i * wob),
+      weeklyActions: Math.round(30 + i * 3 * wob),
+      monthlyActions: Math.round(70 + i * 5),
       mrr: 18_000 + i * 1_800 + (i % 3) * 400,
       paying: 18 + Math.round(i * 1.8),
       newSubs: Math.round(2 + (i % 4) * part),
