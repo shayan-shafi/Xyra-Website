@@ -35,8 +35,8 @@ const MARK: Record<string, AgentName> = {
   "connect/claude-code": "claude",
 };
 
-const INK = "text-[#141414]";
-const MUTED = "text-[#6b6a68]";
+const INK = "text-doc-ink";
+const MUTED = "text-doc-muted";
 
 export async function generateMetadata({ params }: Params): Promise<Metadata> {
   const slug = params.slug.join("/");
@@ -101,7 +101,7 @@ export default async function DocPageView({ params }: Params) {
                 className={`mt-2 flex items-center gap-4 text-[38px] font-semibold leading-[1.05] tracking-[-0.035em] sm:text-[48px] ${INK}`}
               >
                 {mark && (
-                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border border-black/[0.08] bg-white">
+                  <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-[14px] border border-doc-ink/[0.08] bg-doc-card">
                     <AgentMark name={mark} size={26} />
                   </span>
                 )}
@@ -130,13 +130,13 @@ export default async function DocPageView({ params }: Params) {
           {forYou.length > 0 && (
             <section className="mt-14">
               <h2
-                className={`border-b border-black/10 pb-3 text-[13px] font-semibold uppercase tracking-[0.06em] ${MUTED}`}
+                className={`border-b border-doc-ink/10 pb-3 text-[13px] font-semibold uppercase tracking-[0.06em] ${MUTED}`}
               >
                 {personaLabel
                   ? `guides for you, ${personaLabel}`
                   : "guides for you"}
               </h2>
-              <ul className="divide-y divide-black/[0.06]">
+              <ul className="divide-y divide-doc-ink/[0.06]">
                 {forYou.map((p) => (
                   <li key={p.slug}>
                     <a
@@ -159,7 +159,7 @@ export default async function DocPageView({ params }: Params) {
           )}
 
           <div
-            className={`mt-14 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-black/10 pt-5 text-[12px] ${MUTED}`}
+            className={`mt-14 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-doc-ink/10 pt-5 text-[12px] ${MUTED}`}
           >
             <span>updated {updated}</span>
             <CopyButton
@@ -168,7 +168,7 @@ export default async function DocPageView({ params }: Params) {
             />
             <a
               href={base ? `/docs/md/${slug}` : `/${slug}.md`}
-              className="hover:text-[#141414]"
+              className="hover:text-doc-ink"
             >
               view .md
             </a>
@@ -182,7 +182,7 @@ export default async function DocPageView({ params }: Params) {
               {prev ? (
                 <a
                   href={docHref(base, `/${prev.slug}`)}
-                  className="rounded-xl border border-black/10 bg-white/60 px-4 py-3 hover:border-black/30"
+                  className="rounded-xl border border-doc-ink/10 bg-doc-card/60 px-4 py-3 hover:border-doc-ink/30"
                 >
                   <span className={`block text-[12px] ${MUTED}`}>
                     ← previous
@@ -197,7 +197,7 @@ export default async function DocPageView({ params }: Params) {
               {next && (
                 <a
                   href={docHref(base, `/${next.slug}`)}
-                  className="rounded-xl border border-black/10 bg-white/60 px-4 py-3 text-right hover:border-black/30"
+                  className="rounded-xl border border-doc-ink/10 bg-doc-card/60 px-4 py-3 text-right hover:border-doc-ink/30"
                 >
                   <span className={`block text-[12px] ${MUTED}`}>next →</span>
                   <span className={`block text-[15px] ${INK}`}>
@@ -212,7 +212,7 @@ export default async function DocPageView({ params }: Params) {
         {toc.length > 1 && (
           <aside className="hidden xl:block">
             <div className="sticky top-24">
-              <p className="mb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-[#9b9a97]">
+              <p className="mb-2 text-[12px] font-semibold uppercase tracking-[0.06em] text-doc-faint">
                 on this page
               </p>
               <ul className="space-y-1.5 text-[13px]">
@@ -220,7 +220,7 @@ export default async function DocPageView({ params }: Params) {
                   <li key={h.id}>
                     <a
                       href={`#${h.id}`}
-                      className={`${MUTED} hover:text-[#141414]`}
+                      className={`${MUTED} hover:text-doc-ink`}
                     >
                       {h.text}
                     </a>

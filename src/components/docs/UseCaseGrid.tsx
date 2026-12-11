@@ -11,7 +11,7 @@ export default function UseCaseGrid({ items, base }: { items: Card[]; base: stri
   const [who, setWho] = useState<PersonaKey | "all">("all");
   const shown = who === "all" ? items : items.filter((c) => c.personas.includes(who));
   const chip = (on: boolean) =>
-    `rounded-full border px-3.5 py-1.5 text-[13px] transition-colors ${on ? "border-[#141414] bg-[#141414] text-white" : "border-black/15 bg-white/60 text-[#52514e] hover:border-black/40"}`;
+    `rounded-full border px-3.5 py-1.5 text-[13px] transition-colors ${on ? "border-doc-ink bg-doc-ink text-doc-paper" : "border-doc-ink/15 bg-doc-card/60 text-doc-body hover:border-doc-ink/40"}`;
 
   return (
     <div>
@@ -30,11 +30,11 @@ export default function UseCaseGrid({ items, base }: { items: Card[]; base: stri
           <a
             key={c.slug}
             href={docHref(base, `/${c.slug}`)}
-            className="group flex flex-col rounded-2xl border border-black/[0.08] bg-white/70 p-5 transition-all hover:-translate-y-0.5 hover:border-black/25 hover:shadow-[0_10px_30px_rgba(0,0,0,0.06)]"
+            className="group flex flex-col rounded-2xl border border-doc-ink/[0.08] bg-doc-card/70 p-5 transition-all hover:-translate-y-0.5 hover:border-doc-ink/25 hover:shadow-[0_10px_30px_rgba(0,0,0,0.06)]"
           >
-            <span className="text-[16px] font-semibold leading-snug tracking-[-0.01em] text-[#141414]">{c.title}</span>
-            {c.summary && <span className="mt-1.5 text-[14px] leading-relaxed text-[#6b6a68]">{c.summary}</span>}
-            <span className="mt-auto pt-4 text-[12px] text-[#9b9a97]">
+            <span className="text-[16px] font-semibold leading-snug tracking-[-0.01em] text-doc-ink">{c.title}</span>
+            {c.summary && <span className="mt-1.5 text-[14px] leading-relaxed text-doc-muted">{c.summary}</span>}
+            <span className="mt-auto pt-4 text-[12px] text-doc-faint">
               {c.personas
                 .map((k) => PERSONAS.find((p) => p.key === k)?.label)
                 .filter(Boolean)

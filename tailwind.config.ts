@@ -9,6 +9,17 @@ const config: Config = {
   theme: {
     extend: {
       colors: {
+        // docs.xyra.dev theme (2026-12-10): channels from CSS vars in globals.css,
+        // light by default (admin preview), night inside .docs-night.
+        doc: {
+          ink: "rgb(var(--doc-ink) / <alpha-value>)",
+          paper: "rgb(var(--doc-paper) / <alpha-value>)",
+          card: "rgb(var(--doc-card) / <alpha-value>)",
+          canvas: "rgb(var(--doc-canvas) / <alpha-value>)",
+          body: "rgb(var(--doc-body) / <alpha-value>)",
+          muted: "rgb(var(--doc-muted) / <alpha-value>)",
+          faint: "rgb(var(--doc-faint) / <alpha-value>)",
+        },
         cream: "#F5F1EB",
         parchment: "#EDE8DF",
         ink: {
