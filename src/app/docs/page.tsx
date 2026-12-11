@@ -47,7 +47,8 @@ export default async function DocsHome() {
   const [pages, base] = [await publishedDocs(), docsBase()];
   const counts = Object.fromEntries(PERSONA_KEYS.map((k) => [k, personaPages(pages, k).length]));
   const connect = readingOrder(pages.filter((p) => p.section === "connect your ai" && p.slug !== "connect/make-it-automatic"));
-  const useCases = readingOrder(pages.filter((p) => p.kind === "use_case"));
+  const useCases = readingOrder(pages.filter((p) => p.kind === "use_case" && p.section !== "together"));
+  const together = readingOrder(pages.filter((p) => p.kind === "use_case" && p.section === "together"));
   // shortcuts are reference, not a first read: keep them to the sidebar
   const brain = readingOrder(
     pages.filter((p) => ["using xyra", "your brain", "plans & limits", "privacy & control"].includes(p.section) && p.slug !== "keyboard-shortcuts"),
@@ -152,6 +153,51 @@ export default async function DocsHome() {
             <div className="mt-8">
               <UseCaseGrid items={useCases.map((p) => ({ slug: p.slug, title: p.title, summary: p.summary, personas: p.personas }))} base={base} />
             </div>
+          </div>
+        </section>
+      )}
+
+      {/* together */}
+      {has("together") && (
+        <section className="border-t border-black/[0.07]">
+          <div className="mx-auto grid max-w-[1280px] grid-cols-1 gap-10 px-6 py-20 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)]">
+            <div>
+              <Eyebrow>xyra together</Eyebrow>
+              <H2>one brain for your people.</H2>
+              <p className={`mt-4 max-w-md text-[16px] leading-relaxed ${MUTED}`}>
+                a shared node is a part of your brain you keep with friends, family or your team. everyone in it, and the ai each of them uses, can read it and add to
+                it. the rest of your brain stays yours.
+              </p>
+              <ul className={`mt-6 space-y-2 text-[15px] ${INK}`}>
+                {[
+                  "up to 8 people, each with their own ai",
+                  "memories and pages, word for word",
+                  "see who changed what, undo anything",
+                  "free up to 100 memories per node",
+                ].map((t) => (
+                  <li key={t} className="flex gap-3">
+                    <span aria-hidden className="mt-[9px] h-1.5 w-1.5 shrink-0 rounded-full bg-[#141414]" />
+                    {t}
+                  </li>
+                ))}
+              </ul>
+              <a
+                href={docHref(base, "/together")}
+                className={`mt-7 inline-block text-[15px] font-medium ${INK} underline decoration-black/25 underline-offset-4 hover:decoration-black`}
+              >
+                how shared nodes work →
+              </a>
+            </div>
+            {together.length > 0 && (
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                {together.map((p) => (
+                  <a key={p.slug} href={docHref(base, `/${p.slug}`)} className="rounded-2xl border border-black/[0.08] bg-white/70 p-5 transition-colors hover:border-black/25">
+                    <span className={`block text-[16px] font-semibold tracking-[-0.01em] ${INK}`}>{p.title}</span>
+                    {p.summary && <span className={`mt-1.5 block text-[14px] leading-relaxed ${MUTED}`}>{p.summary}</span>}
+                  </a>
+                ))}
+              </div>
+            )}
           </div>
         </section>
       )}

@@ -44,6 +44,7 @@ export const personaSlug = (k: PersonaKey) => `for/${k}`;
 export const SECTIONS = [
   "get started",
   "using xyra",
+  "together",
   "who are you?",
   "use cases",
   "connect your ai",
