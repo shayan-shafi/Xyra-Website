@@ -60,10 +60,14 @@ export default function Search({ items, base }: { items: Item[]; base: string })
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex items-center gap-3 rounded-full border border-black/15 bg-white/70 px-3.5 py-1.5 text-[13px] text-[#6b6a68] transition-colors hover:text-[#141414]"
+        className="flex w-full max-w-[440px] items-center gap-2.5 rounded-full border border-black/[0.12] bg-white/80 px-4 py-2 text-left text-[14px] text-[#9b9a97] transition-colors hover:border-black/30"
       >
-        search docs
-        <kbd className="hidden rounded border border-black/15 px-1 text-[11px] sm:inline">⌘K</kbd>
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
+          <circle cx="11" cy="11" r="7" />
+          <path d="m20 20-3.5-3.5" />
+        </svg>
+        <span className="flex-1">search</span>
+        <kbd className="hidden rounded-md border border-black/[0.12] px-1.5 text-[11px] text-[#6b6a68] sm:inline">/</kbd>
       </button>
       {open && (
         <div className="fixed inset-0 z-[100] flex items-start justify-center bg-black/20 px-4 pt-[12vh] backdrop-blur-[2px]" onClick={() => setOpen(false)}>
