@@ -37,8 +37,8 @@ export const DOCS_FACTS = `
 - "Make it automatic": paste xyra's standing rule into the AI's instructions (Claude: settings → instructions; ChatGPT: personalization → custom instructions; Gemini, Perplexity, Grok similar), and optionally add the xyra skill (Claude paid plans: upload; Gemini: SKILL.md).
 
 ## What a connected AI can do (MCP tools)
-- Read: list folders/shelves, read any file (shelf, note, board), search by words (shared nodes included).
-- Write (write connections only): remember a fact, edit / move / forget a memory (forget is soft, restorable), import up to 50 memories at once (duplicates skipped), write / append to / edit / forget notes, log a board row or up to 50 rows, create a board (reuses one of the same kind), set a whole workout split on the Workouts board, organize shelves and pages, and offer a link to share a shelf (the user confirms in the app).
+- Read: list folders/shelves, read any file (shelf, note, board), search by words (shared nodes included), list upcoming reminders.
+- Write (write connections only): remember a fact, edit / move / forget a memory (forget is soft, restorable), import up to 50 memories at once (duplicates skipped), write / append to / edit / forget notes, log a board row or up to 50 rows, change / tick off (a habit: one day's check-in) / delete a board row by its id (a ticked or deleted row's reminder is cancelled; a new time moves it), set a one-off reminder at the user's local time (optionally on a row; xyra texts their phone then), list and cancel upcoming reminders (repeating reminders are set in xyra chat, not by an outside AI), create a board (reuses one of the same kind), set a whole workout split on the Workouts board, organize shelves and pages, and offer a link to share a shelf (the user confirms in the app).
 - Limits per connection: 20 writes a minute, 200 a day. Secret-looking text (passwords, keys) is refused.
 - Endpoint: https://app.xyra.dev/api/mcp (streamable HTTP). OAuth for chat apps; Bearer token for coding agents.
 
