@@ -18,8 +18,8 @@ const CAPTION: Record<PersonaKey, string> = {
   everyone: "anyone's brain: who you are, your health, your goals",
 };
 
-const INK = "text-[#141414]";
-const MUTED = "text-[#6b6a68]";
+const INK = "text-doc-ink";
+const MUTED = "text-doc-muted";
 
 export default function DocsHero({ base, counts }: { base: string; counts: Record<string, number> }) {
   const [persona, setPersona] = useState<PersonaKey | null>(null);
@@ -35,17 +35,17 @@ export default function DocsHero({ base, counts }: { base: string; counts: Recor
           tell xyra about yourself once. claude, chatgpt, gemini and the rest read the same memory, and add to it when you let them.
         </p>
         <div className="mt-7 flex flex-wrap items-center gap-3">
-          <a href={docHref(base, "/quickstart")} className="rounded-full bg-[#141414] px-5 py-2.5 text-[15px] font-medium text-white transition-opacity hover:opacity-85">
+          <a href={docHref(base, "/quickstart")} className="rounded-full bg-doc-ink px-5 py-2.5 text-[15px] font-medium text-doc-paper transition-opacity hover:opacity-85">
             quickstart
           </a>
-          <a href={docHref(base, "/connect/claude")} className={`rounded-full border border-black/15 bg-white/70 px-5 py-2.5 text-[15px] font-medium ${INK} transition-colors hover:border-black/40`}>
+          <a href={docHref(base, "/connect/claude")} className={`rounded-full border border-doc-ink/15 bg-doc-card/70 px-5 py-2.5 text-[15px] font-medium ${INK} transition-colors hover:border-doc-ink/40`}>
             connect your ai
           </a>
         </div>
 
         <div className="mt-12">
           <p className={`text-[13px] font-medium ${MUTED}`}>who are you?</p>
-          <ul className="mt-3 divide-y divide-black/[0.07] border-y border-black/[0.07]" onMouseLeave={() => setPersona(null)}>
+          <ul className="mt-3 divide-y divide-doc-ink/[0.07] border-y border-doc-ink/[0.07]" onMouseLeave={() => setPersona(null)}>
             {PERSONAS.map((p) => {
               const on = persona === p.key;
               const n = counts[p.key] ?? 0;
@@ -58,9 +58,9 @@ export default function DocsHero({ base, counts }: { base: string; counts: Recor
                     onBlur={() => setPersona(null)}
                     className="group flex items-center gap-4 py-3.5 outline-none"
                   >
-                    <span className={`w-[92px] shrink-0 text-[18px] font-semibold tracking-[-0.01em] transition-colors ${on ? INK : "text-[#141414]/80"}`}>{p.label}</span>
+                    <span className={`w-[92px] shrink-0 text-[18px] font-semibold tracking-[-0.01em] transition-colors ${on ? INK : "text-doc-ink/80"}`}>{p.label}</span>
                     <span className={`min-w-0 flex-1 text-[14px] leading-snug ${MUTED}`}>{p.line}</span>
-                    <span className={`shrink-0 text-[13px] transition-all ${on ? `${INK} translate-x-0.5` : "text-[#9b9a97]"}`}>
+                    <span className={`shrink-0 text-[13px] transition-all ${on ? `${INK} translate-x-0.5` : "text-doc-faint"}`}>
                       {n > 0 ? `${n} guides →` : "→"}
                     </span>
                   </a>

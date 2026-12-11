@@ -17,7 +17,7 @@ export default function CopyButton({ text, label = "copy", className = "" }: { t
           /* clipboard blocked: nothing to do */
         }
       }}
-      className={`text-[12px] text-[#6b6a68] transition-colors hover:text-[#141414] ${className}`}
+      className={`text-[12px] text-doc-muted transition-colors hover:text-doc-ink ${className}`}
     >
       {done ? "copied" : label}
     </button>

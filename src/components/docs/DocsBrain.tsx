@@ -32,11 +32,12 @@ export const PERSONA_BRAIN: Record<PersonaKey | "none", Look> = {
   everyone: { focus: ["personal", "health", "goals"], shelves: { personal: ["about me", "allergies"], health: ["sleep", "runs"], goals: ["half marathon"] } },
 };
 
-const PAPER = 0xfbfaf8;
-const INK = 0x141414;
+// docs.xyra.dev is always night (2026-12-10): paper is the night canvas, ink the light line.
+const PAPER = 0x0e0e0d;
+const INK = 0xecebe8;
 const INK_C = new THREE.Color(INK);
 const R = 4.8; // folder orbit
-const SOFT_C = new THREE.Color(0xdcd9d2);
+const SOFT_C = new THREE.Color(0x3b3a38);
 const easeTo = (cur: number, target: number, k: number) => cur + (target - cur) * k;
 
 type FolderNode = { key: Folder; angle: number; mesh: THREE.Mesh; fill: THREE.MeshBasicMaterial; edge: THREE.LineBasicMaterial; spoke: THREE.LineBasicMaterial; label: HTMLDivElement; emph: number };
@@ -75,7 +76,7 @@ export default function DocsBrain({ persona, className = "" }: { persona: Person
     const label = (text: string, size: number, weight = 400) => {
       const d = document.createElement("div");
       d.textContent = text;
-      d.style.cssText = `font: ${weight} ${size}px/1 var(--font-schibsted), system-ui, sans-serif; color:#141414; white-space:nowrap; letter-spacing:-0.01em; text-shadow:0 0 3px #fbfaf8,0 0 3px #fbfaf8; transition: opacity .45s ease, font-weight .2s;`;
+      d.style.cssText = `font: ${weight} ${size}px/1 var(--font-schibsted), system-ui, sans-serif; color:#ecebe8; white-space:nowrap; letter-spacing:-0.01em; text-shadow:0 0 3px #0e0e0d,0 0 3px #0e0e0d; transition: opacity .45s ease, font-weight .2s;`;
       return d;
     };
 
@@ -143,7 +144,7 @@ export default function DocsBrain({ persona, className = "" }: { persona: Person
           world.add(spoke);
           const div = label(name, 12);
           div.style.opacity = "0";
-          div.style.color = "#52514e";
+          div.style.color = "#c8c6c1";
           const lo = new CSS2DObject(div);
           lo.position.set(0, 0.46, 0);
           mesh.add(lo);

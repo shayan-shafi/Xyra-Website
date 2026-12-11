@@ -60,18 +60,18 @@ export default function Search({ items, base }: { items: Item[]; base: string })
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex w-full max-w-[440px] items-center gap-2.5 rounded-full border border-black/[0.12] bg-white/80 px-4 py-2 text-left text-[14px] text-[#9b9a97] transition-colors hover:border-black/30"
+        className="flex w-full max-w-[440px] items-center gap-2.5 rounded-full border border-doc-ink/[0.12] bg-doc-card/80 px-4 py-2 text-left text-[14px] text-doc-faint transition-colors hover:border-doc-ink/30"
       >
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
           <circle cx="11" cy="11" r="7" />
           <path d="m20 20-3.5-3.5" />
         </svg>
         <span className="flex-1">search</span>
-        <kbd className="hidden rounded-md border border-black/[0.12] px-1.5 text-[11px] text-[#6b6a68] sm:inline">/</kbd>
+        <kbd className="hidden rounded-md border border-doc-ink/[0.12] px-1.5 text-[11px] text-doc-muted sm:inline">/</kbd>
       </button>
       {open && (
-        <div className="fixed inset-0 z-[100] flex items-start justify-center bg-black/20 px-4 pt-[12vh] backdrop-blur-[2px]" onClick={() => setOpen(false)}>
-          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-black/10 bg-[#fbfaf8] shadow-2xl" onClick={(e) => e.stopPropagation()}>
+        <div className="fixed inset-0 z-[100] flex items-start justify-center bg-black/50 px-4 pt-[12vh] backdrop-blur-[2px]" onClick={() => setOpen(false)}>
+          <div className="w-full max-w-lg overflow-hidden rounded-2xl border border-doc-ink/10 bg-doc-canvas shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <input
               ref={input}
               value={q}
@@ -90,11 +90,11 @@ export default function Search({ items, base }: { items: Item[]; base: string })
               }}
               placeholder="search: claude, memories, canvas…"
               aria-label="search docs"
-              className="w-full border-b border-black/10 bg-transparent px-5 py-4 text-[16px] text-[#141414] outline-none placeholder:text-[#9b9a97]"
+              className="w-full border-b border-doc-ink/10 bg-transparent px-5 py-4 text-[16px] text-doc-ink outline-none placeholder:text-doc-faint"
             />
             <ul className="max-h-[50vh] overflow-y-auto py-2">
               {hits.length === 0 ? (
-                <li className="px-5 py-3 text-[14px] text-[#6b6a68]">nothing matches. try fewer words.</li>
+                <li className="px-5 py-3 text-[14px] text-doc-muted">nothing matches. try fewer words.</li>
               ) : (
                 hits.map((it, i) => (
                   <li key={it.slug}>
@@ -102,10 +102,10 @@ export default function Search({ items, base }: { items: Item[]; base: string })
                       type="button"
                       onMouseEnter={() => setSel(i)}
                       onClick={() => go(it)}
-                      className={`block w-full px-5 py-2.5 text-left ${i === sel ? "bg-black/[0.04]" : ""}`}
+                      className={`block w-full px-5 py-2.5 text-left ${i === sel ? "bg-doc-ink/[0.04]" : ""}`}
                     >
-                      <span className="block text-[15px] text-[#141414]">{it.title}</span>
-                      <span className="block truncate text-[13px] text-[#6b6a68]">
+                      <span className="block text-[15px] text-doc-ink">{it.title}</span>
+                      <span className="block truncate text-[13px] text-doc-muted">
                         {it.section}
                         {it.summary ? ` · ${it.summary}` : ""}
                       </span>
