@@ -3,13 +3,17 @@ import Link from "next/link";
 import Footer from "@/components/Footer";
 import StartButton from "@/components/StartButton";
 import { publicChangelog, type PublicShip } from "@/lib/publicStats";
-import { SIGN_IN_URL, absoluteUrl } from "@/lib/site";
+import { publishedDocs } from "@/lib/docs";
+import { SIGN_IN_URL, absoluteUrl, docsUrl } from "@/lib/site";
 
 // xyra.dev/whats-new: everything we've shipped to the app, newest first.
 // Same release notes as the admin Changelog, but only app releases (phone,
 // web app, brain), only their "new" lines, and only what passes the public
 // filter (src/lib/publicShips.ts: no promo codes, tracking, admin or people).
 // Same-day repeats of one feature show once. Rebuilt at most once an hour.
+// A release linked to a docs page (ship_events.docs_slug, set with
+// `npm run docs -- link`) gets "more in the docs →", only while that page is
+// published.
 
 export const revalidate = 3600;
 
@@ -69,7 +73,7 @@ function Nav() {
   );
 }
 
-function Ship({ ship }: { ship: PublicShip }) {
+function Ship({ ship, docs }: { ship: PublicShip; docs: string | null }) {
   return (
     <li className="grid grid-cols-1 gap-1 py-6 sm:grid-cols-[120px_1fr] sm:gap-8">
       <div className={`text-[13px] ${MUTED}`}>
@@ -91,6 +95,14 @@ function Ship({ ship }: { ship: PublicShip }) {
             ))}
           </ul>
         )}
+        {docs && (
+          <a
+            href={docsUrl(`/${docs}`)}
+            className={`mt-3 inline-block text-[14px] ${INK} underline decoration-black/25 underline-offset-4 transition-colors hover:decoration-black`}
+          >
+            more in the docs →
+          </a>
+        )}
       </div>
     </li>
   );
@@ -102,6 +114,8 @@ export default async function WhatsNewPage() {
     return null;
   });
   const ships = log?.ships ?? [];
+  // Only link pages that are live, so an unpublished page never 404s from here.
+  const liveDocs = new Set((await publishedDocs().catch(() => [])).map((p) => p.slug));
   const months = byMonth(ships);
   // The oldest entry shown, not the query's reach (release notes start mid-Nov 2026).
   const oldest = ships[ships.length - 1];
@@ -132,7 +146,7 @@ export default async function WhatsNewPage() {
               <h2 className={`border-b border-black/10 pb-3 text-[13px] font-semibold uppercase tracking-[0.06em] ${MUTED}`}>{month}</h2>
               <ul className="divide-y divide-black/[0.06]">
                 {list.map((s) => (
-                  <Ship key={`${s.shippedAt}-${s.headline}`} ship={s} />
+                  <Ship key={`${s.shippedAt}-${s.headline}`} ship={s} docs={s.docs && liveDocs.has(s.docs) ? s.docs : null} />
                 ))}
               </ul>
             </section>
