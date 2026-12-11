@@ -15,7 +15,7 @@ import {
   personaPages,
   prevNext,
 } from "@/lib/docsModel";
-import { docsUrl } from "@/lib/site";
+import { DOCS_OG_IMAGE, docsUrl } from "@/lib/site";
 
 // One docs page: title, summary, the markdown, "on this page", prev / next.
 // A persona hub (kind 'persona', slug for/<persona>) also lists every use
@@ -51,6 +51,14 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
       description: page.summary ?? undefined,
       url: docsUrl(`/${slug}`),
       type: "article",
+      siteName: "xyra docs",
+      images: [DOCS_OG_IMAGE],
+    },
+    twitter: {
+      card: "summary_large_image",
+      title: `${page.title} · xyra docs`,
+      description: page.summary ?? undefined,
+      images: [DOCS_OG_IMAGE],
     },
   };
 }

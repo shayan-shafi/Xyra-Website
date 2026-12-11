@@ -23,3 +23,13 @@ export const SIGN_IN_URL = `${APP_ORIGIN}/sign-in`;
 // host into /docs). Set NEXT_PUBLIC_DOCS_URL to point a preview elsewhere.
 export const DOCS_URL = (process.env.NEXT_PUBLIC_DOCS_URL || "https://docs.xyra.dev").replace(/\/+$/, "");
 export const docsUrl = (path = "/") => `${DOCS_URL}${path.startsWith("/") ? path : `/${path}`}`.replace(/\/$/, "") || DOCS_URL;
+
+// docs.xyra.dev's link cover (public/og/docs.png, rendered from the dev-only
+// /og-card/docs page by scripts/og-card.sh). Bump ?v= when the picture changes:
+// X and iMessage cache a card by its image URL.
+export const DOCS_OG_IMAGE = {
+  url: `${DOCS_URL}/og/docs.png?v=1`,
+  width: 2400,
+  height: 1260,
+  alt: "xyra docs: who are you? student, working, building or curious, and the brain",
+};
