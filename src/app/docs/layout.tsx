@@ -4,7 +4,7 @@ import StartButton from "@/components/StartButton";
 import Search from "@/components/docs/Search";
 import { docsBase, publishedDocs } from "@/lib/docs";
 import { docHref } from "@/lib/docsModel";
-import { DOCS_URL, SIGN_IN_URL, SITE_URL } from "@/lib/site";
+import { DOCS_OG_IMAGE, DOCS_URL, SIGN_IN_URL, SITE_URL } from "@/lib/site";
 
 // docs.xyra.dev's frame: the site's canvas, a top bar (xyra docs · search ·
 // what's new · sign in · start), the page, the footer. The front page runs
@@ -21,6 +21,21 @@ export const metadata: Metadata = {
   metadataBase: new URL(DOCS_URL),
   title: { default: "xyra docs", template: "%s · xyra docs" },
   description: "How to use xyra: one memory for every AI you use. Guides by who you are, connect steps for every AI, and how your brain works.",
+  // the docs' own card, not the site's (every page under here inherits it)
+  openGraph: {
+    title: "xyra docs",
+    description: "Guides by who you are, connect steps for every AI, and how your brain works.",
+    siteName: "xyra docs",
+    type: "website",
+    url: DOCS_URL,
+    images: [DOCS_OG_IMAGE],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "xyra docs",
+    description: "Guides by who you are, connect steps for every AI, and how your brain works.",
+    images: [DOCS_OG_IMAGE],
+  },
 };
 
 const MUTED = "text-doc-muted";
