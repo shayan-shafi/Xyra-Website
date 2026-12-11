@@ -221,3 +221,15 @@ test("investor email: titles only and a +N more line", () => {
   assert.ok(text.includes("- Shared boards\n+4 more"));
   assert.ok(!html.includes("<ul style=\"margin:4px 0 0 0")); // no sub-bullets
 });
+
+test("dedupe: a docs link on any same-day release of one feature rides the one that's kept", () => {
+  const web = { id: 1, kind: "web", at: "2026-12-11T18:00:00Z", headline: "outside AIs can now edit your boards", items: ["a", "b", "c"], docs: "use-your-own-ai" };
+  const fn = { id: 2, kind: "functions", at: "2026-12-11T17:00:00Z", headline: "outside AIs can now edit your boards", items: ["a"] };
+  const other = { id: 3, kind: "web", at: "2026-12-10T18:00:00Z", headline: "username settings on the laptop", items: [] };
+  const out = dedupeShipped([fn, web, other]);
+  assert.equal(out.length, 2);
+  assert.equal(out.find((s) => s.headline.startsWith("outside")).docs, "use-your-own-ai");
+  assert.equal(out.find((s) => s.id === 3).docs, undefined);
+  // An entry with its own link keeps it.
+  assert.equal(dedupeShipped([{ ...fn, docs: "reference/mcp" }, web])[0].docs !== undefined, true);
+});

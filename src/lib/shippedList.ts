@@ -16,7 +16,7 @@
 //
 // Pure module with NO imports (node:test loads it straight).
 
-export type ShipLike = { id: number; kind: string; at: string; headline: string; items?: string[] };
+export type ShipLike = { id: number; kind: string; at: string; headline: string; items?: string[]; docs?: string | null };
 
 export const EMAIL_SHIPPED_MAX = 8;
 
@@ -109,8 +109,19 @@ export function dedupeShipped<T extends ShipLike>(entries: readonly T[]): T[] {
     const better = rank(e.kind) < rank(c.kind) || (rank(e.kind) === rank(c.kind) && (e.items?.length ?? 0) > (c.items?.length ?? 0));
     if (better) best.set(g, i);
   });
+  // A docs link set on any release of a group rides the one that's kept (the
+  // link is often set on the web release while the server one wins, or back).
+  const docsOf = new Map<number, string>();
+  list.forEach((e, i) => {
+    const g = find(i);
+    if (e.docs && !docsOf.has(g)) docsOf.set(g, e.docs);
+  });
   const keep = new Set(best.values());
-  return list.filter((_, i) => keep.has(i));
+  return list.flatMap((e, i) => {
+    if (!keep.has(i)) return [];
+    const docs = docsOf.get(find(i));
+    return [docs && !e.docs ? { ...e, docs } : e];
+  });
 }
 
 /**

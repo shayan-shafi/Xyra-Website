@@ -61,6 +61,8 @@ export type PublicShip = {
   headline: string;
   /** the summary's "new" items only, never fixes or under-the-hood notes */
   items: string[];
+  /** docs.xyra.dev page that explains it (ship_events.docs_slug), when set */
+  docs?: string;
 };
 
 const SURFACE: Record<string, PublicShip["surface"]> = { phone: "phone", web: "web", functions: "server" };
@@ -154,24 +156,32 @@ export async function publicChangelog(): Promise<PublicChangelog | null> {
   if (!site) return null;
   return cached("public/changelog", HOUR, async () => {
     const since = new Date(Date.now() - CHANGELOG_DAYS * 24 * HOUR).toISOString();
-    const { data, error } = await site
-      .from("ship_events")
-      .select("id, kind, shipped_at, summary")
-      .eq("status", "live")
-      .in("kind", Object.keys(SURFACE))
-      .not("summary", "is", null)
-      .gte("shipped_at", since)
-      .order("shipped_at", { ascending: false })
-      .limit(600);
-    if (error) throw new Error(`public/changelog: ${error.message}`);
+    const read = (cols: string) =>
+      site
+        .from("ship_events")
+        .select(cols)
+        .eq("status", "live")
+        .in("kind", Object.keys(SURFACE))
+        .not("summary", "is", null)
+        .gte("shipped_at", since)
+        .order("shipped_at", { ascending: false })
+        .limit(600);
+    // docs_slug arrives with supabase/2026-12-11-ship-events-docs-slug.sql; until
+    // it's there, the page still lists every release, just without docs links.
+    type Row = { id: number; kind: string; shipped_at: string; summary: unknown; docs_slug?: string | null };
+    let res = await read("id, kind, shipped_at, summary, docs_slug");
+    if (res.error && /docs_slug/.test(res.error.message)) res = await read("id, kind, shipped_at, summary");
+    if (res.error) throw new Error(`public/changelog: ${res.error.message}`);
+    const data = res.data as unknown as Row[] | null;
 
     const rows = (data ?? []).flatMap((row) => {
       const summary = row.summary as Summary;
       const headline = typeof summary?.headline === "string" ? summary.headline.trim() : "";
-      const ship = publicView({ id: Number(row.id), kind: String(row.kind), at: String(row.shipped_at), headline, items: newItems(summary) }, 6);
+      const docs = typeof row.docs_slug === "string" && row.docs_slug ? row.docs_slug : null;
+      const ship = publicView({ id: Number(row.id), kind: String(row.kind), at: String(row.shipped_at), headline, items: newItems(summary), docs }, 6);
       return ship ? [ship] : [];
     });
-    const ships = dedupeShipped(rows).map((r) => ({ shippedAt: r.at, surface: SURFACE[r.kind], headline: r.headline, items: r.items ?? [] }));
+    const ships = dedupeShipped(rows).map((r) => ({ shippedAt: r.at, surface: SURFACE[r.kind], headline: r.headline, items: r.items ?? [], ...(r.docs ? { docs: r.docs } : {}) }));
     return { ships, since };
   });
 }

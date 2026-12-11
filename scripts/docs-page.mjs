@@ -7,6 +7,10 @@
 //   node scripts/docs-page.mjs pull <slug> [file]    page → markdown file with frontmatter (stdout without file)
 //   node scripts/docs-page.mjs push <file> [...]     upsert by slug; runs the admin save rules + docs lint
 //   node scripts/docs-page.mjs unpublish <slug>      back to draft (off the site, row kept)
+//   node scripts/docs-page.mjs changelog [days]      public app releases (xyra.dev/whats-new) of the last
+//                                                    days (default 14) and the docs page each links to
+//   node scripts/docs-page.mjs link <id> <slug|none> link a release to a docs page: whats-new shows
+//                                                    "more in the docs →" (only while the page is live)
 //
 // File format (what pull writes, what push reads):
 //   ---
@@ -36,6 +40,7 @@ import { fileURLToPath } from "node:url";
 import { createClient } from "@supabase/supabase-js";
 import { parseDocInput } from "../src/app/admin/docs/validate.ts";
 import { SECTIONS, docsLint, isValidDocSlug } from "../src/lib/docsModel.ts";
+import { isPublicSafe } from "../src/lib/publicShips.ts";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -185,6 +190,53 @@ async function unpublish(slug) {
   console.log(`draft ${slug} (off the site)`);
 }
 
+// Releases whats-new can show: app surfaces, live, with a summary (src/lib/publicStats.ts).
+const APP_KINDS = ["web", "phone", "functions"];
+
+async function changelog(days) {
+  const n = Number(days ?? 14);
+  if (!Number.isFinite(n) || n <= 0) die("changelog [days]");
+  const since = new Date(Date.now() - n * 864e5).toISOString();
+  const client = db();
+  const { data, error } = await client
+    .from("ship_events")
+    .select("id, kind, shipped_at, summary, docs_slug")
+    .eq("status", "live")
+    .in("kind", APP_KINDS)
+    .not("summary", "is", null)
+    .gte("shipped_at", since)
+    .order("shipped_at", { ascending: false });
+  if (error) die(error.message);
+  const { data: pages } = await client.from("docs_pages").select("slug").eq("status", "published");
+  const live = new Set((pages ?? []).map((p) => p.slug));
+  let shown = 0;
+  for (const r of data) {
+    const headline = String(r.summary?.headline ?? "").trim();
+    if (!headline || !isPublicSafe(headline)) continue; // whats-new never shows it
+    shown++;
+    const day = String(r.shipped_at).slice(0, 10);
+    const docs = r.docs_slug ? (live.has(r.docs_slug) ? `→ ${r.docs_slug}` : `→ ${r.docs_slug} (not live: hidden)`) : "· no docs link";
+    console.log(`${String(r.id).padStart(5)}  ${day}  ${r.kind.padEnd(9)} ${headline.slice(0, 70).padEnd(70)}  ${docs}`);
+  }
+  console.log(`${shown} public release${shown === 1 ? "" : "s"} in the last ${n} days (same-day repeats of one feature show once on the page; link any one of them)`);
+}
+
+async function link(id, slug) {
+  if (!id || !/^\d+$/.test(id) || !slug) die("link <ship id> <docs slug | none>");
+  const client = db();
+  const docs = slug === "none" ? null : slug;
+  if (docs) {
+    if (!isValidDocSlug(docs)) die(`slug "${docs}" isn't exact: lowercase words, dashes and slashes only`);
+    const { data: page } = await client.from("docs_pages").select("status").eq("slug", docs).maybeSingle();
+    if (!page) die(`no docs page "${docs}" (npm run docs -- list)`);
+    if (page.status !== "published") console.error(`note: "${docs}" is a draft; whats-new shows the link once it's published`);
+  }
+  const { data, error } = await client.from("ship_events").update({ docs_slug: docs }).eq("id", Number(id)).select("id, summary");
+  if (error) die(error.message);
+  if (!data.length) die(`no release ${id} (npm run docs -- changelog)`);
+  console.log(docs ? `linked ${id} "${data[0].summary?.headline ?? ""}" → ${docs}` : `unlinked ${id}`);
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 if (fileURLToPath(import.meta.url) === resolve(process.argv[1] ?? "")) {
   if (cmd === "list") await list();
@@ -192,5 +244,7 @@ if (fileURLToPath(import.meta.url) === resolve(process.argv[1] ?? "")) {
   else if (cmd === "pull") await pull(args[0], args[1]);
   else if (cmd === "push") await push(args);
   else if (cmd === "unpublish") await unpublish(args[0]);
-  else die("list | find <words> | pull <slug> [file] | push <file…> | unpublish <slug>");
+  else if (cmd === "changelog") await changelog(args[0]);
+  else if (cmd === "link") await link(args[0], args[1]);
+  else die("list | find <words> | pull <slug> [file] | push <file…> | unpublish <slug> | changelog [days] | link <id> <slug|none>");
 }
