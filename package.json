@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "postbuild": "node scripts/log-ship.mjs website --vercel",
+    "docs": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/docs-page.mjs",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test \"tests/*.test.mjs\""
   },
   "dependencies": {

@@ -187,7 +187,7 @@ export function getFirstTouch(): FirstTouch {
   }
   const utms = readUtmsFromLocation();
   const referrer = document.referrer ? document.referrer.slice(0, 512) : null;
-  const landing_page = window.location.pathname.slice(0, 512);
+  const landing_page = sitePath(window.location.hostname, window.location.pathname).slice(0, 512);
   const captured: FirstTouch = {
     ...utms,
     referrer,
@@ -198,6 +198,16 @@ export function getFirstTouch(): FirstTouch {
   };
   safeSet(FIRST_TOUCH_KEY, JSON.stringify(captured));
   return captured;
+}
+
+/**
+ * The page path as analytics records it. docs.xyra.dev is this same site
+ * rewritten into /docs (src/middleware.ts), so its paths get the /docs prefix:
+ * docs.xyra.dev/ must never count as a visit to xyra.dev's home page.
+ */
+export function sitePath(host: string, pathname: string): string {
+  if (!host.toLowerCase().startsWith("docs.") || pathname === "/docs" || pathname.startsWith("/docs/")) return pathname;
+  return pathname === "/" ? "/docs" : `/docs${pathname}`;
 }
 
 export function getCurrentTouch(): CurrentTouch {
@@ -212,7 +222,7 @@ export function getCurrentTouch(): CurrentTouch {
     };
   }
   return {
-    path: window.location.pathname.slice(0, 512),
+    path: sitePath(window.location.hostname, window.location.pathname).slice(0, 512),
     referrer: document.referrer ? document.referrer.slice(0, 512) : null,
     ...readUtmsFromLocation(),
   };

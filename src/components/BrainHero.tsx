@@ -36,6 +36,13 @@ function Nav() {
           what&apos;s new
         </a>
         <a
+          href="/docs"
+          onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: "docs" })}
+          className={`hidden sm:inline ${MUTED} transition-colors hover:text-[#141414]`}
+        >
+          docs
+        </a>
+        <a
           href="#pricing"
           onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: "pricing" })}
           className={`${MUTED} transition-colors hover:text-[#141414]`}

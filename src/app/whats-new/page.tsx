@@ -50,6 +50,9 @@ function Nav() {
         <span className={INK} aria-current="page">
           what&apos;s new
         </span>
+        <a href="/docs" className={`hidden sm:inline ${MUTED} transition-colors hover:text-[#141414]`}>
+          docs
+        </a>
         <Link href="/#pricing" className={`hidden sm:inline ${MUTED} transition-colors hover:text-[#141414]`}>
           pricing
         </Link>

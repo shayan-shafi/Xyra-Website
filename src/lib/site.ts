@@ -18,3 +18,8 @@ export const APP_ORIGIN = "https://app.xyra.dev";
 /** Where a "start your brain" button on the site lands. `from` names the button, so the app's logs can tell them apart. */
 export const signUpUrl = (from: string) => `${APP_ORIGIN}/create-account?src=${encodeURIComponent(`site_${from}`)}`;
 export const SIGN_IN_URL = `${APP_ORIGIN}/sign-in`;
+
+// docs.xyra.dev, served by this same app (src/middleware.ts rewrites the docs
+// host into /docs). Set NEXT_PUBLIC_DOCS_URL to point a preview elsewhere.
+export const DOCS_URL = (process.env.NEXT_PUBLIC_DOCS_URL || "https://docs.xyra.dev").replace(/\/+$/, "");
+export const docsUrl = (path = "/") => `${DOCS_URL}${path.startsWith("/") ? path : `/${path}`}`.replace(/\/$/, "") || DOCS_URL;
