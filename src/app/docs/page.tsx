@@ -48,7 +48,10 @@ export default async function DocsHome() {
   const counts = Object.fromEntries(PERSONA_KEYS.map((k) => [k, personaPages(pages, k).length]));
   const connect = readingOrder(pages.filter((p) => p.section === "connect your ai" && p.slug !== "connect/make-it-automatic"));
   const useCases = readingOrder(pages.filter((p) => p.kind === "use_case"));
-  const brain = readingOrder(pages.filter((p) => ["using xyra", "your brain", "plans & limits", "privacy & control"].includes(p.section))).slice(0, 9);
+  // shortcuts are reference, not a first read: keep them to the sidebar
+  const brain = readingOrder(
+    pages.filter((p) => ["using xyra", "your brain", "plans & limits", "privacy & control"].includes(p.section) && p.slug !== "keyboard-shortcuts"),
+  ).slice(0, 9);
   const has = (slug: string) => pages.some((p) => p.slug === slug);
 
   return (
@@ -98,6 +101,15 @@ export default async function DocsHome() {
               <div>
                 <Eyebrow>connect your ai</Eyebrow>
                 <H2>one brain, every ai you use.</H2>
+                <p className={`mt-4 max-w-2xl text-[16px] leading-relaxed ${MUTED}`}>
+                  prefer your own model? connect it and it runs your brain the way xyra does: it remembers, logs to your boards, builds new ones
+                  and keeps your shelves tidy.{" "}
+                  {has("use-your-own-ai") && (
+                    <a href={docHref(base, "/use-your-own-ai")} className={`${INK} underline decoration-black/25 underline-offset-4 hover:decoration-black`}>
+                      what your ai can do →
+                    </a>
+                  )}
+                </p>
               </div>
               {has("connect/make-it-automatic") && (
                 <a href={docHref(base, "/connect/make-it-automatic")} className={`text-[15px] font-medium ${INK} underline decoration-black/25 underline-offset-4 hover:decoration-black`}>
