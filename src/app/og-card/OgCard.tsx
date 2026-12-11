@@ -49,7 +49,7 @@ const AGENT_LABEL: Record<AgentName, string> = {
 // tiles: a row under the headline; each wires into "you"
 const TILE = 58;
 const TILE_GAP = 14;
-const TILES_TOP = 366;
+const TILES_TOP = 392;
 const TILES_LEFT = 72;
 const tileCenter = (i: number) => ({ x: TILES_LEFT + i * (TILE + TILE_GAP) + TILE / 2, y: TILES_TOP + TILE / 2 });
 
@@ -159,7 +159,7 @@ export default function OgCard() {
 
         <Brain />
 
-        <div style={{ position: "absolute", left: 72, top: 44, color: INK_CSS }}>
+        <div style={{ position: "absolute", left: 72, top: 70, color: INK_CSS }}>
           <div style={{ fontFamily: "var(--font-playfair), serif", fontWeight: 600, fontSize: 118, lineHeight: 1, letterSpacing: -3 }}>xyra</div>
           <div style={{ fontFamily: SANS, fontWeight: 500, fontSize: 44, lineHeight: 1.06, letterSpacing: "-0.035em", marginTop: 34 }}>
             your brain,
@@ -190,9 +190,6 @@ export default function OgCard() {
           </div>
         ))}
 
-        <div style={{ position: "absolute", left: 72, top: 446, fontFamily: SANS, fontSize: 19, color: MUTED }}>
-          tell it once. every AI you use knows you.
-        </div>
       </div>
     </div>
   );
