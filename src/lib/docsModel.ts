@@ -43,6 +43,7 @@ export const personaSlug = (k: PersonaKey) => `for/${k}`;
 /** Sidebar order. A page in a section not listed here goes after these, A–Z. */
 export const SECTIONS = [
   "get started",
+  "using xyra",
   "who are you?",
   "use cases",
   "connect your ai",

@@ -48,7 +48,7 @@ export default async function DocsHome() {
   const counts = Object.fromEntries(PERSONA_KEYS.map((k) => [k, personaPages(pages, k).length]));
   const connect = readingOrder(pages.filter((p) => p.section === "connect your ai" && p.slug !== "connect/make-it-automatic"));
   const useCases = readingOrder(pages.filter((p) => p.kind === "use_case"));
-  const brain = readingOrder(pages.filter((p) => ["your brain", "plans & limits", "privacy & control"].includes(p.section))).slice(0, 6);
+  const brain = readingOrder(pages.filter((p) => ["using xyra", "your brain", "plans & limits", "privacy & control"].includes(p.section))).slice(0, 9);
   const has = (slug: string) => pages.some((p) => p.slug === slug);
 
   return (
@@ -194,7 +194,7 @@ export default async function DocsHome() {
         <section className="border-t border-black/[0.07]">
           <div className="mx-auto max-w-[1280px] px-6 py-20 sm:px-10">
             <Eyebrow>how it works</Eyebrow>
-            <H2>what&apos;s inside your brain.</H2>
+            <H2>xyra, boards and your brain.</H2>
             <div className="mt-10 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {brain.map((p) => (
                 <a key={p.slug} href={docHref(base, `/${p.slug}`)} className="rounded-2xl border border-black/[0.08] bg-white/70 p-5 transition-colors hover:border-black/25">
