@@ -178,13 +178,31 @@ export function usersDraft(key: PlaybookKey, people: AlphaUser[]): EmailDraft | 
  * which sorts bad → warn → good → info and keeps 3. Each links to the roster
  * filtered to exactly those people (#roster-<segment>).
  */
+/** Days an Email Ops send counts as "handled" for a Do this nudge. */
+export const EMAILED_GRACE_DAYS = 7;
+
+/**
+ * Not emailed through Email Ops in the last EMAILED_GRACE_DAYS: once you send
+ * the nudge, those people drop out of its Do this row (the roster segment
+ * still lists everyone, with their last email).
+ */
+export function notRecentlyEmailed(people: AlphaUser[], now: number): AlphaUser[] {
+  const cutoff = now - EMAILED_GRACE_DAYS * 86_400_000;
+  return people.filter((u) => {
+    const at = u.lastEmailed?.at ? Date.parse(u.lastEmailed.at) : NaN;
+    return !(at >= cutoff);
+  });
+}
+
 export function usersRules(users: AlphaUser[], o: Overview, now: number): (Action | false)[] {
-  const payingQuiet = inSegment(users, "paying-quiet", now);
-  const checkout = inSegment(users, "checkout-unfinished", now);
+  const todo = (key: string) => notRecentlyEmailed(inSegment(users, key, now), now);
+  const payingQuiet = todo("paying-quiet");
+  const checkout = todo("checkout-unfinished");
   const mismatch = inSegment(users, "plan-mismatch", now);
-  const skipped = inSegment(users, "new-skipped", now);
-  const stuck = inSegment(users, "new-stuck", now);
-  const noAi = inSegment(users, "new-no-ai", now);
+  const skipped = todo("new-skipped");
+  const stuck = todo("new-stuck");
+  const noAi = todo("new-no-ai");
+  const trialTodo = todo("trial");
   const newAll = users.filter((u) => u.hasAccount && !u.internal && isNew(u, now, 0));
 
   return [
@@ -243,13 +261,13 @@ export function usersRules(users: AlphaUser[], o: Overview, now: number): (Actio
       href: "#roster-new-no-ai",
       draft: usersDraft("new-no-ai", noAi),
     },
-    o.trial > 0 && {
+    trialTodo.length > 0 && {
       id: "trial",
       tone: "info",
-      text: o.trial === 1 ? "Help your trial user build the habit" : `Help ${o.trial} trial users build the habit`,
-      metric: `${o.trial} on trial`,
+      text: trialTodo.length === 1 ? "Help your trial user build the habit" : `Help ${trialTodo.length} trial users build the habit`,
+      metric: `${trialTodo.length} of ${o.trial} on trial`,
       href: "#roster-trial",
-      draft: usersDraft("trial", inSegment(users, "trial", now)),
+      draft: usersDraft("trial", trialTodo),
     },
   ];
 }

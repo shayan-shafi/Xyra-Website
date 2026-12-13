@@ -135,6 +135,17 @@ test("users rules: each people rule drafts to exactly its people, team excluded"
   assert.equal(usersDraft("canceling", [user({ hidden: true })]), undefined);
 });
 
+test("users rules: people emailed through Email Ops in the last 7 days leave the nudge", () => {
+  const emailed = user({ age: 60, plan: "paying", daysSinceActive: 12, lastEmailed: { subject: "hey", at: new Date(NOW - 1 * D).toISOString() } });
+  const oldEmail = user({ age: 60, plan: "paying", daysSinceActive: 12, lastEmailed: { subject: "hey", at: new Date(NOW - 20 * D).toISOString() } });
+  const never = user({ age: 60, plan: "paying", daysSinceActive: 12 });
+  let by = Object.fromEntries(usersRules([emailed, oldEmail, never], { paying: 3, trial: 0 }, NOW).filter(Boolean).map((r) => [r.id, r]));
+  assert.deepEqual(by["paying-quiet"].draft.recipients.map((r) => r.email).sort(), [oldEmail.email, never.email].sort());
+  assert.match(by["paying-quiet"].metric, /^2 of 3/);
+  by = Object.fromEntries(usersRules([emailed], { paying: 1, trial: 0 }, NOW).filter(Boolean).map((r) => [r.id, r]));
+  assert.equal(by["paying-quiet"], undefined, "all emailed: the row goes away");
+});
+
 function ru({ age = 30, days = [0], act = {}, ...rest } = {}) {
   const id = `r${++n}`;
   return {
