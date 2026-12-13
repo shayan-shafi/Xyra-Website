@@ -14,6 +14,7 @@ import { loadCodeOwners, loadCodesByUser } from "@/lib/codeRedemptions";
 import { buildPath, type AccountFlags, type PathFunnel, type PathKey } from "./steps";
 import { isExcluded, isHidden, isHiddenVisitor } from "@/lib/teamAccounts";
 import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
+import { normalizeTour } from "../users/activation";
 
 // Data layer for /admin/funnel (Brain/01-xyra/funnel-optimization-plan.md, stage 2).
 //
@@ -440,11 +441,15 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   const flagsOf = (u: (typeof accounts)[number]): AccountFlags => {
     const r = reachedOf(u);
     const v = view?.get(u.id);
+    const tour = normalizeTour(v?.tour_outcome);
     return {
       createdAt: u.created_at,
-      tourDone: v ? v.tour_outcome === "completed" : r.tourDone,
-      tourSkipped: live ? v?.tour_outcome === "skipped" : null,
-      tourTimedOut: live ? v?.tour_outcome === "timed_out" : null,
+      // The view says "finished_unknown" when the app only set firstrun_done
+      // (the live web tour, Dec 2026), so read it the way the Users tab does;
+      // no view row, or one still in progress, falls back to firstrun_done.
+      tourDone: tour === "completed" || (tour === null && r.tourDone),
+      tourSkipped: live ? tour === "skipped" : null,
+      tourTimedOut: live ? tour === "timed_out" : null,
       firstAction: live ? !!v?.first_action_at : null,
       ai: r.ai,
       paying: r.paid,
