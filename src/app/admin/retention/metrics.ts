@@ -8,6 +8,7 @@
 import type { Action } from "../_ui/ActionList";
 import type { EmailDraft, PlaybookKey } from "../_ui/emailDraft";
 import type { ActionKind, Activation, TourOutcome } from "../users/activation";
+import type { Surface30 } from "./aha";
 
 export type RetentionUser = {
   id: string;
@@ -42,6 +43,10 @@ export type RetentionUser = {
   };
   factDays: number[]; // day-of-life offset of every fact learned (sorted)
   pushEnabled: boolean;
+  /** Day-of-life offset of every memory written, as the free plan counts them (aha.ts). Ascending. */
+  memDays: number[];
+  /** Distinct days in the last 30 they used their AI / the phone app / the web app / typed in xyra (aha.ts). */
+  surface30: Surface30;
   /** Their first 7 days (days 0–6 of their life). */
   week1: Week1;
   /** First run, first action, first AI, came back (users/activation.ts). */

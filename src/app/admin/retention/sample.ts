@@ -55,6 +55,17 @@ export function sampleRetention(): RetentionData {
       counts: { dashboards: kind === "board" ? 2 : 0, items: 4, messages: 6, reminders: 1, nudgesSent: 3, nudgesAnswered: keen ? 1 : 0, facts: keen ? 12 : 1, memoryMessages: 10 },
       factDays: keen ? [0, 1, 3, 8] : [0],
       pushEnabled: i % 3 !== 0,
+      // Keen people import a pile on day one, then add a few most days.
+      memDays: kind === null ? [] : [
+        ...Array.from({ length: keen ? 15 + Math.round(rnd() * 60) : Math.round(rnd() * 8) }, () => 0),
+        ...days.slice(1).flatMap((d) => Array.from({ length: keen ? 1 + Math.round(rnd() * 4) : 1 }, () => d)),
+      ],
+      surface30: {
+        ai: ai && keen ? Math.round(rnd() * 12) : 0,
+        phone: days.filter((d) => d > ageDays - 30).length > 0 && i % 2 === 0 ? 1 + Math.round(rnd() * 6) : 0,
+        web: days.filter((d) => d > ageDays - 30).length > 0 && i % 3 === 0 ? 1 + Math.round(rnd() * 4) : 0,
+        hand: days.filter((d) => d > ageDays - 30).length > 0 ? Math.round(rnd() * 5) : 0,
+      },
       week1: {
         selfAdds: kind ? (keen ? 6 + Math.round(rnd() * 20) : Math.round(rnd() * 3)) : 0,
         aiAdds: ai ? (keen ? 3 + Math.round(rnd() * 10) : Math.round(rnd() * 2)) : 0,
