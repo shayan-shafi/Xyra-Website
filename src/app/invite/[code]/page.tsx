@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { isPhoneUserAgent } from "@/lib/handoff";
 import InviteCta from "./InviteCta";
 import StartButton from "@/components/StartButton";
@@ -44,6 +45,15 @@ export default async function InvitePage({ params, searchParams }: { params: { c
   const code = cleanInviteCode(params.code);
   const personal: InviteInfo | null = code ? await lookupInvite(code) : null;
   const info: InviteInfo | null = personal ?? (code ? await trialCode(code) : null);
+  // A pasted link with junk stuck on the end (/invite/FOUNDERS100]Or, from a
+  // markdown typo, Dec 2026) cleans to a code that doesn't exist: send it to
+  // the code before the junk when that one is real.
+  if (!info) {
+    const head = cleanInviteCode(safeDecode(params.code).match(/^[A-Za-z0-9]+/)?.[0] ?? "");
+    if (head && head !== code && ((await lookupInvite(head)) || (await trialCode(head)))) {
+      redirect(`/invite/${head}${searchParams?.s === "qr" ? "?s=qr" : ""}`);
+    }
+  }
   const who = info?.firstName || "a friend";
   const named = info?.org ? who : cap(who);
   // A friend's link = +100 (200 free); an org code says its own bonus.
@@ -138,6 +148,10 @@ function cap(s: string): string {
 
 // A shared trial code (no inviter, no use cap), read with the app's service
 // role since trial_codes has no public policy. Shown as an open invite.
+function safeDecode(v: string): string {
+  try { return decodeURIComponent(v); } catch { return v; }
+}
+
 async function trialCode(code: string): Promise<InviteInfo | null> {
   if (!supabaseAppAdmin) return null;
   const { data } = await supabaseAppAdmin.from("trial_codes").select("days").eq("code", code).eq("active", true).maybeSingle();

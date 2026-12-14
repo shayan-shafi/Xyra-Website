@@ -2,6 +2,7 @@ import { supabase } from "@/lib/supabase";
 import { NextResponse } from "next/server";
 import { isPhoneUserAgent } from "@/lib/handoff";
 import { inAppFromUserAgent } from "@/lib/classifySource";
+import { appCors } from "@/lib/appCors";
 
 // Always return 204 on success/expected failure so sendBeacon doesn't retry
 // and the browser never sees a noisy response. Only real server errors return 5xx.
@@ -45,6 +46,17 @@ const ALLOWED_EVENTS = new Set([
   // xyra.dev/invite/<CODE> (2026-12-02): a visit (metadata.code, qr = came from a flyer QR) and the laptop's Join tap
   "invite_view",
   "invite_join_click",
+  // app.xyra.dev/create-account (2026-12-13; the app's lib/signupEvents.ts):
+  // the page opened · an already-signed-in visitor sent on to their brain ·
+  // first typing · google/github/email pressed · refused (metadata.code) ·
+  // account made · pressed "sign in" instead
+  "signup_view",
+  "signup_existing",
+  "signup_start",
+  "signup_method",
+  "signup_error",
+  "signup_success",
+  "signup_to_sign_in",
 ]);
 
 const UUID_RE =
@@ -126,7 +138,19 @@ function toRow(item: unknown, device: string, inapp: string | null) {
   };
 }
 
+// The app's sign-up page posts here cross-origin (app.xyra.dev): answer its
+// preflight and let it read the 204.
+export async function OPTIONS(request: Request) {
+  return new NextResponse(null, { status: 204, headers: appCors(request) });
+}
+
 export async function POST(request: Request) {
+  const res = await collect(request);
+  for (const [k, v] of Object.entries(appCors(request))) res.headers.set(k, v);
+  return res;
+}
+
+async function collect(request: Request): Promise<NextResponse> {
   try {
     if (!supabase) {
       // Service not configured — silently accept so the client doesn't spam logs.

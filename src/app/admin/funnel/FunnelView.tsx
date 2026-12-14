@@ -391,6 +391,14 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
           <Steps steps={d.site.phone} />
         </Details>
 
+        <Details label="Sign-up page, step by step" hint={d.site.signup[0].n ? `${fmtInt(d.site.signup[0].n)} opened it · ${fmtInt(d.site.existingUsers)} already had an account` : "no sign-up events yet"}>
+          {d.site.signup[0].n ? (
+            <Steps steps={d.site.signup} />
+          ) : (
+            <p className="text-[13px] text-ui-muted">The app starts sending these once its sign-up tracking ships (xyrav2 cole/signup-events).</p>
+          )}
+        </Details>
+
         <Details label="In the app, every account" hint={app ? count(t.accounts, "account") : "not connected"}>
           {app ? <Steps steps={d.app} /> : <p className="text-[13px] text-ui-muted">App database not connected.</p>}
         </Details>
