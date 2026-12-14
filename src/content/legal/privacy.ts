@@ -6,7 +6,7 @@
 // on 2026-11-06) — change the code and this
 // together. Google's OAuth review reads §3 and §4 line by line.
 
-export const PRIVACY_UPDATED = "14 November 2026";
+export const PRIVACY_UPDATED = "14 December 2026";
 
 export const PRIVACY_MD = `
 ## The short version
@@ -60,7 +60,9 @@ If you send feedback we store your message, the board you were on, your app vers
 We record a small, fixed set of product events (for example "a board was created"). This is restricted in our database to a list of allowed event names and simple values. **Your board titles, entries, messages, Xyra's replies, and your email address cannot enter our analytics.**
 
 ### Our website
-xyra.dev uses first party analytics (pages viewed, where you came from). It also uses the X (Twitter) conversion pixel so we can see which of our ads on X lead to signups. The pixel loads from X and can set X cookies in your browser. When you join the waitlist, apply for the alpha, or ask us to send the sign-up link to your laptop, our server tells X a signup happened and sends a hashed (SHA-256) copy of your email, your IP address, your browser's user agent, and the X click ID if you arrived from an X ad. X uses this to match the signup to an ad. You can turn both off at any time with "privacy settings" in the site footer. We also turn both off automatically if your browser sends Do Not Track or Global Privacy Control. None of this runs in the app.
+xyra.dev uses first party analytics (pages viewed, where you came from). It also uses the X (Twitter) conversion pixel so we can see which of our ads on X lead to signups. The pixel loads from X and can set X cookies in your browser. When you join the waitlist, apply for the alpha, or ask us to send the sign-up link to your laptop, our server tells X a signup happened and sends a hashed (SHA-256) copy of your email, your IP address, your browser's user agent, and the X click ID if you arrived from an X ad. X uses this to match the signup to an ad. You can turn both off at any time with "privacy settings" in the site footer. We also turn both off automatically if your browser sends Do Not Track or Global Privacy Control. The X pixel never runs in the app.
+
+**When you make an account.** The "start your brain" button carries a random visitor code from xyra.dev, plus where you first came from (for example a link, a search, or one of our ads), to the sign-up page. When you make your account, we save these with it, so the pages you viewed on xyra.dev before signing up are linked to your account. This is how we see which posts and pages lead to accounts. If you turned analytics off in the site footer, or your browser sends Do Not Track, the button does not carry the visitor code and your visits stay unlinked. The sign-up page itself records a few steps (that it opened, that you chose email or Google, and the kind of error if one happened, never what you typed) and stops if your browser sends Do Not Track.
 
 **"Send it to my laptop."** If you are on a phone, the "start your brain" button can email you the sign-up link so you can open it on a laptop. We keep your email address, a random code that is in the link, the ad tags of the page you came from (for example which of our ads you clicked), the X click ID if you arrived from an X ad and ad measurement is on, and when you opened the link and whether that was on a phone or a laptop. We send the link, then at most two reminders (about a day and about three days later). Every reminder has a link that stops them, and they stop by themselves once you make your account. When you make your account from the link, the app tells our website, which then erases your email from this list and keeps only the code and the ad tags, so we can see which ad led to the account. If you never make an account, the whole entry is deleted after 30 days.
 
