@@ -10,7 +10,7 @@ import {
   metaDescription,
   readingTimeMinutes,
 } from "@/lib/blog";
-import { SITE_URL, absoluteUrl } from "@/lib/site";
+import { SITE_OG_IMAGE, SITE_URL, absoluteUrl } from "@/lib/site";
 
 // ISR: render on demand, cache, and refresh every few minutes so edits to a
 // published post go live without a redeploy.
@@ -34,7 +34,7 @@ export async function generateMetadata({ params }: { params: { slug: string } })
   const title = post.seo_title?.trim() || post.title;
   const description = metaDescription(post);
   const url = absoluteUrl(`/blog/${post.slug}`);
-  const images = post.cover_image ? [{ url: post.cover_image }] : undefined;
+  const images = post.cover_image ? [{ url: post.cover_image }] : [SITE_OG_IMAGE];
 
   return {
     title: `${title} — Xyra`,
@@ -54,10 +54,10 @@ export async function generateMetadata({ params }: { params: { slug: string } })
       tags: post.tags,
     },
     twitter: {
-      card: post.cover_image ? "summary_large_image" : "summary",
+      card: "summary_large_image",
       title,
       description,
-      images: post.cover_image ? [post.cover_image] : undefined,
+      images: post.cover_image ? [post.cover_image] : [SITE_OG_IMAGE],
     },
   };
 }

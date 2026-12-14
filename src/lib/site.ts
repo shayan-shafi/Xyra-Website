@@ -33,3 +33,15 @@ export const DOCS_OG_IMAGE = {
   height: 1260,
   alt: "xyra docs: who are you? student, working, building or curious, and the brain",
 };
+
+// xyra.dev's link cover (src/app/opengraph-image.png, the brain + AI tiles).
+// The root layout gets it from the file; any page that sets its own openGraph
+// block replaces the inherited image, so it must list this one (or its own).
+// Without it iMessage shows no picture or a stale one. tests/linkPreviews
+// checks every openGraph block names an image.
+export const SITE_OG_IMAGE = {
+  url: `${SITE_URL}/opengraph-image.png?v=1`,
+  width: 2400,
+  height: 1260,
+  alt: "xyra — your brain, in every AI",
+};
