@@ -14,6 +14,7 @@ import { accountCode, codeFromEvent, codeFromPath, withCode } from "@/lib/codeSo
 import { loadCodeOwners, loadCodesByUser } from "@/lib/codeRedemptions";
 import type { User } from "@supabase/supabase-js";
 import { buildHomeJourney, type HomeJourney } from "./homepage";
+import { buildSite, siteHeadline, type SiteHeadline, type SiteReport } from "./site";
 
 // PostgREST caps every response at max-rows (1000): reads page through with
 // src/lib/fetchAll.ts (fetchAll / fetchAllParallel), never a bare .limit().
@@ -365,6 +366,10 @@ export type DashboardData = {
   engagement: EngagementData;
   /** The homepage, part by part, on one base (src/app/admin/analytics/homepage.ts). */
   homeJourney: HomeJourney;
+  /** "Site: what's working" (site.ts): headline, pages, links out. */
+  site: SiteReport;
+  /** The same headline for the previous period (null for all time). */
+  sitePrev: SiteHeadline | null;
   referrals: ReferralRow[];
   marketingSourceTotals: MarketingSourceTotal[];
   marketing: MarketingRow[];
@@ -1545,8 +1550,10 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
 
   // ── Previous window (same length, ending where this one starts) ──
   let prev: PrevPeriod | null = null;
+  let sitePrev: SiteHeadline | null = null;
   if (prevWin) {
     const prevEvents = events.filter(e => inRange(e.created_at, prevWin.startIso, prevWin.endIso));
+    sitePrev = siteHeadline(prevEvents);
     const prevReal = allAccounts.filter(w => inRange(w.created_at, prevWin.startIso, prevWin.endIso) && !isImportSignup(w));
     const prevByDay = dailyVisitors(prevEvents);
     const prevDays = enumerateChicagoDays(chicagoDayKey(prevWin.startIso), chicagoDayKey(lastInstant(prevWin.endIso)));
@@ -1613,6 +1620,8 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     scrollDepth,
     engagement,
     homeJourney: buildHomeJourney(windowedEvents),
+    site: buildSite(windowedEvents),
+    sitePrev,
     referrals,
     marketingSourceTotals,
     marketing,

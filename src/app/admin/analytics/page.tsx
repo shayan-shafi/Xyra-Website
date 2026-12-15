@@ -14,6 +14,10 @@ import {
 import { fetchDashboardData, resolveWindow, type DashboardData } from "./data";
 import LoginForm from "./LoginForm";
 import AnalyticsView from "./AnalyticsView";
+import { buildHomeJourney } from "./homepage";
+import { buildSite, siteActions, siteHeadline } from "./site";
+import { SiteView } from "./SiteView";
+import { sampleSiteEvents } from "./sampleSite";
 
 export const metadata: Metadata = { title: "Analytics" };
 
@@ -32,7 +36,7 @@ function first(v: string | string[] | undefined): string | null {
 export default async function AnalyticsPage({
   searchParams,
 }: {
-  searchParams: { range?: string | string[]; start?: string | string[]; end?: string | string[] };
+  searchParams: { range?: string | string[]; start?: string | string[]; end?: string | string[]; demo?: string | string[] };
 }) {
   const token = cookies().get(ADMIN_COOKIE)?.value;
   if (!token || !isValidAdminToken(token)) {
@@ -44,6 +48,19 @@ export default async function AnalyticsPage({
     start: first(searchParams.start),
     end: first(searchParams.end),
   });
+
+  // ?demo=1 renders the "Site: what's working" area from synthetic events (no database read) to check the layout.
+  if (first(searchParams.demo) === "1") {
+    const events = sampleSiteEvents(30, 7);
+    const site = buildSite(events);
+    const j = buildHomeJourney(events);
+    return (
+      <Page>
+        <PageHeader title="Analytics" meta="Sample data · not real visits · Site area only" />
+        <SiteView site={site} prev={siteHeadline(sampleSiteEvents(30, 3, Date.UTC(2026, 10, 14)))} j={j} actions={siteActions(site, j)} vs="vs prev 30d" />
+      </Page>
+    );
+  }
 
   let data: DashboardData | null = null;
   let error: string | null = null;

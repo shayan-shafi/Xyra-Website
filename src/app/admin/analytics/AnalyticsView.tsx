@@ -35,8 +35,8 @@ import {
   type TrendSeries,
 } from "../_ui";
 import type { DashboardData, MarketingRow, MarketingRowDebug, TrafficSource } from "./data";
-import { homeInsights } from "./homepage";
-import { HomeJourneyView } from "./HomeJourneyView";
+import { siteActions } from "./site";
+import { SiteView } from "./SiteView";
 import { ratio, relChange, rollingRatio, sample, stackAccountsBySource } from "./metrics";
 import { analyticsActions, RULES } from "./rules";
 import { DIRECT_INFO, UNKNOWN_INFO } from "./sources";
@@ -44,10 +44,9 @@ import { DIRECT_INFO, UNKNOWN_INFO } from "./sources";
 // /admin/analytics: where do visitors and accounts come from, and which
 // source turns into users? Server component; the kit's client pieces
 // (charts, table sorting, drawers, tooltips) hydrate themselves.
-//   1. tiles + Do this   2. Sources table (one source model, one table)
-//   3. visitors / accounts per day   4. engagement   5. the long tail in Details
-
-const ENGAGEMENT_MIN_SESSIONS = 30;
+//   1. tiles + Do this   2. Site: what's working (SiteView: its own Do this,
+//   headline, homepage parts, scroll, pages, links out)   3. Sources table
+//   4. visitors / accounts per day   5. the long tail in Details
 
 /** Ratio as % on a big base, "n of m" on a small one, "—" with no base. */
 function rate(n: number, of: number): string {
@@ -73,16 +72,6 @@ function SourceCell({ source, share, secondary }: { source: string; share: numbe
       <div className="relative px-1.5">
         <CellStack primary={<SourceBadge source={source} long />} secondary={secondary} />
       </div>
-    </div>
-  );
-}
-
-function MiniStat({ label, value, foot, muted }: { label: string; value: ReactNode; foot?: ReactNode; muted?: boolean }) {
-  return (
-    <div className="min-w-0">
-      <div className="truncate text-[12px] text-ui-muted">{label}</div>
-      <div className={`ui-figure text-[20px] font-semibold leading-7 ${muted ? "text-ui-muted" : "text-ui-fg"}`}>{value}</div>
-      {foot && <div className="truncate text-[12px] text-ui-muted">{foot}</div>}
     </div>
   );
 }
@@ -308,13 +297,61 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
 
   // ── engagement ────────────────────────────────────────────────────────
   const e = d.engagement;
-  const thin = e.sessionsWithTiming < ENGAGEMENT_MIN_SESSIONS;
   // Sections from pages that no longer exist (/apply, the waitlist, old homepage blocks).
   const oldSections = d.sectionEngagement.filter((r) => r.retired && r.uniqueSessions > 0);
 
   const totalAccounts = d.trafficSources.reduce((n, r) => n + r.signups, 0);
   const vsDelta = (value: number | null, base: number, format: "int" | "pct" | "pts" = "int") =>
     prev && value != null ? { value, base, format, vs } : undefined;
+
+  const rawDetails = (
+    <Stack>
+      <Grid>
+        <div className="-mx-4 sm:-mx-5">
+          <DataTable
+            columns={[
+              { key: "path", header: "Page address", sortable: true },
+              { key: "views", header: "Views", numeric: true, sortable: true },
+              { key: "time", header: "Avg time on it", numeric: true, sortable: true },
+            ]}
+            rows={e.pages.map((p) => ({
+              id: p.path,
+              cells: { path: <span className="font-mono text-[12px]">{p.path}</span>, views: fmtInt(p.views), time: fmtDuration(p.avgEngagedSec) },
+              sort: { path: p.path, views: p.views, time: p.avgEngagedSec },
+            }))}
+            defaultSort={{ key: "views", dir: "desc" }}
+            limit={8}
+            empty="No timed page views yet"
+            caption="Every page address: views and time spent"
+          />
+        </div>
+        <div className="-mx-4 sm:-mx-5">
+          <DataTable
+            columns={[
+              { key: "host", header: "Left the site for", sortable: true },
+              { key: "clicks", header: "Clicks", numeric: true, sortable: true },
+              { key: "people", header: "People", numeric: true, sortable: true },
+            ]}
+            rows={e.outbound.map((o) => ({
+              id: o.host,
+              cells: { host: <span className="font-mono text-[12px]">{o.host}</span>, clicks: fmtInt(o.clicks), people: fmtInt(o.uniqueClickers) },
+              sort: { host: o.host, clicks: o.clicks, people: o.uniqueClickers },
+            }))}
+            defaultSort={{ key: "clicks", dir: "desc" }}
+            limit={8}
+            empty="No clicks off the site yet"
+            caption="Every link host people clicked to leave"
+          />
+        </div>
+      </Grid>
+      {oldSections.length > 0 && (
+        <p className="text-[12px] text-ui-muted">
+          Sections from old pages: {oldSections.map((r) => `${r.section.replace(/_/g, " ")} ${fmtInt(r.uniqueSessions)}`).join(" · ")}
+        </p>
+      )}
+    </Stack>
+  );
+  const siteActionsList = siteActions(d.site, d.homeJourney);
 
   return (
     <>
@@ -371,6 +408,8 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
       />
 
       <Stack>
+        <SiteView site={d.site} prev={d.sitePrev} j={d.homeJourney} actions={siteActionsList} vs={vs} details={rawDetails} />
+
         <Section
           id="sources"
           title="Sources"
@@ -415,74 +454,6 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
             )}
           </Section>
         </Grid>
-
-        <Section
-          id="engagement"
-          title="What people do on the homepage"
-          info="Every number here is of the visits that opened xyra.dev/ in this period. “Saw it” = that part of the page came on screen. Time on page is tracked since Dec 2026, so it covers fewer visits."
-          aside={`${fmtInt(d.homeJourney.visits)} homepage visits`}
-          details={
-            <Stack>
-              <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-4">
-                <MiniStat label="Half of visits last under" value={e.sessionsWithTiming ? fmtDuration(e.medianEngagedSec) : "—"} foot={e.sessionsWithTiming ? `average ${fmtDuration(e.avgEngagedSec)}, pulled up by a few long visits` : "no timed visits yet"} muted={thin} />
-                <MiniStat
-                  label="Left within 10 seconds"
-                  value={e.sessionsWithTiming ? rate(e.bounces, e.sessionsWithTiming) : "—"}
-                  foot={e.sessionsWithTiming ? `${fmtInt(e.bounces)} of ${fmtInt(e.sessionsWithTiming)} timed visits, one page only` : "no timed visits yet"}
-                  muted={thin}
-                />
-                <MiniStat label="Scrolled halfway down" value={rate(halfway, homeSessions)} foot={`${fmtInt(halfway)} of ${fmtInt(homeSessions)} homepage visits`} />
-                <MiniStat label="Pressed Start (any page)" value={fmtInt(s.ctaClickers)} foot={`${rate(s.ctaClickers, s.uniqueVisitors)} of visitors`} />
-              </div>
-              <Grid>
-                <div className="-mx-4 sm:-mx-5">
-                  <DataTable
-                    columns={[
-                      { key: "path", header: "Page", sortable: true },
-                      { key: "views", header: "Views", numeric: true, sortable: true },
-                      { key: "time", header: "Avg time on it", numeric: true, sortable: true },
-                    ]}
-                    rows={e.pages.map((p) => ({
-                      id: p.path,
-                      cells: { path: <span className="font-mono text-[12px]">{p.path}</span>, views: fmtInt(p.views), time: fmtDuration(p.avgEngagedSec) },
-                      sort: { path: p.path, views: p.views, time: p.avgEngagedSec },
-                    }))}
-                    defaultSort={{ key: "views", dir: "desc" }}
-                    limit={8}
-                    empty="No timed page views yet"
-                    caption="Every page: views and time spent"
-                  />
-                </div>
-                <div className="-mx-4 sm:-mx-5">
-                  <DataTable
-                    columns={[
-                      { key: "host", header: "Left the site for", sortable: true },
-                      { key: "clicks", header: "Clicks", numeric: true, sortable: true },
-                      { key: "people", header: "People", numeric: true, sortable: true },
-                    ]}
-                    rows={e.outbound.map((o) => ({
-                      id: o.host,
-                      cells: { host: <span className="font-mono text-[12px]">{o.host}</span>, clicks: fmtInt(o.clicks), people: fmtInt(o.uniqueClickers) },
-                      sort: { host: o.host, clicks: o.clicks, people: o.uniqueClickers },
-                    }))}
-                    defaultSort={{ key: "clicks", dir: "desc" }}
-                    limit={8}
-                    empty="No clicks off the site yet"
-                    caption="Links people clicked to leave"
-                  />
-                </div>
-              </Grid>
-              {oldSections.length > 0 && (
-                <p className="text-[12px] text-ui-muted">
-                  Sections from old pages: {oldSections.map((r) => `${r.section.replace(/_/g, " ")} ${fmtInt(r.uniqueSessions)}`).join(" · ")}
-                </p>
-              )}
-            </Stack>
-          }
-          detailsLabel="Time on site, every page, links people left by"
-        >
-          <HomeJourneyView j={d.homeJourney} insights={homeInsights(d.homeJourney)} />
-        </Section>
 
         <Details label="Campaigns and creatives" hint={`${count(d.campaignPerformance.length, "campaign")} · ${count(d.contentPerformance.length, "creative")}`}>
           <Stack>
