@@ -4,7 +4,7 @@ import Footer from "@/components/Footer";
 import StartButton from "@/components/StartButton";
 import { publicChangelog, type PublicShip } from "@/lib/publicStats";
 import { publishedDocs } from "@/lib/docs";
-import { SIGN_IN_URL, absoluteUrl, docsUrl } from "@/lib/site";
+import { SIGN_IN_URL, SITE_OG_IMAGE, absoluteUrl, docsUrl } from "@/lib/site";
 
 // xyra.dev/whats-new: everything we've shipped to the app, newest first.
 // Same release notes as the admin Changelog, but only app releases (phone,
@@ -23,7 +23,8 @@ export const metadata: Metadata = {
   title: "What's new — xyra",
   description: DESCRIPTION,
   alternates: { canonical: absoluteUrl("/whats-new") },
-  openGraph: { title: "What's new in xyra", description: DESCRIPTION, type: "website", url: absoluteUrl("/whats-new") },
+  openGraph: { title: "What's new in xyra", description: DESCRIPTION, type: "website", siteName: "xyra", url: absoluteUrl("/whats-new"), images: [SITE_OG_IMAGE] },
+  twitter: { card: "summary_large_image", title: "What's new in xyra", description: DESCRIPTION, images: [SITE_OG_IMAGE] },
 };
 
 const INK = "text-[#141414]";

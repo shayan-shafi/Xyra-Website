@@ -4,7 +4,7 @@ import Image from "next/image";
 import BlogHeader from "@/components/blog/BlogHeader";
 import Footer from "@/components/Footer";
 import { getPublishedPosts, type BlogPostSummary } from "@/lib/blog";
-import { SITE_URL, absoluteUrl } from "@/lib/site";
+import { SITE_OG_IMAGE, SITE_URL, absoluteUrl } from "@/lib/site";
 
 // Revalidate the index every few minutes so newly published posts appear
 // without a redeploy, while still serving a cached (fast, SEO-friendly) page.
@@ -21,6 +21,7 @@ export const metadata: Metadata = {
       "Field notes on building an AI-native personal operating system: voice-first productivity, knowledge graphs, and the future of doing.",
     type: "website",
     url: absoluteUrl("/blog"),
+    images: [SITE_OG_IMAGE],
   },
 };
 

@@ -6,6 +6,7 @@ import InviteCta from "./InviteCta";
 import StartButton from "@/components/StartButton";
 import { APP_ORIGIN, cleanInviteCode, lookupInvite, type InviteInfo } from "@/lib/appInvite";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
+import { SITE_OG_IMAGE } from "@/lib/site";
 
 // xyra.dev/invite/<code>: a friend's personal invite (the app's invite_codes),
 // an org/shared promo code (promo_codes via invite_lookup, e.g. FRIENDWEEK, the
@@ -34,7 +35,13 @@ export async function generateMetadata({ params }: { params: { code: string } })
     : club
     ? `${club.firstName} members get ${100 + (club.bonus ?? 50)} free memories instead of 100.`
     : `${info?.firstName ? `${info.firstName.toLowerCase()} invited you` : "a friend invited you"} to xyra. your free brain starts with ${100 + (info?.bonus ?? 100)} memories instead of 100.`;
-  return { title, description, robots: { index: false, follow: false }, openGraph: { title, description, type: "website" } };
+  return {
+    title,
+    description,
+    robots: { index: false, follow: false },
+    openGraph: { title, description, type: "website", siteName: "xyra", images: [SITE_OG_IMAGE] },
+    twitter: { card: "summary_large_image", title, description, images: [SITE_OG_IMAGE] },
+  };
 }
 
 const serif = "font-[family-name:var(--font-playfair)]";
