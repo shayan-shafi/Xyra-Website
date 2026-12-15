@@ -40,6 +40,7 @@ import {
   type SignupWindow,
 } from "./metrics";
 import CohortSection from "./CohortSection";
+import MemorySection from "./MemorySection";
 import Takeaway from "./Takeaway";
 import Tracker from "./Tracker";
 
@@ -47,6 +48,7 @@ import Tracker from "./Tracker";
 // to message today. Server component; the cohort toggle and the tracker are
 // the only client islands.
 // Order: 4 tiles → Do this → still using (curve; cohort grid under Details)
+// → aha number, brain fill pace, surfaces, 30-day cohorts (MemorySection)
 // → stayers vs leavers → first action + tour → 72-hour tracker → method.
 
 const share = (r: Ratio) => (r.of === 0 ? "—" : r.of < SMALL_N ? `${r.kept} of ${r.of}` : fmtPct(r.kept / r.of, 0));
@@ -222,6 +224,8 @@ export default function RetentionView({
 
       <Stack>
         <CohortSection points={curve} what={curveLine.what} todo={curveLine.todo} week={week} month={month} />
+
+        <MemorySection users={users} />
 
         <Section
           id="stayers"

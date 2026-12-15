@@ -7,6 +7,7 @@ import { isExcluded, isHidden } from "@/lib/teamAccounts";
 import { loadHiddenPeople } from "@/lib/hiddenPeople";
 import { normalizeAiApp } from "../users/activation";
 import { AREA_OF, type Area, type RetentionData, type RetentionUser } from "./metrics";
+import type { Surface30 } from "./aha";
 
 // Data layer for the admin Retention tab.
 //
@@ -107,10 +108,10 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     fetchAll<{ user_id: string; name: string | null; created_at: string | null; last_used_at: string | null }>((from, to) =>
       app.from("agent_tokens").select("user_id, name, created_at, last_used_at").range(from, to), "retention/agent_tokens"),
     // Memories and notes as the Users tab reads them (any status; connector syncs dropped below).
-    fetchAll<Stamp & { source: string | null; bucket: string | null }>((from, to) =>
-      app.from("user_facts").select("user_id, created_at, source, bucket").order("created_at", { ascending: true }).range(from, to), "retention/user_facts_all"),
-    fetchAll<Stamp & { source: string | null }>((from, to) =>
-      app.from("brain_notes").select("user_id, created_at, source").order("created_at", { ascending: true }).range(from, to), "retention/brain_notes"),
+    fetchAll<Stamp & { source: string | null; bucket: string | null; status: string | null }>((from, to) =>
+      app.from("user_facts").select("user_id, created_at, source, bucket, status").order("created_at", { ascending: true }).range(from, to), "retention/user_facts_all"),
+    fetchAll<Stamp & { source: string | null; chars: number | null; status: string | null }>((from, to) =>
+      app.from("brain_notes").select("user_id, created_at, source, chars, status").order("created_at", { ascending: true }).range(from, to), "retention/brain_notes"),
     fetchActivationView(app),
     loadHiddenPeople(),
   ]);
@@ -144,6 +145,40 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
     l.push([new Date(r.created_at).getTime(), a]);
     areaRows.set(r.user_id, l);
   }
+  // Memories written, the way the free plan counts them (aha.ts): every fact
+  // that was kept (not a pending suggestion, not an old version a newer fact
+  // replaced), every board row, 1 per 280 characters of a note. Any source.
+  const memStamps: Stamp[] = [
+    ...brainFactRows.filter((r) => r.status !== "pending" && r.status !== "superseded"),
+    ...itemRows,
+    ...noteRows.filter((r) => r.status !== "pending").flatMap((r) => Array.from({ length: Math.max(1, Math.ceil((r.chars ?? 0) / 280)) }, () => r as Stamp)),
+  ];
+  const memWritten = byUser(memStamps);
+  // Surfaces in the last 30 days: user_id → distinct UTC days per surface.
+  const since30 = now - 30 * DAY;
+  const surfaceDays = new Map<string, Record<keyof Surface30, Set<number>>>();
+  const mark = (uid: string, k: keyof Surface30, iso: string) => {
+    const t = new Date(iso).getTime();
+    if (!(t >= since30 && t <= now)) return;
+    let s = surfaceDays.get(uid);
+    if (!s) surfaceDays.set(uid, (s = { ai: new Set(), phone: new Set(), web: new Set(), hand: new Set() }));
+    s[k].add(Math.floor(t / DAY));
+  };
+  for (const r of agentEventRows) mark(r.user_id, "ai", r.created_at);
+  for (const t of tokenRows) if (t.last_used_at) mark(t.user_id, "ai", t.last_used_at);
+  for (const r of openRows) {
+    const c = r.props?.client;
+    if (c === "mobile") mark(r.user_id, "phone", r.created_at);
+    else if (c === "web") mark(r.user_id, "web", r.created_at);
+  }
+  // Typed in xyra by the person (boards and rows have no author column, so they're left out here).
+  for (const r of [...chatRows, ...dumpRows, ...reminderRows, ...triggerRows]) mark(r.user_id, "hand", r.created_at);
+  for (const r of [...ownFactRows, ...ownNoteRows]) if (!isAgentSource(r.source)) mark(r.user_id, "hand", r.created_at);
+  const surface30Of = (uid: string): Surface30 => {
+    const s = surfaceDays.get(uid);
+    return { ai: s?.ai.size ?? 0, phone: s?.phone.size ?? 0, web: s?.web.size ?? 0, hand: s?.hand.size ?? 0 };
+  };
+
   const nameByAuth = new Map(profileRows.filter((p) => p.auth_id).map((p) => [p.auth_id!, p.name]));
   const memoryByUser = new Map(summaryRows.map((r) => [r.user_id, r.message_count]));
   const pushUsers = new Set(pushRows.map((r) => r.user_id));
@@ -257,6 +292,8 @@ export async function fetchRetentionData(): Promise<RetentionData | null> {
       },
       factDays: uFacts.map((t) => Math.max(0, Math.floor((t - t0) / DAY))),
       pushEnabled: pushUsers.has(id),
+      memDays: (memWritten.get(id) ?? []).map((t) => Math.max(0, Math.floor((t - t0) / DAY))),
+      surface30: surface30Of(id),
       week1,
       act: buildActivation(
         activationView?.get(id),
