@@ -13,6 +13,8 @@ import { hiddenScope, loadHiddenPeople } from "@/lib/hiddenPeople";
 import { accountCode, codeFromEvent, codeFromPath, withCode } from "@/lib/codeSource";
 import { loadCodeOwners, loadCodesByUser } from "@/lib/codeRedemptions";
 import type { User } from "@supabase/supabase-js";
+import { buildHomeJourney, type HomeJourney } from "./homepage";
+import { buildSite, siteHeadline, type SiteHeadline, type SiteReport } from "./site";
 
 // PostgREST caps every response at max-rows (1000): reads page through with
 // src/lib/fetchAll.ts (fetchAll / fetchAllParallel), never a bare .limit().
@@ -362,6 +364,12 @@ export type DashboardData = {
   sectionEngagement: SectionRow[];
   scrollDepth: ScrollRow[];
   engagement: EngagementData;
+  /** The homepage, part by part, on one base (src/app/admin/analytics/homepage.ts). */
+  homeJourney: HomeJourney;
+  /** "Site: what's working" (site.ts): headline, pages, links out. */
+  site: SiteReport;
+  /** The same headline for the previous period (null for all time). */
+  sitePrev: SiteHeadline | null;
   referrals: ReferralRow[];
   marketingSourceTotals: MarketingSourceTotal[];
   marketing: MarketingRow[];
@@ -605,10 +613,10 @@ function eventExtras(e: EventRow): { clickIds: string | null; inApp: string | nu
 }
 
 // Homepage sections in page order (src/app/page.tsx → BrainHero, LogoMarquee,
-// HowItWorks, Pricing, Explainer: vent; Footer). Keep in step with the page.
-const HOME_SECTIONS = ["brain_hero", "logos", "how", "pricing", "explainer", "vent", "footer"];
+// HowItWorks, Pricing, Explainer: vent → phone → socials → cta; Footer). Keep in step with the page.
+const HOME_SECTIONS = ["brain_hero", "logos", "how", "pricing", "explainer", "vent", "phone_canvas", "socials", "cta", "footer"];
 // Sections on other live pages (/x, the X ad landing). Any other name seen
-// (alpha_apply, waitlist, phone_canvas…) is from a retired page or block.
+// (alpha_apply, waitlist…) is from a retired page or block.
 const OTHER_LIVE_SECTIONS = ["x_landing"];
 
 function median(xs: number[]): number {
@@ -1542,8 +1550,10 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
 
   // ── Previous window (same length, ending where this one starts) ──
   let prev: PrevPeriod | null = null;
+  let sitePrev: SiteHeadline | null = null;
   if (prevWin) {
     const prevEvents = events.filter(e => inRange(e.created_at, prevWin.startIso, prevWin.endIso));
+    sitePrev = siteHeadline(prevEvents);
     const prevReal = allAccounts.filter(w => inRange(w.created_at, prevWin.startIso, prevWin.endIso) && !isImportSignup(w));
     const prevByDay = dailyVisitors(prevEvents);
     const prevDays = enumerateChicagoDays(chicagoDayKey(prevWin.startIso), chicagoDayKey(lastInstant(prevWin.endIso)));
@@ -1609,6 +1619,9 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     sectionEngagement,
     scrollDepth,
     engagement,
+    homeJourney: buildHomeJourney(windowedEvents),
+    site: buildSite(windowedEvents),
+    sitePrev,
     referrals,
     marketingSourceTotals,
     marketing,
