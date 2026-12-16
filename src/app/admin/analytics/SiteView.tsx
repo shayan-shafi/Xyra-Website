@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { Delta, Pill, Section, Stack, cx, fmtInt, type DeltaProps } from "../_ui";
-import { partLabel, type HomeJourney } from "./homepage";
+import { partLabel, type HomeJourney, type StepSplit } from "./homepage";
 import { headlineMeanings, NO_START_MIN, type SiteAction, type SiteHeadline, type SiteReport } from "./site";
 
 // "Site: what's working" (site.ts builds every number). Top to bottom:
 //   Do this · five headline numbers · phone vs laptop
-//   Homepage, top to bottom (each part: reached → pressed Start, by device)
+//   Homepage, top to bottom (each part: reached → pressed Start after seeing it, by device; which Start button)
 //   How far down people scroll · Pages · Where people leave to
 // Server component, plain CSS bars, plain words. Every block opens with what
 // it tells you, so it reads in 30 seconds.
@@ -159,57 +159,115 @@ function Devices({ site, j }: { site: SiteReport; j: HomeJourney }) {
 
 // ── Homepage parts ─────────────────────────────────────────────────────────
 
+/** "25% (16)", or a dash when too few visits saw the part for a rate to mean anything. */
+function StartCell({ x }: { x: StepSplit }) {
+  if (x.saw < 10) return <span className="text-[12px] text-ui-muted" title="Too few visits to say">—</span>;
+  return (
+    <>
+      {pct(x.startPct)} <span className="text-[12px] text-ui-muted">({fmtInt(x.pressedStart)})</span>
+    </>
+  );
+}
+
+function StartButtons({ j, split }: { j: HomeJourney; split: boolean }) {
+  if (j.pressedStart === 0) return null;
+  const rows = j.buttons.filter((b) => b.all > 0);
+  const cell = "ui-num px-2 py-1.5 text-right text-ui-fg-2";
+  return (
+    <div className="mt-6">
+      <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Which Start button they pressed</h3>
+      <p className="mb-2 text-[12px] text-ui-muted">
+        {fmtInt(j.pressedStart)} homepage visits pressed Start, counted by the first button they used. On a laptop it opens sign-up; on a phone it asks for an email and sends a laptop link.
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[420px] text-[13px]">
+          <thead>
+            <tr className="text-[12px] text-ui-muted">
+              <th className="px-2 py-1 text-left font-medium">Button</th>
+              <th className="px-2 py-1 text-right font-medium">Visits</th>
+              {split && <th className="px-2 py-1 text-right font-medium">Phone</th>}
+              {split && <th className="px-2 py-1 text-right font-medium">Laptop</th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((b) => (
+              <tr key={b.label} className="border-t border-ui-line">
+                <td className="px-2 py-1.5 text-ui-fg">{b.label}</td>
+                <td className="ui-num px-2 py-1.5 text-right font-semibold text-ui-fg">{fmtInt(b.all)}</td>
+                {split && <td className={cell}>{fmtInt(b.phone)}</td>}
+                {split && <td className={cell}>{fmtInt(b.laptop)}</td>}
+              </tr>
+            ))}
+            <tr className="border-t border-ui-line">
+              <td className="px-2 py-1.5 text-ui-muted">All</td>
+              <td className={cell}>
+                {fmtInt(j.pressedStart)} of {fmtInt(j.visits)} ({pct(j.startPct)})
+              </td>
+              {split && (
+                <td className={cell}>
+                  {fmtInt(j.phoneStarts)} of {fmtInt(j.phoneVisits)} ({pct(j.phoneStartPct)})
+                </td>
+              )}
+              {split && (
+                <td className={cell}>
+                  {fmtInt(j.laptopStarts)} of {fmtInt(j.laptopVisits)} ({pct(j.laptopStartPct)})
+                </td>
+              )}
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function HomeParts({ j }: { j: HomeJourney }) {
   if (j.visits === 0) return <p className="text-[13px] text-ui-muted">No homepage visits in this period.</p>;
   const steps = j.steps.filter((s) => s.saw > 0);
-  const maxStart = Math.max(1, ...steps.filter((s) => s.saw >= 10).map((s) => s.startPct));
   const split = j.phoneVisits >= 10 && j.laptopVisits >= 10;
   const drop = j.biggestDrop;
-  const best = j.bestSection ? j.steps.find((s) => s.section === j.bestSection) : undefined;
+  const num = "ui-num px-2 py-2 text-right text-ui-fg-2";
+  const head = "px-2 py-1 text-right font-medium";
   return (
     <>
-      {drop ? (
+      {drop && (
         <Takeaway tone="bad">
           People stop after <b>{partLabel(drop.after)}</b>: {pct(drop.from)} of homepage visits see it, {pct(drop.to)} reach {partLabel(drop.next)}.
-          {best && (
-            <>
-              {" "}
-              <b>{best.label}</b> convinces most: {pct(best.startPct)} of visits that reach it press Start (homepage overall: {pct(j.startPct)}).
-            </>
-          )}
         </Takeaway>
-      ) : best ? (
-        <Takeaway tone="good">
-          <b>{best.label}</b> convinces most: {pct(best.startPct)} of visits that reach it press Start (homepage overall: {pct(j.startPct)}).
-        </Takeaway>
-      ) : null}
+      )}
       <Lead>
-        Each part of the homepage, in page order. <b>Reached</b> = share of homepage visits that had that part on screen. <b>Then pressed Start</b> = of those visits,
-        how many pressed a Start button, so a high number means that part helps.
+        Each part of the homepage, in page order. <b>Reached</b> = share of homepage visits that had that part on screen. <b>Pressed Start after seeing it</b> = of those visits, how many
+        then pressed any Start button, wherever it is on the page (most parts don&apos;t have their own). People who scroll further are keener anyway, so a higher number lower down
+        doesn&apos;t prove that part convinced them.
       </Lead>
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] text-[13px]">
+        <table className={cx("w-full text-[13px]", split ? "min-w-[760px]" : "min-w-[560px]")}>
           <thead>
             <tr className="text-[12px] text-ui-muted">
-              <th className="w-[30%] px-2 py-1 text-left font-medium">Part of the page</th>
-              <th className="px-2 py-1 text-left font-medium">Reached</th>
-              {split && <th className="w-20 px-2 py-1 text-right font-medium">Phone</th>}
-              {split && <th className="w-20 px-2 py-1 text-right font-medium">Laptop</th>}
-              <th className="w-[22%] px-2 py-1 text-left font-medium">Then pressed Start</th>
+              <th />
+              <th colSpan={split ? 3 : 1} className="px-2 pt-1 text-left font-semibold text-ui-fg-2">Reached</th>
+              <th colSpan={split ? 3 : 1} className="border-l border-ui-line px-2 pt-1 text-right font-semibold text-ui-fg-2">Pressed Start after seeing it</th>
+            </tr>
+            <tr className="text-[12px] text-ui-muted">
+              <th className="w-[28%] px-2 py-1 text-left font-medium">Part of the page</th>
+              <th className="px-2 py-1 text-left font-medium">Everyone</th>
+              {split && <th className={head}>Phone</th>}
+              {split && <th className={head}>Laptop</th>}
+              <th className={cx(head, "border-l border-ui-line")}>Everyone</th>
+              {split && <th className={head}>Phone</th>}
+              {split && <th className={head}>Laptop</th>}
             </tr>
           </thead>
           <tbody>
             {steps.map((s) => {
               const isDrop = drop?.after === s.section;
-              const isBest = j.bestSection === s.section;
               return (
-                <tr key={s.section} className={cx("border-t border-ui-line align-middle", isDrop && "bg-ui-bad-bg/40", isBest && "bg-ui-good-bg/50")}>
+                <tr key={s.section} className={cx("border-t border-ui-line align-middle", isDrop && "bg-ui-bad-bg/40")}>
                   <td className="px-2 py-2">
                     <div className="text-ui-fg">{s.label}</div>
-                    {(isDrop || isBest || s.hint) && (
+                    {(isDrop || s.hint) && (
                       <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[12px] text-ui-muted">
                         {isDrop && <Pill tone="bad">Biggest drop after this</Pill>}
-                        {isBest && <Pill tone="good">Best for Start</Pill>}
                         {s.hint && <span>{s.hint}</span>}
                       </div>
                     )}
@@ -224,22 +282,11 @@ function HomeParts({ j }: { j: HomeJourney }) {
                       </span>
                     </div>
                   </td>
-                  {split && <td className="ui-num px-2 py-2 text-right text-ui-fg-2">{pct(s.phone.pct)}</td>}
-                  {split && <td className="ui-num px-2 py-2 text-right text-ui-fg-2">{pct(s.laptop.pct)}</td>}
-                  <td className="px-2 py-2">
-                    {s.saw >= 10 ? (
-                      <div className="flex items-center gap-2">
-                        <div className="flex-1">
-                          <Bar value={s.startPct} max={maxStart} tone={isBest ? "good" : "muted"} thin />
-                        </div>
-                        <span className="ui-num w-16 text-right text-ui-fg">
-                          {pct(s.startPct)} <span className="text-[12px] text-ui-muted">({fmtInt(s.pressedStart)})</span>
-                        </span>
-                      </div>
-                    ) : (
-                      <span className="text-[12px] text-ui-muted">too few to say</span>
-                    )}
-                  </td>
+                  {split && <td className={num}>{pct(s.phone.pct)}</td>}
+                  {split && <td className={num}>{pct(s.laptop.pct)}</td>}
+                  <td className="ui-num border-l border-ui-line px-2 py-2 text-right text-ui-fg"><StartCell x={s} /></td>
+                  {split && <td className={num}><StartCell x={s.phone} /></td>}
+                  {split && <td className={num}><StartCell x={s.laptop} /></td>}
                 </tr>
               );
             })}
@@ -252,6 +299,7 @@ function HomeParts({ j }: { j: HomeJourney }) {
           {j.videoSaw >= 20 && ` ${fmtInt(j.videoUnmuted)} of ${fmtInt(j.videoSaw)} who reached the “just vent.” video turned the sound on.`}
         </p>
       )}
+      <StartButtons j={j} split={split} />
     </>
   );
 }

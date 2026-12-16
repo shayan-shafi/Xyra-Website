@@ -357,7 +357,6 @@ export const MIN_BASE = 30;
  *   leak       ≥ 5 people left for socials without pressing Start, ≥ a quarter as many as pressed it
  *   phone      phone visits leave in 10 s ≥ 10 points more often than laptop ones, or press Start under half as often
  *   quick      ≥ 30% of all visits are one page and under 10 s (when the phone rule didn't fire)
- *   best       the homepage part whose viewers press Start ≥ 1.5× the average
  *   pricing_early, video  from homeInsights
  */
 export function siteActions(site: SiteReport, j: HomeJourney, insights: HomeInsight[] = homeInsights(j)): SiteAction[] {
@@ -422,7 +421,6 @@ export function siteActions(site: SiteReport, j: HomeJourney, insights: HomeInsi
     });
   }
 
-  from("best");
   from("pricing_early");
   from("video");
   return out.slice(0, 6);

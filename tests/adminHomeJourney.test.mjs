@@ -48,13 +48,13 @@ test("time: median and quick leaves use timed homepage visits only", () => {
   assert.equal(j.quickLeaves, 2);
 });
 
-test("findings: most visits stuck at the top, and the part that converts", () => {
+test("findings: most visits stuck at the top, and no part is said to convince people", () => {
   const events = [];
   for (let i = 0; i < 60; i++) events.push(...visit(`top${i}`, ["brain_hero"]));
   for (let i = 0; i < 40; i++) events.push(...visit(`deep${i}`, ["brain_hero", "logos", "how", "pricing"], { start: i < 12 }));
   const text = homeInsights(buildHomeJourney(events)).map((x) => x.text).join("\n");
   assert.match(text, /60% of homepage visits never scroll past the top/);
-  assert.match(text, /Visits that reach .* press Start 30% of the time/);
+  assert.doesNotMatch(text, /convinc/);
 });
 
 test("too few visits: says so instead of guessing", () => {
@@ -98,4 +98,40 @@ test("biggest drop skips the fall off the top and names the parts", () => {
   assert.equal(j.biggestDrop.next, "pricing");
   assert.equal(j.biggestDrop.drop, 40);
   assert.ok(homeInsights(j).some((x) => x.id === "drop" && /after How it works/.test(x.text)));
+});
+
+const at = (e, min) => ({ ...e, created_at: `2026-12-10T00:${String(min).padStart(2, "0")}:00Z` });
+const press = (id, where, destination) => ev(id, "cta_click", { cta_location: where, button_label: "start your brain", destination });
+
+test("a part is only credited with presses made after it was seen", () => {
+  const events = [
+    // pressed at the top, closed the sheet, scrolled on: the phone demo gets nothing
+    at(ev("early", "pageview", { device: "phone" }), 0), at(ev("early", "section_view", { section_name: "brain_hero" }), 0), at(press("early", "brain_hero", "handoff"), 1), at(ev("early", "section_view", { section_name: "phone_canvas" }), 2),
+    // saw the demo, then went back up to press
+    at(ev("late", "pageview", { device: "desktop" }), 0), at(ev("late", "section_view", { section_name: "phone_canvas" }), 1), at(press("late", "brain_hero", "app_signup"), 2),
+    // pressed before and again after: counts
+    at(ev("both", "pageview", { device: "phone" }), 0), at(press("both", "hero_nav", "handoff"), 1), at(ev("both", "section_view", { section_name: "phone_canvas" }), 2), at(press("both", "cta_bottom", "handoff"), 3),
+  ];
+  for (const order of [events, [...events].reverse()]) {
+    const j = buildHomeJourney(order);
+    const demo = j.steps.find((s) => s.section === "phone_canvas");
+    assert.deepEqual([demo.saw, demo.pressedStart], [3, 2]);
+    assert.deepEqual([demo.phone.saw, demo.phone.pressedStart, demo.laptop.pressedStart], [2, 1, 1]);
+    assert.equal(j.pressedStart, 3);
+  }
+});
+
+test("which Start button: first press per visit, by device, adding up to the total", () => {
+  const j = buildHomeJourney([
+    at(ev("p", "pageview", { device: "phone" }), 0), at(press("p", "hero_nav", "handoff"), 1), at(press("p", "cta_bottom", "handoff"), 2),
+    at(ev("l", "pageview", { device: "desktop" }), 0), at(press("l", "brain_hero", "app_signup"), 1),
+    at(ev("x", "pageview", { device: "desktop" }), 0), at(press("x", "x_landing", "app_signup"), 1),
+  ]);
+  const by = Object.fromEntries(j.buttons.map((b) => [b.label, [b.all, b.phone, b.laptop]]));
+  assert.deepEqual(by["Small link in the top corner"], [1, 1, 0]);
+  assert.deepEqual(by["Big button at the top"], [1, 0, 1]);
+  assert.deepEqual(by["On another page"], [1, 0, 1]);
+  assert.deepEqual(by["Last Start button"], [0, 0, 0]);
+  assert.equal(j.buttons.reduce((n, b) => n + b.all, 0), j.pressedStart);
+  assert.deepEqual([j.phoneStarts, j.laptopStarts], [1, 2]);
 });

@@ -507,7 +507,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
           </Stack>
         </Details>
 
-        <Details label="Start buttons" hint={`${count(d.ctaPerformance.length, "button")} · ${count(s.ctaClickers, "person", "people")} pressed`}>
+        <Details label="Every button on the site" hint={`${count(d.ctaPerformance.length, "button")} · ${count(s.ctaClickers, "person", "people")} pressed Start`}>
           <div className="-mx-4 sm:-mx-5">
             <DataTable
               columns={[
@@ -523,7 +523,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
               }))}
               defaultSort={{ key: "clicks", dir: "desc" }}
               empty="No button presses in this period"
-              caption="Start buttons"
+              caption="Every button on the site"
             />
           </div>
         </Details>
