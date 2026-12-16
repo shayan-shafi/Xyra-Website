@@ -43,7 +43,8 @@ export function sampleSiteEvents(days = 30, seed = 7, endMs = Date.UTC(2026, 11,
         if (HOME_PARTS[k].section === "socials" && !started && rnd() < 0.18) ev("outbound_click", { host: rnd() < 0.6 ? "www.instagram.com" : "www.tiktok.com" });
         if (!started && rnd() < (HOME_PARTS[k].section === "phone_canvas" ? 0.09 : 0.012) * (phone ? 0.6 : 1)) {
           started = true;
-          ev("cta_click", { cta_location: HOME_PARTS[k].section, button_label: "start your brain", destination: phone ? "handoff" : "app_signup" });
+          const where = k < 3 ? (rnd() < 0.8 ? "brain_hero" : "hero_nav") : k < 6 ? "pricing" : "cta_bottom";
+          ev("cta_click", { cta_location: where, button_label: "start your brain", destination: phone ? "handoff" : "app_signup" });
         }
       }
       ms = reached <= 1 ? 2000 + rnd() * (phone ? 9000 : 14000) : 8000 + reached * (3000 + rnd() * 9000);
