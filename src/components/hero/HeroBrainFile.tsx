@@ -47,11 +47,11 @@ export default function HeroBrainFile({ id, leaving, nodeAt, onOpen, onGone }: {
     if (at) el.style.transformOrigin = `${at.x - el.offsetLeft}px ${at.y - el.offsetTop}px`;
     const side = el.offsetLeft > 100; // beside the node, or under it on a phone
     const inNode = { opacity: 0, transform: `perspective(1400px) scale(0.04) ${side ? "rotateY(-55deg)" : "rotateX(50deg)"}` };
-    const solid = { opacity: 1, offset: leaving ? 0.4 : 0.35 };
+    const solid = { opacity: 1, offset: leaving ? 0.5 : 0.2 };
     const out = { opacity: 1, transform: "perspective(1400px) scale(1) rotateY(0deg) rotateX(0deg)" };
     const move = el.animate(leaving ? [out, solid, inNode] : [inNode, solid, out], {
-      duration: leaving ? 340 : 720,
-      easing: leaving ? "cubic-bezier(0.5, 0, 0.8, 0.3)" : "cubic-bezier(0.2, 1.12, 0.3, 1)",
+      duration: leaving ? 420 : 950,
+      easing: leaving ? "cubic-bezier(0.5, 0, 0.8, 0.3)" : "cubic-bezier(0.45, 0.35, 0.15, 1.04)",
       fill: leaving ? "forwards" : "none",
     });
     if (leaving) move.onfinish = () => gone.current();
