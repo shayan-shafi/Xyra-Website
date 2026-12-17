@@ -1,4 +1,5 @@
 import type { Config } from "tailwindcss";
+import plugin from "tailwindcss/plugin";
 
 const config: Config = {
   content: [
@@ -69,6 +70,9 @@ const config: Config = {
       },
     },
   },
-  plugins: [],
+  plugins: [
+    // phone: the same test as StartButton's isPhone, so a button can say what it will do there
+    plugin(({ addVariant }) => addVariant("phone", "@media (pointer: coarse) and (max-width: 767px)")),
+  ],
 };
 export default config;

@@ -91,8 +91,8 @@ export function signupAttribution(): [string, string][] {
 }
 
 /** The app sign-up link for this button, carrying the visit's attribution. */
-export function signUpHref(from: string): string {
-  const base = signUpUrl(from);
+export function signUpHref(from: string, google = false): string {
+  const base = signUpUrl(from) + (google ? "&go=google" : "");
   const q = new URLSearchParams(signupAttribution()).toString();
   return q ? `${base}&${q}` : base;
 }
@@ -103,6 +103,7 @@ export default function StartButton({
   label = "start your brain",
   className,
   children,
+  google = false,
 }: {
   from: string;
   /** cta_location in the site's analytics; defaults to `from`. */
@@ -110,6 +111,8 @@ export default function StartButton({
   label?: string;
   className?: string;
   children?: ReactNode;
+  /** Laptop: the app's sign-up opens google by itself (?go=google). */
+  google?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false); // the portal needs <body>, so only after hydration
@@ -119,15 +122,15 @@ export default function StartButton({
   return (
     <>
       <a
-        href={signUpUrl(from)}
+        href={signUpUrl(from) + (google ? "&go=google" : "")}
         onClick={(e) => {
-          track("cta_click", { cta_location: where, button_label: label, destination: isPhone() ? "handoff" : "app_signup" });
+          track("cta_click", { cta_location: where, button_label: label, destination: isPhone() ? "handoff" : "app_signup", ...(google && !isPhone() ? { method: "google" } : {}) });
           if (isPhone()) {
             e.preventDefault();
             track("handoff_open", { cta_location: where });
             setOpen(true);
           } else {
-            e.currentTarget.href = signUpHref(from);
+            e.currentTarget.href = signUpHref(from, google);
           }
         }}
         className={className}
