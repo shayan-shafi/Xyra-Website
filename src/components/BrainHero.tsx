@@ -2,7 +2,7 @@
 
 // ─── BrainHero ───────────────────────────────────────────────────────────────
 // The top of the page (2026-12-16, Cole): the brain, edge to edge, filling from
-// the apps you already use (hero/HeroBrain), three words and one button. No
+// the apps you already use (hero/HeroBrain), four words and one button. No
 // other copy on purpose.
 //
 // The words are plain HTML with no entrance animation: the old hero started
@@ -72,7 +72,7 @@ export default function BrainHero() {
       <Nav />
       <div className="hero-brain-words pointer-events-none relative z-10 flex flex-col items-center px-5 pt-3 text-center md:pt-5">
         <h1 className="text-[54px] font-medium leading-[0.95] tracking-[-0.05em] md:text-[clamp(64px,7vw,112px)]">
-          your brain, <span className="block md:inline">visualized.</span>
+          one brain. <span className="block md:inline">every ai.</span>
         </h1>
         <div className="mt-5 md:mt-7">
           <span className="phone:hidden">
