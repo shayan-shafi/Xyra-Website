@@ -1,161 +1,109 @@
 "use client";
 
 // ─── BrainHero ───────────────────────────────────────────────────────────────
-// The top of the page, in the how-it-works look (one sans, big type, grey
-// prose; 2026-12-03, from the X ad page's layout Shayan liked): the line and
-// the ways in on the left (start your brain on the web app, the phone
-// companion, the price), who reads the brain under them, and on the right the
-// laptop running the web app's scripted loop (hero/LaptopShowcase `bare`: the
-// animation only, no step captions). On a phone the laptop drops under the text.
-// (The old centred wordmark + laptop-with-captions layout is in git history;
-// hero/BrainWorld3D and BrainFile stay on disk.)
+// The top of the page (2026-12-16, Cole): start for free, with google right
+// there, beside a brain that fills from the apps you already use
+// (hero/HeroBrain). On a phone the brain drops under the buttons.
+//
+// The words are plain HTML with no entrance animation, on purpose: the old hero
+// started them see-through and waited for the page's code, so on a phone the
+// headline took seconds to show. The brain loads after them.
+//
+// On a laptop "continue with google" goes to the app's sign-up with ?go=google,
+// which opens google by itself (an app that doesn't know ?go yet just shows its
+// sign-up page). On a phone every Start button still opens StartButton's "send
+// it to my laptop" sheet, so there it says what it does.
 
-import { useRef } from "react";
-import { motion, useInView } from "framer-motion";
+import dynamic from "next/dynamic";
 import { track } from "@/lib/analytics";
 import { SIGN_IN_URL } from "@/lib/site";
 import StartButton from "@/components/StartButton";
 import { useSectionView } from "@/lib/useSectionView";
-import LaptopShowcase from "./hero/LaptopShowcase";
-import { READERS, AgentMark } from "./hero/stickers";
+
+// Same height as the brain's stage and panel, so nothing jumps when it arrives.
+const HeroBrain = dynamic(() => import("./hero/HeroBrain"), {
+  ssr: false,
+  loading: () => <div className="h-[552px] w-full sm:h-[682px] lg:h-[calc(100vh-108px)] lg:max-h-[782px] lg:min-h-[602px]" aria-hidden />,
+});
 
 const SANS = "font-[family-name:var(--font-schibsted)]";
-const MUTED = "text-[#6b6a68]";
-const EASE = [0.22, 1, 0.36, 1] as const;
+const MUTED = "text-[#5f5e5b]";
+const PILL = "inline-flex h-[54px] w-full items-center justify-center gap-3 rounded-full px-8 text-[17px] font-medium transition-colors sm:w-auto";
+
+const NAV = [
+  { label: "what's new", href: "/whats-new", button: "whats_new", phone: false },
+  { label: "docs", href: "/docs", button: "docs", phone: false },
+  { label: "pricing", href: "#pricing", button: "pricing", phone: true },
+  { label: "sign in", href: SIGN_IN_URL, button: "sign in", phone: true },
+];
 
 function Nav() {
   return (
-    // no wordmark here: the big one heads the left column
-    <div className="relative z-[70] mx-auto flex h-16 w-full max-w-[1400px] items-center justify-end px-6 sm:px-10">
-      <div className="flex items-center gap-6 text-[15px]">
-        <a
-          href="/whats-new"
-          onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: "whats_new" })}
-          className={`hidden sm:inline ${MUTED} transition-colors hover:text-[#141414]`}
-        >
-          what&apos;s new
-        </a>
-        <a
-          href="/docs"
-          onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: "docs" })}
-          className={`hidden sm:inline ${MUTED} transition-colors hover:text-[#141414]`}
-        >
-          docs
-        </a>
-        <a
-          href="#pricing"
-          onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: "pricing" })}
-          className={`${MUTED} transition-colors hover:text-[#141414]`}
-        >
-          pricing
-        </a>
-        <a
-          href={SIGN_IN_URL}
-          onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: "sign in" })}
-          className={`hidden sm:inline ${MUTED} transition-colors hover:text-[#141414]`}
-        >
-          sign in
-        </a>
-        <StartButton
-          from="nav"
-          location="hero_nav"
-          className="text-[#141414] underline decoration-black/30 underline-offset-4 transition-all hover:decoration-black"
-        />
-      </div>
+    <div className="relative z-[70] mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between px-6 sm:px-10">
+      <span className="font-[family-name:var(--font-playfair)] text-[30px] font-medium leading-none tracking-tight">xyra</span>
+      <nav className="flex items-center gap-6 text-[15px]">
+        {NAV.map((l) => (
+          <a
+            key={l.label}
+            href={l.href}
+            onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: l.button })}
+            className={`py-2.5 ${l.phone ? "" : "hidden sm:inline"} ${MUTED} transition-colors hover:text-[#141414]`}
+          >
+            {l.label}
+          </a>
+        ))}
+      </nav>
     </div>
   );
 }
 
-const rise = (delay: number) => ({
-  initial: { opacity: 0, y: 14 },
-  animate: { opacity: 1, y: 0 },
-  transition: { duration: 0.7, delay, ease: EASE },
-});
+const GoogleMark = () => (
+  <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden>
+    <path fill="#4285F4" d="M23.5 12.27c0-.85-.08-1.66-.22-2.45H12v4.64h6.45a5.52 5.52 0 0 1-2.39 3.62v3h3.87c2.26-2.08 3.57-5.15 3.57-8.81Z" />
+    <path fill="#34A853" d="M12 24c3.24 0 5.96-1.07 7.94-2.91l-3.87-3c-1.07.72-2.45 1.15-4.07 1.15-3.13 0-5.78-2.11-6.73-4.95H1.27v3.1A12 12 0 0 0 12 24Z" />
+    <path fill="#FBBC05" d="M5.27 14.29a7.21 7.21 0 0 1 0-4.58v-3.1H1.27a12 12 0 0 0 0 10.78l4-3.1Z" />
+    <path fill="#EA4335" d="M12 4.77c1.76 0 3.34.61 4.59 1.8l3.43-3.43C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.27 6.61l4 3.1C6.22 6.88 8.87 4.77 12 4.77Z" />
+  </svg>
+);
 
 export default function BrainHero() {
   const sectionRef = useSectionView<HTMLElement>("brain_hero");
-  const laptopRef = useRef<HTMLDivElement>(null);
-  const near = useInView(laptopRef, { margin: "200px" });
 
   return (
     <section ref={sectionRef} id="waitlist" className={`${SANS} relative w-full overflow-x-clip text-[#141414]`}>
       <Nav />
 
-      <div className="mx-auto grid w-full max-w-[1400px] items-center gap-12 px-6 pt-2 pb-16 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pt-2 lg:pb-16">
-        {/* the line, the ways in */}
-        <div>
-          {/* who backs it */}
-          <motion.a
-            {...rise(0)}
-            href="https://notyet.vc"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="mb-4 inline-flex items-center gap-2 rounded-full border border-black/10 bg-white/70 py-1.5 pl-3 pr-3.5 text-[14px] transition-colors hover:border-black/30"
-          >
-            <span className="text-[#8e8c88]">backed by</span>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/assets/logos/not-yet-ventures.png" alt="" width={18} height={18} className="h-[18px] w-[18px]" />
-            not yet ventures
-          </motion.a>
-          {/* the wordmark, big like the original hero */}
-          <motion.div
-            {...rise(0)}
-            className="font-[family-name:var(--font-playfair)] text-[64px] font-medium leading-none tracking-tight text-[#141414] sm:text-[84px] lg:text-[96px]"
-          >
-            xyra
-          </motion.div>
-          <motion.div {...rise(0.04)} className="mt-6 flex flex-wrap items-center gap-3">
-            <span className="rounded-full bg-[#141414] px-2.5 py-1 text-[12px] font-medium uppercase tracking-[0.12em] text-white">open beta</span>
-            <span className={`text-[15px] ${MUTED}`}>shared icloud storage, but for ai</span>
-          </motion.div>
-          <motion.h1
-            {...rise(0.08)}
-            className="mt-4 text-[44px] font-medium leading-[1.0] tracking-[-0.04em] sm:text-[60px] lg:text-[68px] xl:text-[76px]"
-            style={{ textWrap: "balance" }}
-          >
-            one memory every ai you use can read.
-          </motion.h1>
-          <motion.p {...rise(0.16)} className={`mt-5 max-w-md text-[18px] leading-relaxed sm:text-[20px] ${MUTED}`}>
-            tell chatgpt once. claude, gemini and whatever comes out next already know you.
-          </motion.p>
+      <div className="mx-auto grid w-full max-w-[1400px] items-center gap-6 px-6 pb-10 pt-4 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-8 lg:pb-4 lg:pt-0">
+        <div className="lg:pb-12">
+          <h1 className="[text-wrap:balance] text-[45px] font-medium leading-[0.98] tracking-[-0.045em] sm:text-[68px] lg:text-[60px] xl:text-[84px]">start your brain for free.</h1>
+          <p className={`[text-wrap:balance] mt-4 max-w-[29rem] text-[18px] leading-[1.45] sm:mt-6 sm:text-[20px] ${MUTED}`}>
+            one memory that chatgpt, claude and gemini can all read.
+          </p>
 
-          <motion.div {...rise(0.24)} className="mt-8 flex flex-wrap items-center gap-2.5 sm:gap-3">
-            <StartButton
-              from="hero"
-              location="brain_hero"
-              className="inline-flex items-center justify-center rounded-full bg-[#141414] px-[18px] py-3.5 text-[15px] sm:px-8 sm:py-4 sm:text-[16px] font-medium text-white transition-colors hover:bg-black/80"
-            />
-            <a
-              href="#phone"
-              onClick={() => track("cta_click", { cta_location: "brain_hero", button_label: "phone companion" })}
-              className="inline-flex items-center justify-center rounded-full border border-black/15 bg-white/70 px-[18px] py-3.5 text-[15px] sm:px-7 sm:py-4 sm:text-[16px] font-medium text-[#141414] transition-colors hover:border-black/40"
-            >
-              phone companion
-            </a>
-          </motion.div>
-          <motion.p {...rise(0.28)} className={`mt-4 text-[15px] ${MUTED}`}>free up to 100 memories. no card.</motion.p>
+          {/* laptop: google, right here */}
+          <div className="phone:hidden mt-8 flex flex-wrap items-center gap-x-6 gap-y-2">
+            <StartButton from="hero" location="brain_hero" google className={`${PILL} bg-[#141414] text-white hover:bg-black/80`}>
+              <span className="-ml-3 flex h-8 w-8 items-center justify-center rounded-full bg-white"><GoogleMark /></span>
+              continue with google
+            </StartButton>
+            <StartButton from="hero_email" location="brain_hero" className="py-2.5 text-[16px] underline decoration-black/30 underline-offset-4 hover:decoration-black">
+              use email
+            </StartButton>
+          </div>
+          {/* phone: the sheet that sends it to their laptop */}
+          <div className="mt-6 hidden phone:block">
+            <StartButton from="hero" location="brain_hero" className={`${PILL} bg-[#141414] text-white`}>start for free</StartButton>
+          </div>
 
-          {/* who reads the brain */}
-          <motion.div {...rise(0.32)} className="mt-8 flex flex-wrap items-center gap-x-4 gap-y-2 text-[14px]">
-            <span className="text-[#8e8c88]">read by</span>
-            {READERS.map((r) => (
-              <span key={r.name} className="flex items-center gap-1.5">{r.mark && <AgentMark name={r.mark} />}{r.name}</span>
-            ))}
-            {/* any other mcp agent connects with a token (Settings → agents → connect an agent) */}
-            <span className="text-[#8e8c88]">+ more</span>
-          </motion.div>
+          <p className={`mt-4 text-[15px] leading-relaxed ${MUTED}`}>
+            your first 100 memories are free. no card.
+            <span className="block text-[13px] text-[#777572] phone:hidden">
+              by continuing you agree to the <a href="/terms" className="underline underline-offset-2">terms</a> and <a href="/privacy" className="underline underline-offset-2">privacy policy</a>.
+            </span>
+          </p>
         </div>
 
-        {/* the laptop, the animation on its own */}
-        <motion.div
-          ref={laptopRef}
-          initial={{ opacity: 0, y: 24 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.9, delay: 0.3, ease: EASE }}
-          className="relative mx-auto w-full max-w-[900px] px-[4%] lg:px-0 lg:pl-[3%]"
-        >
-          <LaptopShowcase active={near} bare />
-        </motion.div>
+        <HeroBrain />
       </div>
     </section>
   );

@@ -238,3 +238,15 @@ body.antialiased {
   --font-jetbrains: var(--font-schibsted);
   font-family: var(--font-schibsted), system-ui, sans-serif;
 }
+
+/* The hero brain's apps: where each sits on a phone, then wider (hero/HeroBrain SPOTS) */
+.hero-brain-app {
+  left: var(--x);
+  top: var(--y);
+}
+@media (min-width: 640px) {
+  .hero-brain-app {
+    left: var(--wx);
+    top: var(--wy);
+  }
+}

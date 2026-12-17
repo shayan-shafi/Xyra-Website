@@ -150,28 +150,20 @@ export default function AnalyticsProvider() {
         <div
           role="region"
           aria-label="Privacy notice"
-          className="fixed bottom-4 left-4 right-4 sm:left-auto sm:right-6 sm:bottom-6 sm:max-w-md z-[200] pointer-events-auto"
+          className="pointer-events-auto fixed inset-x-3 bottom-3 z-[200] sm:left-5 sm:right-auto sm:bottom-5 sm:max-w-[420px]"
         >
-          <div className="rounded-2xl bg-black/90 backdrop-blur-md border border-white/10 shadow-2xl p-5 text-white">
-            <p className="font-[family-name:var(--font-eb-garamond)] text-sm leading-relaxed text-white/80">
-              We use first-party analytics to understand which pages and signup
-              links are working, and X&apos;s pixel to see which of our ads on X
-              lead to signups. No data selling.
+          {/* One short bar (2026-12-16): the tall card sat on top of the hero's
+              Start button on most iPhones. Details are behind "settings". */}
+          <div className="flex items-center gap-1 rounded-2xl bg-[#141414] py-1.5 pl-4 pr-1.5 font-[family-name:var(--font-schibsted)] text-white shadow-lg">
+            <p className="flex-1 text-[13px] leading-[1.35] text-white/85">
+              we count visits, and X&apos;s pixel shows which ads work. no data selling.
             </p>
-            <div className="mt-4 flex items-center gap-2">
-              <button
-                onClick={handleContinue}
-                className="px-4 py-2 rounded-full bg-white text-black font-[family-name:var(--font-jetbrains)] text-xs tracking-wide hover:bg-white/90 transition-colors"
-              >
-                Continue
-              </button>
-              <button
-                onClick={handleOpenAdvanced}
-                className="px-4 py-2 rounded-full border border-white/20 text-white/80 font-[family-name:var(--font-jetbrains)] text-xs tracking-wide hover:bg-white/10 hover:text-white transition-colors"
-              >
-                Advanced settings
-              </button>
-            </div>
+            <button onClick={handleOpenAdvanced} className="h-11 px-2 text-[13px] text-white/85 underline decoration-white/40 underline-offset-2 hover:text-white">
+              settings
+            </button>
+            <button onClick={handleContinue} className="h-11 rounded-xl bg-white px-4 text-[14px] font-medium text-black hover:bg-white/90">
+              ok
+            </button>
           </div>
         </div>
       )}
