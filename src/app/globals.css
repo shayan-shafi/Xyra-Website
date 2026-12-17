@@ -244,9 +244,14 @@ body.antialiased {
   left: var(--x);
   top: var(--y);
 }
-@media (min-width: 640px) {
+@media (min-width: 768px) {
   .hero-brain-app {
     left: var(--wx);
     top: var(--wy);
   }
+}
+/* a globe flying past in a close-up fades out before it reaches the headline */
+.hero-brain-world {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 210px, #000 290px);
+  mask-image: linear-gradient(to bottom, transparent 210px, #000 290px);
 }

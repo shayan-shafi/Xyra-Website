@@ -1,18 +1,18 @@
 "use client";
 
 // ─── BrainHero ───────────────────────────────────────────────────────────────
-// The top of the page (2026-12-16, Cole): start for free, with google right
-// there, beside a brain that fills from the apps you already use
-// (hero/HeroBrain). On a phone the brain drops under the buttons.
+// The top of the page (2026-12-16, Cole): the brain, edge to edge, filling from
+// the apps you already use (hero/HeroBrain), three words and one button. No
+// other copy on purpose.
 //
-// The words are plain HTML with no entrance animation, on purpose: the old hero
-// started them see-through and waited for the page's code, so on a phone the
-// headline took seconds to show. The brain loads after them.
+// The words are plain HTML with no entrance animation: the old hero started
+// them see-through and waited for the page's code, so on a phone the headline
+// took seconds to show. The brain loads after them.
 //
 // On a laptop "continue with google" goes to the app's sign-up with ?go=google,
 // which opens google by itself (an app that doesn't know ?go yet just shows its
-// sign-up page). On a phone every Start button still opens StartButton's "send
-// it to my laptop" sheet, so there it says what it does.
+// sign-up page). On a phone every Start button opens StartButton's "send it to
+// my laptop" sheet.
 
 import dynamic from "next/dynamic";
 import { track } from "@/lib/analytics";
@@ -20,15 +20,11 @@ import { SIGN_IN_URL } from "@/lib/site";
 import StartButton from "@/components/StartButton";
 import { useSectionView } from "@/lib/useSectionView";
 
-// Same height as the brain's stage and panel, so nothing jumps when it arrives.
-const HeroBrain = dynamic(() => import("./hero/HeroBrain"), {
-  ssr: false,
-  loading: () => <div className="h-[552px] w-full sm:h-[682px] lg:h-[calc(100vh-108px)] lg:max-h-[782px] lg:min-h-[602px]" aria-hidden />,
-});
+const HeroBrain = dynamic(() => import("./hero/HeroBrain"), { ssr: false });
 
 const SANS = "font-[family-name:var(--font-schibsted)]";
 const MUTED = "text-[#5f5e5b]";
-const PILL = "inline-flex h-[54px] w-full items-center justify-center gap-3 rounded-full px-8 text-[17px] font-medium transition-colors sm:w-auto";
+const PILL = "pointer-events-auto inline-flex h-[54px] items-center justify-center gap-3 rounded-full bg-[#111] px-8 text-[17px] font-medium text-white transition-colors hover:bg-black/80";
 
 const NAV = [
   { label: "what's new", href: "/whats-new", button: "whats_new", phone: false },
@@ -39,7 +35,7 @@ const NAV = [
 
 function Nav() {
   return (
-    <div className="relative z-[70] mx-auto flex h-16 w-full max-w-[1400px] items-center justify-between px-6 sm:px-10">
+    <div className="relative z-[70] flex h-16 w-full items-center justify-between px-5 sm:px-10">
       <span className="font-[family-name:var(--font-playfair)] text-[30px] font-medium leading-none tracking-tight">xyra</span>
       <nav className="flex items-center gap-6 text-[15px]">
         {NAV.map((l) => (
@@ -52,6 +48,7 @@ function Nav() {
             {l.label}
           </a>
         ))}
+        <StartButton from="nav" location="hero_nav" className={`hidden py-2.5 sm:inline ${MUTED} transition-colors hover:text-[#141414]`}>sign up</StartButton>
       </nav>
     </div>
   );
@@ -70,40 +67,24 @@ export default function BrainHero() {
   const sectionRef = useSectionView<HTMLElement>("brain_hero");
 
   return (
-    <section ref={sectionRef} id="waitlist" className={`${SANS} relative w-full overflow-x-clip text-[#141414]`}>
+    <section ref={sectionRef} id="waitlist" className={`${SANS} relative h-[100svh] max-h-[1100px] min-h-[600px] w-full overflow-hidden text-[#111]`}>
+      <HeroBrain />
       <Nav />
-
-      <div className="mx-auto grid w-full max-w-[1400px] items-center gap-6 px-6 pb-10 pt-4 sm:px-10 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-8 lg:pb-4 lg:pt-0">
-        <div className="lg:pb-12">
-          <h1 className="[text-wrap:balance] text-[45px] font-medium leading-[0.98] tracking-[-0.045em] sm:text-[68px] lg:text-[60px] xl:text-[84px]">start your brain for free.</h1>
-          <p className={`[text-wrap:balance] mt-4 max-w-[29rem] text-[18px] leading-[1.45] sm:mt-6 sm:text-[20px] ${MUTED}`}>
-            one memory that chatgpt, claude and gemini can all read.
-          </p>
-
-          {/* laptop: google, right here */}
-          <div className="phone:hidden mt-8 flex flex-wrap items-center gap-x-6 gap-y-2">
-            <StartButton from="hero" location="brain_hero" google className={`${PILL} bg-[#141414] text-white hover:bg-black/80`}>
-              <span className="-ml-3 flex h-8 w-8 items-center justify-center rounded-full bg-white"><GoogleMark /></span>
+      <div className="pointer-events-none relative z-10 flex flex-col items-center px-5 pt-3 text-center md:pt-5">
+        <h1 className="text-[54px] font-medium leading-[0.95] tracking-[-0.05em] md:text-[clamp(64px,7vw,112px)]">
+          your brain, <span className="block md:inline">visualized.</span>
+        </h1>
+        <div className="mt-5 md:mt-7">
+          <span className="phone:hidden">
+            <StartButton from="hero" location="brain_hero" google className={PILL}>
+              <span className="-ml-4 flex h-8 w-8 items-center justify-center rounded-full bg-white"><GoogleMark /></span>
               continue with google
             </StartButton>
-            <StartButton from="hero_email" location="brain_hero" className="py-2.5 text-[16px] underline decoration-black/30 underline-offset-4 hover:decoration-black">
-              use email
-            </StartButton>
-          </div>
-          {/* phone: the sheet that sends it to their laptop */}
-          <div className="mt-6 hidden phone:block">
-            <StartButton from="hero" location="brain_hero" className={`${PILL} bg-[#141414] text-white`}>start for free</StartButton>
-          </div>
-
-          <p className={`mt-4 text-[15px] leading-relaxed ${MUTED}`}>
-            your first 100 memories are free. no card.
-            <span className="block text-[13px] text-[#777572] phone:hidden">
-              by continuing you agree to the <a href="/terms" className="underline underline-offset-2">terms</a> and <a href="/privacy" className="underline underline-offset-2">privacy policy</a>.
-            </span>
-          </p>
+          </span>
+          <span className="hidden phone:inline">
+            <StartButton from="hero" location="brain_hero" className={PILL}>sign up free</StartButton>
+          </span>
         </div>
-
-        <HeroBrain />
       </div>
     </section>
   );
