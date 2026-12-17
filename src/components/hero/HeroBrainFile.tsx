@@ -1,0 +1,83 @@
+"use client";
+
+// ─── HeroBrainFile ───────────────────────────────────────────────────────────
+// What opens when you tap a node: the app's own file panel (xyrav2
+// BrainNodePanel) with the editing taken out. Breadcrumbs, the name in
+// Playfair, the short page xyra writes from what's under it, then what's under
+// it: shelves you can step into, and at the bottom the one-line memories the
+// page was written from. Full height on the right; a sheet on a phone.
+
+import { useEffect, useRef } from "react";
+import { FileText, X } from "lucide-react";
+import { memoriesIn, pathTo, type SourceKey } from "./heroBrainData";
+import { Mark } from "./HeroBrain";
+
+const SERIF = "font-[family-name:var(--font-playfair)]";
+const count = (n: number) => `${n} ${n === 1 ? "memory" : "memories"}`;
+const NAMES: Record<SourceKey, string> = { chatgpt: "chatgpt", claude: "claude", gemini: "gemini", wispr: "wispr flow", health: "apple health" };
+
+const Section = ({ children, n }: { children: string; n: number }) => (
+  <p className="mb-1.5 mt-6 text-[12px] text-black/55 md:mt-9">{children}<span className="text-black/40"> · {n}</span></p>
+);
+
+export default function HeroBrainFile({ id, onOpen }: { id: string; onOpen: (id: string | null) => void }) {
+  const body = useRef<HTMLDivElement>(null);
+  useEffect(() => { body.current?.scrollTo(0, 0); }, [id]);
+  const path = pathTo(id);
+  const file = path[path.length - 1];
+  if (!file) return null;
+  const parts = id.split("/");
+  const inside = file.inside ?? [], memories = file.memories ?? [];
+
+  return (
+    <aside
+      aria-label={file.label}
+      className="hero-brain-file absolute inset-x-0 bottom-0 z-[80] flex h-[58%] flex-col rounded-t-2xl border-t border-black/10 bg-white text-left text-black shadow-[0_-20px_60px_rgba(0,0,0,0.08)] md:inset-x-auto md:right-0 md:top-0 md:h-auto md:w-[min(480px,42%)] md:rounded-none md:border-l md:border-t-0 md:shadow-[-24px_0_60px_rgba(0,0,0,0.08)]"
+    >
+      <div className="flex items-center justify-between pl-5 pr-2 pt-1.5 md:pl-8 md:pr-5 md:pt-4">
+        <nav className="flex min-w-0 items-center gap-1.5 text-[13px] text-black/55">
+          <button type="button" onClick={() => onOpen(null)} className="py-2 hover:text-black">your brain</button>
+          {path.slice(0, -1).map((f, i) => (
+            <span key={f.label} className="flex items-center gap-1.5 whitespace-nowrap">
+              <span className="text-black/25">/</span>
+              <button type="button" onClick={() => onOpen(parts.slice(0, i + 1).join("/"))} className="py-2 hover:text-black">{f.label.toLowerCase()}</button>
+            </span>
+          ))}
+        </nav>
+        <button type="button" onClick={() => onOpen(null)} aria-label="close" className="flex h-11 w-11 flex-none items-center justify-center rounded text-black/50 hover:text-black"><X size={17} /></button>
+      </div>
+
+      <div ref={body} data-lenis-prevent className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-8 md:px-8 md:pb-16">
+        <div key={id} className="hero-brain-in">
+          <h2 className={`${SERIF} text-[30px] leading-[1.1] tracking-[-0.02em] md:mt-3 md:text-[34px]`}>{file.label}</h2>
+          <p className={`${SERIF} mt-3 text-[17px] leading-[27px] text-black/85 [text-wrap:pretty] md:mt-6 md:text-[18px] md:leading-[29px]`}>{file.sum}</p>
+
+          {inside.length > 0 && (
+            <>
+              <Section n={inside.length}>{parts.length === 1 ? "shelves" : "pages"}</Section>
+              {inside.map((f) => (
+                <button key={f.label} type="button" onClick={() => onOpen(`${id}/${f.label}`)} className="group -mx-2 flex w-[calc(100%+1rem)] items-start gap-3 rounded-md px-2 py-3 text-left transition-colors hover:bg-black/[0.04]">
+                  <FileText size={14} className="mt-[3px] flex-none text-black/35 group-hover:text-black" />
+                  <span className={`${SERIF} min-w-0 flex-1 text-[16px] leading-tight`}>{f.label.toLowerCase()}</span>
+                  <span className="flex-none pt-[3px] text-[12px] text-black/50">{count(memoriesIn(f).length)}</span>
+                </button>
+              ))}
+            </>
+          )}
+
+          {memories.length > 0 && (
+            <>
+              <Section n={memories.length}>memories</Section>
+              {memories.map(([text, from], i) => (
+                <div key={text} className="hero-brain-line flex items-center gap-3 py-2.5" style={{ animationDelay: `${0.25 + i * 0.12}s` }}>
+                  <p className={`${SERIF} min-w-0 flex-1 text-[16px] leading-[24px]`}>{text}</p>
+                  <span className="flex-none" role="img" aria-label={`from ${NAMES[from]}`}><Mark k={from} size={15} /></span>
+                </div>
+              ))}
+            </>
+          )}
+        </div>
+      </div>
+    </aside>
+  );
+}

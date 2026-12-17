@@ -4,7 +4,8 @@
 // The whole hero is the brain. It opens as the black center alone; chatgpt,
 // claude, gemini, wispr flow and apple health stream specks in, and every
 // landing grows a node off the one it hit, until it's the app's own world.
-// Tap anything to fly to it and see what's in it. Drag to turn it.
+// As memories land, a few float up from their nodes as one-liners. Tap a node
+// to fly to it and open its file (HeroBrainFile). Drag to turn it.
 //
 // Looks like the app's brain (xyrav2 BrainGraph3D): same node kinds and layout
 // (brainLayout.ts), solid ink center, paper globes with ink lat/long lines,
@@ -20,24 +21,27 @@ import { track } from "@/lib/analytics";
 import { isWebGLAvailable } from "@/lib/webgl";
 import { AgentMark } from "./agentMarks";
 import { layoutWorld, NODE_SIZE, type Vec } from "./brainLayout";
-import { AREAS, SOURCES, type SourceKey } from "./heroBrainData";
+import { AREAS, SOURCES, memoriesIn, type File, type Memory, type SourceKey } from "./heroBrainData";
+import HeroBrainFile from "./HeroBrainFile";
 
 type Kind = "you" | "area" | "shelf" | "page";
-type Row = { text: string; from: SourceKey };
-type Open = { title: string; rows: Row[] };
 type Node = {
-  kind: Kind; label: string; parent: Node | null; from: SourceKey; rows: Row[];
+  kind: Kind; id: string; label: string; parent: Node | null; from: SourceKey; memories: Memory[];
   home: Vec; size: number;
-  born: number; pulse: number; tint: THREE.Color;
+  born: number; pulse: number; pull: number; tint: THREE.Color;
   mesh: THREE.Mesh; edge: THREE.LineBasicMaterial | null;
   pos: THREE.Vector3; r: number; sx: number; sy: number; sr: number; depth: number;
 };
-type Speck = { from: SourceKey; to: Node; t0: number; ms: number; bend: number; jx: number; jy: number; size: number };
+/** A memory floating up from its node for a few seconds. */
+type Bit = { node: Node; text: string; from: SourceKey; t0: number };
+type Speck = { from: SourceKey; to: Node; /** the node it grows, when that isn't the one it hits */ about?: Node; t0: number; ms: number; bend: number; jx: number; jy: number; size: number };
 
 const PAPER = 0xfbfaf8;
 const INK = new THREE.Color(0x000000);
 const TAU = Math.PI * 2;
 const FOV = 45;
+const FRONT = new THREE.Vector3(0.55, -0.75, 1.5);
+const BIT_MS = 3600;
 const FLIGHT = 1500; // ms a speck takes to arrive
 const REST_INK: Record<Kind, number> = { you: 1, area: 1, shelf: 0.6, page: 0.5 };
 const RANK: Record<Kind, number> = { you: 0, area: 1, shelf: 2, page: 3 };
@@ -68,8 +72,8 @@ export default function HeroBrain() {
   const box = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const flat = useRef<HTMLCanvasElement>(null);
-  const api = useRef<{ open: (label: string | null) => void; send: (k: SourceKey) => void }>({ open: () => {}, send: () => {} });
-  const [open, setOpen] = useState<Open | null>(null);
+  const api = useRef<{ open: (id: string | null) => void; send: (k: SourceKey) => void }>({ open: () => {}, send: () => {} });
+  const [open, setOpen] = useState<string | null>(null);
 
   useEffect(() => {
     const host = box.current, holder = world.current, cv = flat.current, ctx = cv?.getContext("2d");
@@ -94,7 +98,7 @@ export default function HeroBrain() {
     const paperMat = new THREE.MeshBasicMaterial({ color: PAPER });
     const nodes: Node[] = [];
     const grow = phone ? 1.3 : 1; // a thumb needs bigger globes
-    const add = (kind: Kind, label: string, parent: Node | null, home: Vec, size: number, from: SourceKey, rows: Row[]): Node => {
+    const add = (kind: Kind, id: string, parent: Node | null, home: Vec, size: number, from: SourceKey, memories: Memory[]): Node => {
       const mesh = new THREE.Mesh(ball, kind === "you" ? inkMat : paperMat);
       mesh.visible = false;
       let edge: THREE.LineBasicMaterial | null = null;
@@ -103,19 +107,20 @@ export default function HeroBrain() {
         mesh.add(new THREE.LineSegments(wire, edge));
       }
       scene.add(mesh);
-      const n: Node = { kind, label, parent, from, rows, home, size: size * grow, born: Infinity, pulse: -1e9, tint: new THREE.Color(tintOf[from]), mesh, edge, pos: new THREE.Vector3(), r: 0, sx: 0, sy: 0, sr: 0, depth: 0 };
+      const n: Node = { kind, id, label: id.split("/").pop()!, parent, from, memories, home, size: size * grow, born: Infinity, pulse: -1e9, pull: 0, tint: new THREE.Color(tintOf[from]), mesh, edge, pos: new THREE.Vector3(), r: 0, sx: 0, sy: 0, sr: 0, depth: 0 };
       nodes.push(n);
       return n;
     };
-    const shelfSize = (n: number) => Math.min(0.52, 0.24 + 0.045 * Math.sqrt(n));
-    const placed = layoutWorld({ categories: AREAS.map((a) => ({ moons: a.shelves.map((s) => ({ size: shelfSize(s.n), pages: s.pages?.length ?? 0 })) })) });
+    // a shelf is as big as what it holds, its pages included
+    const shelfSize = (f: File) => 0.27 + 0.028 * Math.min(9, memoriesIn(f).length);
+    const placed = layoutWorld({ categories: AREAS.map((a) => ({ moons: (a.inside ?? []).map((s) => ({ size: shelfSize(s), pages: s.inside?.length ?? 0 })) })) });
     const you = add("you", "you", null, { x: 0, y: 0, z: 0 }, NODE_SIZE.nucleus, "chatgpt", []);
     AREAS.forEach((a, i) => {
       const spot = placed.categories[i];
-      const area = add("area", a.label, you, spot.at, NODE_SIZE.category * 1.1, a.shelves[0].from, a.shelves.slice(0, 3).map((s) => ({ text: s.lines[0], from: s.from })));
-      a.shelves.forEach((s, j) => {
-        const shelf = add("shelf", s.label, area, spot.moons[j].at, shelfSize(s.n), s.from, s.lines.map((text) => ({ text, from: s.from })));
-        s.pages?.forEach((p, k) => add("page", p.label, shelf, spot.moons[j].pages[k], NODE_SIZE.sub, s.from, [{ text: p.line, from: s.from }]));
+      const area = add("area", a.label, you, spot.at, NODE_SIZE.category * 1.1, memoriesIn(a)[0][1], []);
+      a.inside?.forEach((s, j) => {
+        const shelf = add("shelf", `${area.id}/${s.label}`, area, spot.moons[j].at, shelfSize(s), memoriesIn(s)[0][1], s.memories ?? []);
+        s.inside?.forEach((p, k) => add("page", `${shelf.id}/${p.label}`, shelf, spot.moons[j].pages[k], NODE_SIZE.sub, memoriesIn(p)[0][1], p.memories ?? []));
       });
     });
     const lineAt = new Float32Array(nodes.length * 6);
@@ -132,8 +137,8 @@ export default function HeroBrain() {
     // five apps taking turns, so specks come from every side the whole time ──
     const specks: Speck[] = [];
     const rand = (a: number, b: number) => a + Math.random() * (b - a);
-    const swarm = (from: SourceKey, to: Node, at: number, n: number) => {
-      for (let i = 0; i < n; i++) specks.push({ from, to, t0: at - FLIGHT + rand(-260, 0), ms: FLIGHT, bend: rand(-0.34, 0.34), jx: rand(-16, 16), jy: rand(-16, 16), size: rand(1.2, 2.8) });
+    const swarm = (from: SourceKey, to: Node, at: number, n: number, about?: Node) => {
+      for (let i = 0; i < n; i++) specks.push({ from, to, about, t0: at - FLIGHT + rand(-260, 0), ms: FLIGHT, bend: rand(-0.34, 0.34), jx: rand(-16, 16), jy: rand(-16, 16), size: rand(1.2, 2.8) });
     };
     const inTurns = (list: Node[]) => {
       const by = SOURCES.map((s) => list.filter((n) => n.from === s.key));
@@ -146,10 +151,10 @@ export default function HeroBrain() {
     if (still) nodes.forEach((n) => { n.born = -1e6; });
     else {
       let t = 1500;
-      for (const [kind, gap] of [["area", 260], ["shelf", 230], ["page", 170]] as [Kind, number][]) {
+      for (const [kind, gap] of [["area", 260], ["shelf", 330], ["page", 260]] as [Kind, number][]) {
         for (const n of inTurns(nodes.filter((x) => x.kind === kind))) {
           n.born = t;
-          swarm(n.from, n.parent!, t, 12);
+          swarm(n.from, n.parent!, t, 12, n);
           t += gap;
         }
         t += 350;
@@ -158,7 +163,13 @@ export default function HeroBrain() {
     }
 
     // ── size, stretch, where the middle is ────────────────────────────────
-    let W = 1, H = 1, small = false, stretch = 1, pitch = 0.46, restDist = 21, lift = 0;
+    let W = 1, H = 1, small = false, stretch = 1, pitch = 0.46, restDist = 21, panel = 0, opened = 0; // opened: 0 → 1 as a file comes in
+    /** The world's middle: below the headline; left of an open file; above it on a phone. */
+    const place = () => {
+      const lift = small ? 0.165 - 0.36 * opened : 0.1;
+      camera.setViewOffset(W, H, (panel / 2) * opened, -H * lift, W, H);
+      camera.updateProjectionMatrix();
+    };
     const fit = () => {
       W = host.clientWidth; H = host.clientHeight;
       if (!W || !H) return;
@@ -169,10 +180,9 @@ export default function HeroBrain() {
       cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       camera.aspect = W / H;
-      // the middle sits below the headline
-      lift = small ? 0.165 : 0.1;
-      camera.setViewOffset(W, H, 0, -Math.round(H * lift), W, H);
-      camera.updateProjectionMatrix();
+      panel = small ? 0 : Math.min(480, W * 0.42); // HeroBrainFile's width
+      host.parentElement?.style.setProperty("--hero-room", String(1 - panel / W));
+      place();
       pitch = small ? 0.62 : 0.37;
       restDist = small ? 31 : 22.5;
       const halfW = restDist * Math.tan((FOV * Math.PI) / 360) * camera.aspect;
@@ -186,6 +196,26 @@ export default function HeroBrain() {
     const target = new THREE.Vector3(), want = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
     const family = getComputedStyle(host).fontFamily;
     const near = (n: Node, o: Node) => n === o || n.parent === o || o.parent === n || o.parent?.parent === n || (o.kind !== "area" && n.parent === o.parent) || n.parent?.parent === o;
+
+    // A landing says what it brought: one memory, if there's clear room for it.
+    const bits: Bit[] = [];
+    const said: string[] = [];
+    let nextBit = 0;
+    const say = (s: Speck) => {
+      if (still || current || clock < nextBit || bits.length >= (small ? 2 : 4)) return;
+      const n = s.about ?? s.to;
+      const fresh = n.memories.filter((m) => !said.includes(m[0]));
+      if (!fresh.length || n.depth > dist + 3) return;
+      const [text, from] = fresh[0];
+      const wide = text.length * (small ? 6.6 : 7.4) + 34, tall = small ? 40 : 46;
+      const x = Math.max(8 + wide / 2, Math.min(W - 8 - wide / 2, n.sx)), y = n.sy + n.sr + 20;
+      if (n.sx < 20 || n.sx > W - 20 || y > H * 0.9 || bits.some((b) => Math.abs(b.node.sx - x) < wide * 1.2 && Math.abs(b.node.sy + b.node.sr + 20 - y) < tall)) return;
+      if (SOURCES.some((k) => Math.abs((small ? SPOTS[k.key][0] : SPOTS[k.key][2]) * W - x) < wide / 2 + (small ? 34 : 44) && Math.abs((small ? SPOTS[k.key][1] : SPOTS[k.key][3]) * H - y) < (small ? 56 : 66))) return;
+      bits.push({ node: n, text, from, t0: clock });
+      said.push(text);
+      if (said.length > 30) said.shift();
+      nextBit = clock + (small ? 1000 : 650);
+    };
 
     const draw = (dt: number) => {
       clock += dt * 1000;
@@ -210,6 +240,9 @@ export default function HeroBrain() {
         const from = n.parent?.home ?? n.home;
         const x = from.x + (n.home.x - from.x) * e, y = from.y + (n.home.y - from.y) * e, z = from.z + (n.home.z - from.z) * e;
         n.pos.set((x * ct - z * st) * stretch, y, x * st + z * ct);
+        // an open page comes round to the front of the shelf it hides behind
+        n.pull += ((n === current && n.kind === "page" ? 1 : 0) - n.pull) * (still ? 1 : Math.min(1, dt * 4));
+        if (n.pull > 0.001 && n.parent) n.pos.lerp(p.copy(n.parent.pos).add(FRONT), n.pull);
         const hit = Math.exp(-Math.max(0, now - n.pulse) / 260);
         n.r = Math.max(0.0001, n.size * e * (1 + (n.kind === "you" ? 0.05 : 0.16) * (now < n.pulse ? 0 : hit)));
         n.mesh.position.copy(n.pos);
@@ -231,20 +264,16 @@ export default function HeroBrain() {
       lineGeo.attributes.position.needsUpdate = true;
       lineGeo.attributes.color.needsUpdate = true;
 
-      // on a phone the center would sit behind the button in a close-up: it steps back
-      inkMat.color.lerp(c.copy(INK).lerp(paperMat.color, current && small ? 0.9 : 0), still ? 1 : Math.min(1, dt * 6));
+      // in the closest views the center would sit behind the menu or the button: it steps back
+      inkMat.color.lerp(c.copy(INK).lerp(paperMat.color, current && (small || current.kind === "page") ? 0.92 : 0), still ? 1 : Math.min(1, dt * 6));
 
       // the camera leans in on the open node, and back out
       const goDist = current ? (current.kind === "area" ? 11.5 : current.kind === "you" ? 16 : current.kind === "shelf" ? 9 : 7) * (small ? 1.35 : 1) : restDist;
       want.set(0, 0, 0);
       if (current) want.copy(current.pos);
-      if (current) {
-        // room for the card: beside the node, or under it on a phone
-        const half = goDist * Math.tan((FOV * Math.PI) / 360);
-        if (small) want.y -= half * 0.3;
-        else { want.x += half * camera.aspect * 0.16; want.y += half * 0.1; }
-      }
+      if (current && !small) want.y += goDist * 0.05;
       const k = still ? 1 : Math.min(1, dt * 3.2);
+      if (Math.abs((current ? 1 : 0) - opened) > 0.0005) { opened += ((current ? 1 : 0) - opened) * k; place(); }
       target.lerp(want, k);
       dist += (goDist - dist) * k;
       fog.density = 0.4 / dist;
@@ -271,9 +300,9 @@ export default function HeroBrain() {
       for (let i = specks.length - 1; i >= 0; i--) {
         const s = specks[i], q = (now - s.t0) / s.ms;
         if (q <= 0) continue;
-        if (q >= 1) { s.to.pulse = now; specks.splice(i, 1); continue; }
+        if (q >= 1) { s.to.pulse = now; specks.splice(i, 1); say(s); continue; }
         const spot = SPOTS[s.from];
-        const x0 = (small ? spot[0] : spot[2]) * W + s.jx, y0 = (small ? spot[1] : spot[3]) * H + s.jy;
+        const x0 = (small ? spot[0] : spot[2]) * (W - panel * opened) + s.jx, y0 = (small ? spot[1] : spot[3]) * H + s.jy;
         const dx = s.to.sx - x0, dy = s.to.sy - y0;
         const mx = x0 + dx * 0.45 - dy * s.bend, my = y0 + dy * 0.45 + dx * s.bend;
         const at = (v: number) => { const e = inOut(clamp(v)), u = 1 - e; return [u * u * x0 + 2 * u * e * mx + e * e * s.to.sx, u * u * y0 + 2 * u * e * my + e * e * s.to.sy]; };
@@ -288,16 +317,43 @@ export default function HeroBrain() {
       ctx.globalAlpha = 1;
 
       const kept: number[][] = [];
+      // the one-liners, under the node they landed on
+      for (let i = bits.length - 1; i >= 0; i--) {
+        const b = bits[i], q = (now - b.t0) / BIT_MS;
+        if (q >= 1 || current) { bits.splice(i, 1); continue; }
+        const px = small ? 12.5 : 14, h = px + 13;
+        ctx.font = `500 ${px}px ${family}`;
+        const w = ctx.measureText(b.text).width + 32;
+        let x = Math.max(8, Math.min(W - w - 8, b.node.sx - w / 2));
+        const y = b.node.sy + b.node.sr + 7 + 5 * (1 - clamp(q * 8));
+        // a node still growing can carry it under a logo: it slides off to the side
+        for (const k of SOURCES) {
+          const s = SPOTS[k.key], lx = (small ? s[0] : s[2]) * W, ly = (small ? s[1] : s[3]) * H, r = small ? 30 : 38;
+          if (y + h < ly - r || y > ly + r || x + w < lx - r || x > lx + r) continue;
+          x = lx > W * 0.7 || (lx > W * 0.3 && b.node.sx < lx) ? lx - r - w : lx + r;
+        }
+        const box = [x - 3, y - 3, x + w + 3, y + h + 3];
+        kept.push(box);
+        ctx.globalAlpha = Math.min(clamp(q * 9), clamp((1 - q) * 6));
+        ctx.beginPath(); ctx.roundRect(x, y, w, h, h / 2);
+        ctx.fillStyle = "#fff"; ctx.fill();
+        ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,.13)"; ctx.stroke();
+        ctx.fillStyle = tintOf[b.from];
+        ctx.beginPath(); ctx.arc(x + 13, y + h / 2, 3, 0, TAU); ctx.fill();
+        ctx.fillStyle = "#111"; ctx.textAlign = "left";
+        ctx.fillText(b.text, x + 22, y + h / 2 + px * 0.35);
+      }
+      ctx.globalAlpha = 1;
       ctx.textAlign = "center";
       ctx.lineJoin = "round";
-      const order = nodes.filter((n) => now - n.born > 450).sort((a, b) => Number(b === current || b === hover) - Number(a === current || a === hover) || RANK[a.kind] - RANK[b.kind] || a.depth - b.depth);
+      const order = nodes.filter((n) => n.kind !== "you" && now - n.born > 450).sort((a, b) => Number(b === current || b === hover) - Number(a === current || a === hover) || RANK[a.kind] - RANK[b.kind] || a.depth - b.depth);
       for (const n of order) {
         const strong = n === current || n === hover;
         if (small && !current && !strong && n.kind === "page") continue;
         const on = current ? near(n, current) : true;
         if (!on) continue;
-        const size = (n.kind === "you" ? (small ? 19 : 24) : n.kind === "area" ? (small ? 14 : 16) : n.kind === "shelf" ? (small ? 11.5 : 13) : 11) + (strong ? 2 : 0);
-        ctx.font = `${n.kind === "you" || strong ? 600 : 500} ${size}px ${family}`;
+        const size = (n.kind === "area" ? (small ? 14 : 16) : n.kind === "shelf" ? (small ? 11.5 : 13) : 11) + (strong ? 2 : 0);
+        ctx.font = `${strong ? 600 : 500} ${size}px ${family}`;
         const w = ctx.measureText(n.label).width, y = n.sy - n.sr - 6;
         const b = [n.sx - w / 2 - 4, y - size, n.sx + w / 2 + 4, y + 4];
         if (b[0] < 4 || b[2] > W - 4 || kept.some((t) => b[0] < t[2] && b[2] > t[0] && b[1] < t[3] && b[3] > t[1])) continue;
@@ -305,7 +361,7 @@ export default function HeroBrain() {
         if (!strong && nodes.some((o) => o !== n && o.depth < n.depth && o.mesh.visible && Math.abs(o.sx - n.sx) < o.sr + w / 2 && Math.abs(o.sy - (y - size / 2)) < o.sr + size / 2)) continue;
         kept.push(b);
         const far = clamp(1.25 - (n.depth - dist + 8) / 26);
-        ctx.globalAlpha = (n.kind === "you" || strong ? 1 : n.kind === "area" ? 0.95 : n.kind === "shelf" ? 0.75 : 0.6) * far * clamp((now - n.born - 450) / 300);
+        ctx.globalAlpha = (strong ? 1 : n.kind === "area" ? 0.95 : n.kind === "shelf" ? 0.75 : 0.6) * far * clamp((now - n.born - 450) / 300);
         ctx.lineWidth = 4; ctx.strokeStyle = "rgba(251,250,248,.9)";
         ctx.strokeText(n.label, n.sx, y);
         ctx.fillStyle = "#000";
@@ -319,7 +375,13 @@ export default function HeroBrain() {
     const show = (n: Node | null) => {
       current = n && n.kind !== "you" ? n : null;
       lit = null;
-      setOpen(current ? { title: current.label, rows: current.rows } : null);
+      setOpen(current ? current.id : null);
+      host.parentElement?.toggleAttribute("data-open", !!current);
+      // its memories arrive as it opens
+      if (current && !still) {
+        const list = current.memories.length ? current.memories : nodes.filter((x) => x.parent === current).map((x): Memory => ["", x.from]);
+        list.forEach((m, i) => swarm(m[1], current!, clock + FLIGHT + 200 + i * 160, 6));
+      }
       if (current) track("cta_click", { cta_location: "hero_brain", button_label: `node ${current.label.toLowerCase()}` });
     };
     const nodeAt = (e: PointerEvent) => {
@@ -365,7 +427,7 @@ export default function HeroBrain() {
     window.addEventListener("keydown", key);
 
     api.current = {
-      open: (label) => show(label ? nodes.find((n) => n.kind === "area" && n.label === label) ?? null : null),
+      open: (id) => show(id ? nodes.find((n) => n.id === id) ?? null : null),
       send: (k) => {
         show(null);
         lit = k;
@@ -441,22 +503,7 @@ export default function HeroBrain() {
         {AREAS.map((a) => <button key={a.label} type="button" onClick={() => api.current.open(a.label)}>{a.label}</button>)}
       </div>
 
-      {open && (
-        <div role="status" className="absolute inset-x-4 bottom-4 z-20 rounded-2xl border border-black/10 bg-white pb-4 pl-5 pr-1.5 pt-1.5 shadow-[0_16px_40px_-12px_rgba(0,0,0,0.2)] md:inset-x-auto md:bottom-auto md:right-[8%] md:top-[52%] md:w-[320px]">
-          <div className="flex items-center justify-between">
-            <p className="text-[18px] font-medium">{open.title}</p>
-            <button type="button" onClick={() => api.current.open(null)} aria-label="close" className="flex h-11 w-11 items-center justify-center text-[22px] text-[#5f5e5b] hover:text-black">×</button>
-          </div>
-          <ul className="space-y-2 pr-4">
-            {open.rows.map((r) => (
-              <li key={r.text} className="flex items-start gap-2.5 text-[15px] leading-snug text-[#33322f]">
-                <span className="mt-[2px] flex-none"><Mark k={r.from} size={16} /></span>
-                {r.text}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      {open && <HeroBrainFile id={open} onOpen={(id) => api.current.open(id)} />}
     </div>
   );
 }

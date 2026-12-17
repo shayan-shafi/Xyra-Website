@@ -70,7 +70,7 @@ export default function BrainHero() {
     <section ref={sectionRef} id="waitlist" className={`${SANS} relative h-[100svh] max-h-[1100px] min-h-[600px] w-full overflow-hidden text-[#111]`}>
       <HeroBrain />
       <Nav />
-      <div className="pointer-events-none relative z-10 flex flex-col items-center px-5 pt-3 text-center md:pt-5">
+      <div className="hero-brain-words pointer-events-none relative z-10 flex flex-col items-center px-5 pt-3 text-center md:pt-5">
         <h1 className="text-[54px] font-medium leading-[0.95] tracking-[-0.05em] md:text-[clamp(64px,7vw,112px)]">
           your brain, <span className="block md:inline">visualized.</span>
         </h1>

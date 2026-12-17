@@ -246,7 +246,7 @@ body.antialiased {
 }
 @media (min-width: 768px) {
   .hero-brain-app {
-    left: var(--wx);
+    left: calc(var(--wx) * var(--hero-now, 1));
     top: var(--wy);
   }
 }
@@ -254,4 +254,66 @@ body.antialiased {
 .hero-brain-world {
   -webkit-mask-image: linear-gradient(to bottom, transparent 210px, #000 290px);
   mask-image: linear-gradient(to bottom, transparent 210px, #000 290px);
+}
+/* a file is open (HeroBrainFile): the words and the logos make room for it */
+.hero-brain-app {
+  transition: left 0.6s cubic-bezier(0.22, 1, 0.36, 1), transform 0.15s;
+}
+.hero-brain-words {
+  transform-origin: top left;
+  transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.3s;
+}
+[data-open] {
+  --hero-now: var(--hero-room, 1);
+}
+@media (min-width: 768px) {
+  [data-open] .hero-brain-words {
+    transform: scale(var(--hero-room, 1));
+  }
+  [data-open] .hero-brain-world {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 130px, #000 200px);
+    mask-image: linear-gradient(to bottom, transparent 130px, #000 200px);
+  }
+}
+@media (max-width: 767px) {
+  [data-open] .hero-brain-words {
+    opacity: 0;
+    visibility: hidden;
+  }
+  [data-open] .hero-brain-world {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+@keyframes heroBrainIn {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@keyframes heroBrainFile {
+  from {
+    opacity: 0;
+    transform: translate(var(--from-x, 0), var(--from-y, 28px));
+  }
+}
+.hero-brain-in,
+.hero-brain-line {
+  animation: heroBrainIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+.hero-brain-file {
+  animation: heroBrainFile 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+@media (min-width: 768px) {
+  .hero-brain-file {
+    --from-x: 28px;
+    --from-y: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-brain-in,
+  .hero-brain-line,
+  .hero-brain-file {
+    animation: none;
+  }
 }

@@ -1,6 +1,8 @@
-// The hero's brain: one made-up person's life, and which app each piece came
+// The hero's brain: one made-up person's life, and which app each memory came
 // from. Never anyone's real data. Same shape as the app's world: life areas,
-// the shelves in them, and a big shelf's pages (xyrav2 BrainGraph3D).
+// the shelves in them, a big shelf's pages, and memories at the bottom. Every
+// level opens on a short summary written from what's under it. The same
+// one-liners float up from the nodes as they land, so keep them short.
 
 export type SourceKey = "chatgpt" | "claude" | "gemini" | "wispr" | "health";
 export const SOURCES: { key: SourceKey; label: string; tint: string }[] = [
@@ -11,67 +13,87 @@ export const SOURCES: { key: SourceKey; label: string; tint: string }[] = [
   { key: "health", label: "apple health", tint: "#fa3c5a" },
 ];
 
-export type Page = { label: string; line: string };
-export type Shelf = { label: string; from: SourceKey; n: number; lines: string[]; pages?: Page[] };
-export type Area = { label: string; shelves: Shelf[] };
+export type Memory = [text: string, from: SourceKey];
+/** A life area, a shelf or a page: a summary, then what's inside it. */
+export type File = { label: string; sum: string; memories?: Memory[]; inside?: File[] };
 
-export const AREAS: Area[] = [
-  { label: "Work", shelves: [
-    { label: "Side Project", from: "claude", n: 40, lines: ["building a budgeting app on weekends", "stack is react native and supabase"], pages: [
-      { label: "Bank Sync", line: "bank sync ships before anything else" },
-      { label: "Design", line: "wants it to feel calm, not like a bank" },
-      { label: "Testers", line: "ten friends testing by january" },
+export const AREAS: File[] = [
+  { label: "Work", sum: "You design at a small startup and build a budgeting app with Priya on weekends. The app is what you care about most.", inside: [
+    { label: "Budgeting App", sum: "A calm budgeting app, built with Priya. Bank sync ships first.", memories: [
+      ["priya writes the code, you design", "claude"],
+      ["beta is planned for february", "claude"],
+    ], inside: [
+      { label: "Design", sum: "It should feel calm, not like a bank.", memories: [["no red numbers anywhere", "claude"], ["one screen, one question", "claude"]] },
+      { label: "Bank Sync", sum: "The one thing that has to work at launch.", memories: [["using plaid for bank sync", "claude"], ["sync twice a day is enough", "claude"]] },
+      { label: "Testers", sum: "Ten friends are trying it first.", memories: [["ten friends testing by january", "wispr"], ["sam found the login bug", "wispr"]] },
     ] },
-    { label: "Career", from: "chatgpt", n: 14, lines: ["wants a product role after graduation", "interned at a fintech last summer"] },
-    { label: "Meetings", from: "wispr", n: 22, lines: ["promised priya the deck by friday", "demo for the design club is on the 14th"] },
-    { label: "Writing Style", from: "claude", n: 6, lines: ["short emails, no exclamation marks", "likes one clear recommendation"] },
+    { label: "Day Job", sum: "Product designer, about a year in. Onboarding is yours.", memories: [["product designer at a startup", "chatgpt"], ["leading the onboarding redesign", "chatgpt"], ["1:1 with dana on mondays", "wispr"]] },
+    { label: "Meetings", sum: "Mostly Priya and the design team. You owe Priya a deck.", memories: [["promised priya the deck by friday", "wispr"], ["design review is thursday at 2", "wispr"], ["demo moved to the 14th", "wispr"]] },
+    { label: "Writing Style", sum: "Short and warm, one clear ask.", memories: [["no exclamation marks in emails", "claude"], ["always lead with the ask", "claude"]] },
   ] },
-  { label: "Learning", shelves: [
-    { label: "Econ 341", from: "chatgpt", n: 30, lines: ["problem set 7 is due friday", "gets stuck on elasticity"], pages: [
-      { label: "Elasticity", line: "worked examples help more than definitions" },
-      { label: "Problem Sets", line: "starts them two days before they're due" },
+  { label: "Health", sum: "You lift three times a week and run on Sundays. Sleep slips when work gets busy.", inside: [
+    { label: "Workouts", sum: "Push, pull, legs. Bench is climbing, the left knee needs care.", memories: [
+      ["3 workouts this week", "health"],
+      ["push day yesterday, 52 minutes", "health"],
+    ], inside: [
+      { label: "Push", sum: "Your strongest day.", memories: [["bench is up to 185 for 5", "health"], ["shoulders feel best warmed up", "chatgpt"]] },
+      { label: "Legs", sum: "Go lighter on squats for now.", memories: [["left knee is sore after squats", "chatgpt"], ["box jumps are out", "chatgpt"]] },
+      { label: "Runs", sum: "Building up to a 10k.", memories: [["longest run is 4.1 miles", "health"], ["pace is down 20 seconds", "health"]] },
     ] },
-    { label: "Essays", from: "claude", n: 12, lines: ["writes drafts by talking, edits later", "thesis goes in the first paragraph"] },
-    { label: "Reading List", from: "gemini", n: 9, lines: ["halfway through thinking, fast and slow", "wants short books for the train"] },
-    { label: "Exams", from: "chatgpt", n: 7, lines: ["macro final is on the 19th", "studies best in two-hour blocks"] },
+    { label: "Sleep", sum: "Around seven hours, less on weeknights.", memories: [["slept 6h 40m last night", "health"], ["averages 7h 10m this month", "health"], ["no coffee after 2pm", "chatgpt"]] },
+    { label: "Steps", sum: "About 8,000 a day, most of it commuting.", memories: [["8,214 steps yesterday", "health"], ["walks most on tuesdays", "health"]] },
+    { label: "Food", sum: "Quick, high protein, and no peanuts.", memories: [["allergic to peanuts", "chatgpt"], ["breakfast in under 5 minutes", "chatgpt"]] },
   ] },
-  { label: "Health", shelves: [
-    { label: "Workouts", from: "health", n: 34, lines: ["push day yesterday, 52 minutes", "three workouts this week"], pages: [
-      { label: "Push", line: "bench is up to 185 for 5" },
-      { label: "Legs", line: "left knee gets sore after squats" },
-      { label: "Runs", line: "longest run so far is 4.1 miles" },
+  { label: "Personal", sum: "You're 23, live in San Francisco, and think best out loud, usually late at night.", inside: [
+    { label: "About You", sum: "A night owl from Houston who talks ideas through.", memories: [["you're 23", "claude"], ["you grew up in houston", "chatgpt"], ["you think best out loud", "claude"], ["you're a night owl", "claude"]] },
+    { label: "Home", sum: "A small place in the Mission, with a lease up in July.", memories: [["you live in san francisco", "gemini"], ["lease ends in july", "gemini"], ["wants more light next time", "gemini"]] },
+    { label: "Music", sum: "A month into guitar.", memories: [["learning guitar", "gemini"], ["practices on sundays", "gemini"]] },
+    { label: "Recipes", sum: "One pan, under 30 minutes.", memories: [["one-pan dinners only", "chatgpt"], ["thai food, no cilantro", "chatgpt"]] },
+  ] },
+  { label: "Social", sum: "Priya is your closest friend and your cofounder. You call your mom every Sunday.", inside: [
+    { label: "Priya", sum: "Best friend, and the other half of the app.", memories: [["meets priya thursdays at 4", "wispr"], ["priya is moving in march", "wispr"]] },
+    { label: "Family", sum: "Mom in Houston, a younger brother in college.", memories: [["mom's birthday is march 3", "chatgpt"], ["calls mom on sundays", "chatgpt"], ["leo graduates in may", "chatgpt"]] },
+    { label: "Design Club", sum: "Monthly meetup. You're demoing next.", memories: [["design club wants a demo", "wispr"], ["next meetup is wednesday", "wispr"]] },
+  ] },
+  { label: "Goals", sum: "Launch the app, run a 10k in April, and make it to Japan in June.", inside: [
+    { label: "Japan", sum: "Two weeks in June. Kyoto first, then Tokyo.", memories: [
+      ["two weeks in japan this june", "gemini"],
+      ["flights are cheapest on tuesdays", "gemini"],
+    ], inside: [
+      { label: "Kyoto", sum: "Slow days and one nice stay.", memories: [["two nights in a ryokan", "gemini"], ["temples before 8am", "gemini"]] },
+      { label: "Tokyo", sum: "Food first.", memories: [["staying near shimokitazawa", "gemini"], ["wants a tiny ramen counter", "gemini"]] },
     ] },
-    { label: "Sleep", from: "health", n: 28, lines: ["slept 6h 40m last night", "averages 7h 10m this month"] },
-    { label: "Steps", from: "health", n: 12, lines: ["8,214 steps yesterday", "walks most on tuesdays"] },
-    { label: "Food", from: "chatgpt", n: 9, lines: ["allergic to peanuts", "wants quick breakfasts with protein"] },
+    { label: "Launch", sum: "In the App Store by spring.", memories: [["app store by spring", "claude"], ["charge from day one", "claude"]] },
+    { label: "First 10k", sum: "Race day is in April and you're on pace.", memories: [["first 10k is in april", "health"], ["three runs a week until then", "health"]] },
   ] },
-  { label: "Social", shelves: [
-    { label: "Priya", from: "wispr", n: 15, lines: ["building the budgeting app with priya", "meets every thursday at 4"] },
-    { label: "Mom", from: "chatgpt", n: 5, lines: ["mom's birthday is march 3", "loves anything for the garden"] },
-    { label: "Design Club", from: "wispr", n: 10, lines: ["design club wants a ten-minute demo", "next meeting is wednesday"] },
+  { label: "Learning", sum: "You're learning Japanese for the trip and reading about how people decide things.", inside: [
+    { label: "Japanese", sum: "A few months in. Reading beats speaking.", memories: [["40-day japanese streak", "chatgpt"], ["mixes up particles", "chatgpt"], ["learns best from menus", "gemini"]] },
+    { label: "Reading", sum: "Short books, mostly on decisions.", memories: [["reading thinking, fast and slow", "gemini"], ["likes books under 250 pages", "gemini"]] },
+    { label: "Swift", sum: "Enough to prototype on your own.", memories: [["learning swiftui", "claude"], ["wants examples before theory", "claude"]] },
   ] },
-  { label: "Personal", shelves: [
-    { label: "About You", from: "claude", n: 20, lines: ["from houston, night owl", "thinks best out loud"] },
-    { label: "Places", from: "gemini", n: 11, lines: ["favorite study spot is the fourth floor", "looking for a one-bedroom near campus"] },
-    { label: "Music", from: "gemini", n: 8, lines: ["learning guitar, about a month in", "practices on sundays"] },
-    { label: "Recipes", from: "chatgpt", n: 6, lines: ["one-pan dinners under 30 minutes", "chicken thighs, never breasts"] },
+  { label: "Finance", sum: "You save $400 a month for Japan and keep the rest simple.", inside: [
+    { label: "Budget", sum: "Eating out is the one that creeps up.", memories: [["saves $400 a month for japan", "chatgpt"], ["eats out twice a week", "chatgpt"]] },
+    { label: "Rent", sum: "Looking for something under $2,400.", memories: [["rent budget is $2,400", "gemini"], ["would split a two-bedroom", "gemini"]] },
+    { label: "Taxes", sum: "Filed early last year, same plan now.", memories: [["files taxes in february", "claude"], ["side income needs a 1099", "claude"]] },
   ] },
-  { label: "Goals", shelves: [
-    { label: "Japan Trip", from: "gemini", n: 26, lines: ["two weeks in japan this june", "kyoto first, then tokyo"], pages: [
-      { label: "Kyoto", line: "wants a ryokan for two nights" },
-      { label: "Tokyo", line: "staying near shimokitazawa" },
-    ] },
-    { label: "Launch", from: "claude", n: 13, lines: ["in the app store by spring break", "charge from day one"] },
-    { label: "Run A 10k", from: "health", n: 9, lines: ["first 10k is in april", "pace is down 20 seconds"] },
-  ] },
-  { label: "Finance", shelves: [
-    { label: "Budget", from: "chatgpt", n: 16, lines: ["saving $300 a month for japan", "eats out about twice a week"] },
-    { label: "Rent", from: "gemini", n: 5, lines: ["lease ends in july", "wants to stay under $1,100"] },
-    { label: "Internship Pay", from: "claude", n: 4, lines: ["half the internship pay went to savings", "taxes are done through april"] },
-  ] },
-  { label: "Ideas", shelves: [
-    { label: "Voice Notes", from: "wispr", n: 18, lines: ["an app that splits rent by room size", "a podcast with grandpa's stories"] },
-    { label: "App Names", from: "claude", n: 8, lines: ["likes one-syllable app names", "no names that end in -ly"] },
-    { label: "Gifts", from: "chatgpt", n: 6, lines: ["raised garden bed for mom", "film camera for priya"] },
+  { label: "Ideas", sum: "Mostly small tools for friends, said out loud on walks.", inside: [
+    { label: "App Ideas", sum: "Small tools that fix one annoying thing.", memories: [["an app that splits rent by room", "wispr"], ["a shared list for group trips", "wispr"]] },
+    { label: "Podcast", sum: "Your grandpa's stories, recorded.", memories: [["a podcast with grandpa", "wispr"], ["he tells the 1974 story best", "wispr"]] },
+    { label: "Gifts", sum: "Things people mentioned once.", memories: [["film camera for priya", "chatgpt"], ["garden bed for mom", "chatgpt"]] },
   ] },
 ];
+
+/** Every memory under a file, its pages' included. */
+export const memoriesIn = (f: File): Memory[] => [...(f.memories ?? []), ...(f.inside ?? []).flatMap(memoriesIn)];
+/** "Goals/Japan/Kyoto" → the files on the way down, top first. */
+export const pathTo = (id: string): File[] => {
+  const out: File[] = [];
+  let list = AREAS;
+  for (const name of id.split("/")) {
+    const f = list.find((x) => x.label === name);
+    if (!f) break;
+    out.push(f);
+    list = f.inside ?? [];
+  }
+  return out;
+};
