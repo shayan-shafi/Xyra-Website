@@ -7,11 +7,9 @@
 // it: shelves you can step into, and at the bottom the one-line memories the
 // page was written from.
 //
-// It isn't a drawer here: it grows out of the node you tapped, floats beside it
-// (above the thumb on a phone) at a slight angle, and goes back in on close.
-// HeroBrain draws the beam between the two.
+// It floats beside the node (over the bottom of the screen on a phone).
 
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 import { FileText, X } from "lucide-react";
 import { memoriesIn, pathTo, type SourceKey } from "./heroBrainData";
 import { Mark } from "./HeroBrain";
@@ -24,39 +22,9 @@ const Section = ({ children, n }: { children: string; n: number }) => (
   <p className="mb-1.5 mt-6 text-[12px] text-black/55 md:mt-9">{children}<span className="text-black/40"> · {n}</span></p>
 );
 
-export default function HeroBrainFile({ id, leaving, nodeAt, onOpen, onGone }: {
-  id: string;
-  /** Closing: it shrinks back into its node, then says it's gone. */
-  leaving: boolean;
-  /** Where its node is drawn right now, in the hero's own pixels. */
-  nodeAt: (id: string) => { x: number; y: number } | null;
-  onOpen: (id: string | null) => void;
-  onGone: () => void;
-}) {
+export default function HeroBrainFile({ id, onOpen }: { id: string; onOpen: (id: string | null) => void }) {
   const body = useRef<HTMLDivElement>(null);
-  const card = useRef<HTMLElement>(null);
-  const gone = useRef(onGone);
-  gone.current = onGone;
   useEffect(() => { body.current?.scrollTo(0, 0); }, [id]);
-  useLayoutEffect(() => {
-    const el = card.current;
-    if (!el) return;
-    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (still) { if (leaving) gone.current(); return; }
-    const at = nodeAt(id);
-    if (at) el.style.transformOrigin = `${at.x - el.offsetLeft}px ${at.y - el.offsetTop}px`;
-    const side = el.offsetLeft > 100; // beside the node, or under it on a phone
-    const inNode = { opacity: 0, transform: `perspective(1400px) scale(0.04) ${side ? "rotateY(-55deg)" : "rotateX(50deg)"}` };
-    const solid = { opacity: 1, offset: leaving ? 0.5 : 0.2 };
-    const out = { opacity: 1, transform: "perspective(1400px) scale(1) rotateY(0deg) rotateX(0deg)" };
-    const move = el.animate(leaving ? [out, solid, inNode] : [inNode, solid, out], {
-      duration: leaving ? 420 : 950,
-      easing: leaving ? "cubic-bezier(0.5, 0, 0.8, 0.3)" : "cubic-bezier(0.45, 0.35, 0.15, 1.04)",
-      fill: leaving ? "forwards" : "none",
-    });
-    if (leaving) move.onfinish = () => gone.current();
-    return () => move.cancel();
-  }, [id, leaving, nodeAt]);
   const path = pathTo(id);
   const file = path[path.length - 1];
   if (!file) return null;
@@ -65,11 +33,9 @@ export default function HeroBrainFile({ id, leaving, nodeAt, onOpen, onGone }: {
 
   return (
     <aside
-      ref={card}
       aria-label={file.label}
-      className={`hero-brain-file absolute inset-x-2.5 bottom-2.5 z-[80] h-[59%] md:inset-x-auto md:bottom-7 md:right-8 md:top-[76px] md:h-auto md:w-[min(480px,42%)] ${leaving ? "pointer-events-none" : ""}`}
+      className="hero-brain-file absolute inset-x-2.5 bottom-2.5 z-[80] flex h-[59%] flex-col overflow-hidden rounded-2xl border border-black/10 bg-white text-left text-black shadow-[0_16px_48px_-12px_rgba(0,0,0,0.16)] md:inset-x-auto md:bottom-7 md:right-8 md:top-[76px] md:h-auto md:w-[min(480px,42%)]"
     >
-      <div className="hero-brain-card flex h-full flex-col overflow-hidden rounded-[20px] border border-black/10 bg-white text-left text-black">
       <div className="flex items-center justify-between pl-5 pr-2 pt-1.5 md:pl-8 md:pr-5 md:pt-4">
         <nav className="flex min-w-0 items-center gap-1.5 text-[13px] text-black/55">
           <button type="button" onClick={() => onOpen(null)} className="py-2 hover:text-black">your brain</button>
@@ -113,7 +79,6 @@ export default function HeroBrainFile({ id, leaving, nodeAt, onOpen, onGone }: {
             </>
           )}
         </div>
-      </div>
       </div>
     </aside>
   );

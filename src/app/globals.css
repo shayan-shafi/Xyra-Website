@@ -295,26 +295,13 @@ body.antialiased {
 .hero-brain-line {
   animation: heroBrainIn 0.45s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
-/* the file is a slab, not a page: it has an edge, and it hangs at an angle
-   that squares up when you go to read it */
-.hero-brain-card {
-  box-shadow: 0 1px 0 #e4e2de, 0 2px 0 #dcdad5, 0 3px 0 #d5d3ce, 0 18px 30px -10px rgba(0, 0, 0, 0.16), 0 40px 80px -20px rgba(0, 0, 0, 0.22);
-}
-@media (min-width: 768px) {
-  .hero-brain-card {
-    box-shadow: -1px 1px 0 #e4e2de, -2px 2px 0 #dcdad5, -3px 3px 0 #d5d3ce, -4px 4px 0 #cfcdc7, -18px 26px 40px -12px rgba(0, 0, 0, 0.16), -30px 50px 90px -20px rgba(0, 0, 0, 0.24);
-    transform: perspective(1500px) rotateY(-7deg) rotateX(1.5deg);
-    transform-origin: right center;
-    transition: transform 0.6s cubic-bezier(0.22, 1, 0.36, 1);
-  }
-  .hero-brain-file:hover .hero-brain-card,
-  .hero-brain-file:focus-within .hero-brain-card {
-    transform: perspective(1500px) rotateY(0deg) rotateX(0deg);
-  }
+.hero-brain-file {
+  animation: heroBrainIn 0.3s ease-out both;
 }
 @media (prefers-reduced-motion: reduce) {
   .hero-brain-in,
-  .hero-brain-line {
+  .hero-brain-line,
+  .hero-brain-file {
     animation: none;
   }
 }

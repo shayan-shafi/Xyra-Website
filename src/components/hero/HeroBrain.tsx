@@ -15,7 +15,7 @@
 //
 // Draws only while on screen. Reduced motion: opens finished, holds still.
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { track } from "@/lib/analytics";
 import { isWebGLAvailable } from "@/lib/webgl";
@@ -72,10 +72,8 @@ export default function HeroBrain() {
   const box = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const flat = useRef<HTMLCanvasElement>(null);
-  const api = useRef<{ open: (id: string | null) => void; send: (k: SourceKey) => void; at: (id: string) => { x: number; y: number } | null }>({ open: () => {}, send: () => {}, at: () => null });
+  const api = useRef<{ open: (id: string | null) => void; send: (k: SourceKey) => void }>({ open: () => {}, send: () => {} });
   const [open, setOpen] = useState<string | null>(null);
-  const [shown, setShown] = useState<string | null>(null); // stays until the file has shrunk back into its node
-  const nodeAt = useCallback((id: string) => api.current.at(id), []);
 
   useEffect(() => {
     const host = box.current, holder = world.current, cv = flat.current, ctx = cv?.getContext("2d");
@@ -193,7 +191,6 @@ export default function HeroBrain() {
 
     // ── the frame ─────────────────────────────────────────────────────────
     let clock = 0, last = 0, raf = 0, seen = false, theta = 0.5, vel = 0, nextTrickle = 0;
-    let beamFrom: Node | null = null;
     let current: Node | null = null, lit: SourceKey | null = null, litUntil = 0, hover: Node | null = null;
     let dist = 21.5;
     const target = new THREE.Vector3(), want = new THREE.Vector3(), p = new THREE.Vector3(), c = new THREE.Color();
@@ -319,22 +316,6 @@ export default function HeroBrain() {
       }
       ctx.globalAlpha = 1;
 
-      // the beam: the open file is thrown out of its node, like light from a lens
-      if (current) beamFrom = current;
-      const card = host.querySelector<HTMLElement>(".hero-brain-card");
-      if (card && beamFrom) {
-        const r = card.getBoundingClientRect(), o = host.getBoundingClientRect(), n = beamFrom;
-        const x0 = r.left - o.left, y0 = r.top - o.top, x1 = r.right - o.left, y1 = r.bottom - o.top;
-        const a = small ? [n.sx - n.sr, n.sy, x0 + 18, y0 + 2] : [n.sx, n.sy - n.sr, x0 + 2, y0 + r.height * 0.22];
-        const b = small ? [n.sx + n.sr, n.sy, x1 - 18, y0 + 2] : [n.sx, n.sy + n.sr, x0 + 2, y1 - 20];
-        const g = ctx.createLinearGradient(n.sx, n.sy, small ? n.sx : x0, small ? y0 : n.sy);
-        g.addColorStop(0, "rgba(0,0,0,.07)"); g.addColorStop(1, "rgba(0,0,0,.012)");
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[2], a[3]); ctx.lineTo(b[2], b[3]); ctx.lineTo(b[0], b[1]); ctx.closePath();
-        ctx.fillStyle = g; ctx.fill();
-        ctx.lineWidth = 1; ctx.strokeStyle = "rgba(0,0,0,.1)";
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(a[2], a[3]); ctx.moveTo(b[0], b[1]); ctx.lineTo(b[2], b[3]); ctx.stroke();
-      }
-
       const kept: number[][] = [];
       // the one-liners, under the node they landed on
       for (let i = bits.length - 1; i >= 0; i--) {
@@ -395,7 +376,6 @@ export default function HeroBrain() {
       current = n && n.kind !== "you" ? n : null;
       lit = null;
       setOpen(current ? current.id : null);
-      if (current) setShown(current.id);
       host.parentElement?.toggleAttribute("data-open", !!current);
       // its memories arrive as it opens
       if (current && !still) {
@@ -447,7 +427,6 @@ export default function HeroBrain() {
     window.addEventListener("keydown", key);
 
     api.current = {
-      at: (id) => { const n = nodes.find((x) => x.id === id); return n ? { x: n.sx, y: n.sy } : null; },
       open: (id) => show(id ? nodes.find((n) => n.id === id) ?? null : null),
       send: (k) => {
         show(null);
@@ -524,7 +503,7 @@ export default function HeroBrain() {
         {AREAS.map((a) => <button key={a.label} type="button" onClick={() => api.current.open(a.label)}>{a.label}</button>)}
       </div>
 
-      {shown && <HeroBrainFile id={shown} leaving={!open} nodeAt={nodeAt} onOpen={(id) => api.current.open(id)} onGone={() => setShown(null)} />}
+      {open && <HeroBrainFile id={open} onOpen={(id) => api.current.open(id)} />}
     </div>
   );
 }
