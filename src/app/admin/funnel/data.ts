@@ -1,3 +1,4 @@
+import { AI_SETUP_SINCE, aiSetupOf, type AgentWrite, type AiSetup } from "./aiSetup";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { startKind } from "@/lib/startPress";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
@@ -65,6 +66,7 @@ export type RecentAccount = {
   reached: string; // furthest step
   internal: boolean;
   flags: AccountFlags;
+  setup: AiSetup;
   // The activation view's row, when it is live.
   activation: Pick<
     ActivationRow,
@@ -102,6 +104,8 @@ export type FunnelData = {
     ctaUntyped: number;
   };
   app: Step[];
+  /** After connecting an AI: did they finish setting it up (2026-12-16). */
+  aiSetup: Step[];
   totals: { accounts: number; activated: number; paying: number };
   bySource: Record<Source, number>;
   // "unknown" accounts by what the app stored (phone app, web sign-in…).
@@ -353,11 +357,12 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   const tokenAt = activation?.aiAt ?? new Map<string, string>();
   let integrationAt = new Map<string, string>();
   const eventAt: Record<string, Map<string, string>> = {};
+  const writesBy = new Map<string, AgentWrite[]>();
   const subStatus = new Map<string, { status: string | null; customer: string | null }>();
 
   if (supabaseAppAdmin) {
     const app = supabaseAppAdmin;
-    const [codesByUser, integrations, pevents, subs] = await Promise.all([
+    const [codesByUser, integrations, pevents, subs, writes] = await Promise.all([
       loadCodesByUser(),
       fetchAll<{ user_id: string; created_at: string }>(
         (from, to) => app.from("user_integrations").select("user_id, created_at").range(from, to),
@@ -375,6 +380,11 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       fetchAll<{ user_id: string; status: string | null; stripe_customer_id: string | null }>(
         (from, to) => app.from("subscriptions").select("user_id, status, stripe_customer_id").range(from, to),
         "funnel/subscriptions",
+      ),
+      // Only what the AI setup steps need: never the content.
+      fetchAll<AgentWrite & { user_id: string }>(
+        (from, to) => app.from("agent_events").select("user_id, created_at, agent_name, import_id:after->>import").order("created_at", { ascending: true }).order("id").range(from, to),
+        "funnel/agent_events",
       ),
     ]);
 
@@ -399,6 +409,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     for (const name of ["paywall_view", "checkout_started", "subscription_started"]) {
       eventAt[name] = firstBy(pevents, (e) => e.event_name === name);
     }
+    for (const e of writes) { const l = writesBy.get(e.user_id); if (l) l.push(e); else writesBy.set(e.user_id, [e]); }
     for (const s of subs) subStatus.set(s.user_id, { status: s.status, customer: s.stripe_customer_id });
   }
 
@@ -417,6 +428,16 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       paid: sub?.status === "active",
     };
   };
+
+  const setupBy = new Map(accounts.map((u) => [u.id, aiSetupOf(u.user_metadata, writesBy.get(u.id) ?? [])]));
+  const withAi = accounts.filter((u) => tokenAt.has(u.id));
+  const aiSetup: Step[] = [
+    { label: "Connected an AI", n: withAi.length },
+    { label: "Brought over what it knows", n: withAi.filter((u) => setupBy.get(u.id)!.broughtOver).length, note: "an import landed, or they pressed the button", ofFirst: true },
+    { label: "Opened the save-on-its-own step", n: withAi.filter((u) => setupBy.get(u.id)!.openedRule).length, note: `recorded from ${AI_SETUP_SINCE}`, ofFirst: true },
+    { label: "Said it's saved", n: withAi.filter((u) => setupBy.get(u.id)!.saidSaved).length, note: "their word: xyra can't see the AI's settings", ofFirst: true },
+    { label: "That AI saved something since", n: withAi.filter((u) => setupBy.get(u.id)!.savedSince).length, note: "outside an import; asked for or on its own", ofFirst: true },
+  ];
 
   const count = (pred: (r: ReturnType<typeof reachedOf>) => boolean) => accounts.filter((u) => pred(reachedOf(u))).length;
 
@@ -658,6 +679,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       reached,
       internal: u.internal,
       flags: f,
+      setup: setupBy.get(u.id)!,
       activation: v
         ? {
             tour_outcome: v.tour_outcome,
@@ -685,6 +707,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     deviceTaggedSince,
     site: { visitors: { total: pageviewVisitors.size, phone: phoneV, desktop: desktopV, untagged }, phone, laptop, signup, existingUsers: suExisting.size, ctaUntyped: ctaUntyped.size },
     app,
+    aiSetup,
     totals: { accounts: accounts.length, activated, paying },
     bySource,
     unknownBreakdown,

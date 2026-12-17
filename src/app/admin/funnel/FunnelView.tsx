@@ -133,6 +133,12 @@ function accountDetail(a: RecentAccount): ReactNode {
           { label: "Creative", value: a.creative ?? "—", mono: !!a.creative },
           { label: "Finished the tour", value: a.flags.tourDone ? "yes" : "no" },
           { label: "AI connected", value: a.flags.ai ? "yes" : "no" },
+          ...(a.flags.ai
+            ? [
+                { label: "Brought over what it knows", value: a.setup.broughtOver ? "yes" : "no" },
+                { label: "Saves on its own", value: a.setup.saidSaved ? `said yes: ${a.setup.apps.join(", ")}${a.setup.savedSince ? " · it has saved since" : " · nothing saved since"}` : a.setup.openedRule ? "opened the step, didn't confirm" : "not set up" },
+              ]
+            : []),
         ]}
       />
       <div>
@@ -401,6 +407,13 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
 
         <Details label="In the app, every account" hint={app ? count(t.accounts, "account") : "not connected"}>
           {app ? <Steps steps={d.app} /> : <p className="text-[13px] text-ui-muted">App database not connected.</p>}
+        </Details>
+
+        <Details
+          label="After connecting an AI"
+          hint={app ? `${fmtOf(d.aiSetup.find((s) => s.label === "Said it's saved")?.n ?? 0, d.aiSetup[0]?.n ?? 0)} set it to save on its own` : "not connected"}
+        >
+          {app ? <Steps steps={d.aiSetup} /> : <p className="text-[13px] text-ui-muted">App database not connected.</p>}
         </Details>
 
         <Details label="How these numbers are counted">
