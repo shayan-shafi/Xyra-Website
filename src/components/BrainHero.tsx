@@ -2,8 +2,8 @@
 
 // ─── BrainHero ───────────────────────────────────────────────────────────────
 // The top of the page (2026-12-16, Cole): the brain, edge to edge, filling from
-// the apps you already use (hero/HeroBrain), four words and one button. No
-// other copy on purpose.
+// the apps you already use (hero/HeroBrain), four words, one button and who
+// backs it. No other copy on purpose.
 //
 // The words are plain HTML with no entrance animation: the old hero started
 // them see-through and waited for the page's code, so on a phone the headline
@@ -27,23 +27,36 @@ const MUTED = "text-[#5f5e5b]";
 const PILL = "pointer-events-auto inline-flex h-[54px] items-center justify-center gap-3 rounded-full bg-[#111] px-8 text-[17px] font-medium text-white transition-colors hover:bg-black/80";
 
 const NAV = [
-  { label: "what's new", href: "/whats-new", button: "whats_new", phone: false },
-  { label: "docs", href: "/docs", button: "docs", phone: false },
-  { label: "pricing", href: "#pricing", button: "pricing", phone: true },
-  { label: "sign in", href: SIGN_IN_URL, button: "sign in", phone: true },
+  { label: "what's new", href: "/whats-new", button: "whats_new", show: "hidden lg:inline" },
+  { label: "docs", href: "/docs", button: "docs", show: "hidden md:inline" },
+  { label: "pricing", href: "#pricing", button: "pricing", show: "hidden sm:inline" },
+  { label: "sign in", href: SIGN_IN_URL, button: "sign in", show: "" },
 ];
 
 function Nav() {
   return (
     <div className="relative z-[70] flex h-16 w-full items-center justify-between px-5 sm:px-10">
-      <span className="font-[family-name:var(--font-playfair)] text-[30px] font-medium leading-none tracking-tight">xyra</span>
-      <nav className="flex items-center gap-6 text-[15px]">
+      <div className="flex items-center gap-3 sm:gap-4">
+        <span className="font-[family-name:var(--font-playfair)] text-[30px] font-medium leading-none tracking-tight">xyra</span>
+        <a
+          href="https://notyet.vc"
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-black/10 bg-white/70 px-2.5 py-1.5 text-[12px] transition-colors hover:border-black/30 sm:gap-2 sm:px-3 sm:text-[14px]"
+        >
+          <span className={MUTED}>backed by</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/assets/logos/not-yet-ventures.png" alt="" width={18} height={18} className="h-4 w-4 sm:h-[18px] sm:w-[18px]" />
+          not yet ventures
+        </a>
+      </div>
+      <nav className="flex items-center gap-6 whitespace-nowrap text-[15px]">
         {NAV.map((l) => (
           <a
             key={l.label}
             href={l.href}
             onClick={() => track("cta_click", { cta_location: "hero_nav", button_label: l.button })}
-            className={`py-2.5 ${l.phone ? "" : "hidden sm:inline"} ${MUTED} transition-colors hover:text-[#141414]`}
+            className={`py-2.5 ${l.show} ${MUTED} transition-colors hover:text-[#141414]`}
           >
             {l.label}
           </a>
