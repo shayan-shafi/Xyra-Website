@@ -13,9 +13,12 @@
 // sideways to fill whatever screen it's on (the globes stay round), and the
 // specks and labels are drawn on a flat canvas over the 3D one.
 //
+// An invite page (InviteHero) passes `start`: the center is then the way in, a
+// real button that rides on the center globe.
+//
 // Draws only while on screen. Reduced motion: opens finished, holds still.
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { track } from "@/lib/analytics";
 import { isWebGLAvailable } from "@/lib/webgl";
@@ -68,7 +71,14 @@ export function Mark({ k, size }: { k: SourceKey; size: number }) {
   );
 }
 
-export default function HeroBrain() {
+export default function HeroBrain({ where = "hero_brain", start }: {
+  /** cta_location for taps on nodes and logos. */
+  where?: string;
+  /** Makes the center the button that starts (it's drawn bigger to hold the words). */
+  start?: { label: string; children: ReactNode; onStart: () => void };
+}) {
+  const center = useRef<HTMLButtonElement>(null);
+  const hasStart = !!start;
   const box = useRef<HTMLDivElement>(null);
   const world = useRef<HTMLDivElement>(null);
   const flat = useRef<HTMLCanvasElement>(null);
@@ -114,7 +124,7 @@ export default function HeroBrain() {
     // a shelf is as big as what it holds, its pages included
     const shelfSize = (f: File) => 0.27 + 0.028 * Math.min(9, memoriesIn(f).length);
     const placed = layoutWorld({ categories: AREAS.map((a) => ({ moons: (a.inside ?? []).map((s) => ({ size: shelfSize(s), pages: s.inside?.length ?? 0 })) })) });
-    const you = add("you", "you", null, { x: 0, y: 0, z: 0 }, NODE_SIZE.nucleus, "chatgpt", []);
+    const you = add("you", "you", null, { x: 0, y: 0, z: 0 }, NODE_SIZE.nucleus * (hasStart ? (phone ? 1.25 : 1.4) : 1), "chatgpt", []);
     AREAS.forEach((a, i) => {
       const spot = placed.categories[i];
       const area = add("area", a.label, you, spot.at, NODE_SIZE.category * 1.1, memoriesIn(a)[0][1], []);
@@ -211,6 +221,7 @@ export default function HeroBrain() {
       const x = Math.max(8 + wide / 2, Math.min(W - 8 - wide / 2, n.sx)), y = n.sy + n.sr + 20;
       if (n.sx < 20 || n.sx > W - 20 || y > H * 0.9 || bits.some((b) => Math.abs(b.node.sx - x) < wide * 1.2 && Math.abs(b.node.sy + b.node.sr + 20 - y) < tall)) return;
       if (SOURCES.some((k) => Math.abs((small ? SPOTS[k.key][0] : SPOTS[k.key][2]) * W - x) < wide / 2 + (small ? 34 : 44) && Math.abs((small ? SPOTS[k.key][1] : SPOTS[k.key][3]) * H - y) < (small ? 56 : 66))) return;
+      if (hasStart && Math.abs(x - you.sx) < wide / 2 + you.sr + 12 && Math.abs(y + 14 - you.sy) < you.sr + 30) return; // never over the start button
       bits.push({ node: n, text, from, t0: clock });
       said.push(text);
       if (said.length > 30) said.shift();
@@ -291,6 +302,11 @@ export default function HeroBrain() {
         n.sx = (p.x * 0.5 + 0.5) * W;
         n.sy = (-p.y * 0.5 + 0.5) * H;
         n.sr = (n.r * perUnit) / Math.max(0.1, n.depth);
+      }
+      if (center.current) {
+        const s = center.current.style;
+        s.transform = `translate(${you.sx - you.sr}px, ${you.sy - you.sr}px)`;
+        s.width = s.height = s.fontSize = `${you.sr * 2}px`;
       }
       if (!still && now > builtAt && now > nextTrickle) {
         nextTrickle = now + 420; // it never stops filling
@@ -382,7 +398,7 @@ export default function HeroBrain() {
         const list = current.memories.length ? current.memories : nodes.filter((x) => x.parent === current).map((x): Memory => ["", x.from]);
         list.forEach((m, i) => swarm(m[1], current!, clock + FLIGHT + 200 + i * 160, 6));
       }
-      if (current) track("cta_click", { cta_location: "hero_brain", button_label: `node ${current.label.toLowerCase()}` });
+      if (current) track("cta_click", { cta_location: where, button_label: `node ${current.label.toLowerCase()}` });
     };
     const nodeAt = (e: PointerEvent) => {
       const r = host.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
@@ -433,7 +449,7 @@ export default function HeroBrain() {
         lit = k;
         litUntil = clock + 4200;
         if (!still) nodes.filter((n) => n.from === k && n.kind !== "area" && n.mesh.visible).forEach((n, i) => swarm(k, n, clock + FLIGHT + 260 + i * 90, 7));
-        track("cta_click", { cta_location: "hero_brain", button_label: `source ${k}` });
+        track("cta_click", { cta_location: where, button_label: `source ${k}` });
       },
     };
 
@@ -473,13 +489,19 @@ export default function HeroBrain() {
       renderer.dispose();
       renderer.domElement.remove();
     };
-  }, []);
+  }, [where, hasStart]);
 
   return (
     <div ref={box} className="absolute inset-0 select-none">
       <div ref={world} className="hero-brain-world absolute inset-0" style={{ touchAction: "pan-y" }}>
         <canvas ref={flat} aria-hidden className="pointer-events-none absolute inset-0 h-full w-full" />
       </div>
+
+      {start && (
+        <button ref={center} type="button" aria-label={start.label} onClick={start.onStart} className="hero-brain-start absolute left-0 top-0 z-10 h-0 w-0 rounded-full text-white">
+          {start.children}
+        </button>
+      )}
 
       {SOURCES.map((s) => {
         const [x, y, wx, wy] = SPOTS[s.key];
