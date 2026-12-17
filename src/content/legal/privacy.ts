@@ -6,7 +6,7 @@
 // on 2026-11-06) — change the code and this
 // together. Google's OAuth review reads §3 and §4 line by line.
 
-export const PRIVACY_UPDATED = "14 December 2026";
+export const PRIVACY_UPDATED = "17 December 2026";
 
 export const PRIVACY_MD = `
 ## The short version
@@ -93,9 +93,9 @@ Today you can connect **Google Calendar**, **Granola**, **Wispr Flow**, **Apple 
 - up to three memories about you from each meeting, such as who someone is or what you are working on;
 - the things you said you would do, from meetings in the last three days, added to your To-Do list.
 
-All of these can be seen, edited, or deleted in the app. The summaries and notes themselves are not saved.
+Xyra also saves each meeting it keeps as a note on that Meetings shelf: Granola's summary and your notes, word for word, so you can open the meeting itself. Test recordings and meetings with nothing in them are not kept. All of these can be seen, edited, or deleted in the app.
 
-**What we store:** your Granola access is stored encrypted (see §9), along with which meetings Xyra has already read (so it never reads one twice), and on each to-do it adds, the meeting it came from. Nothing else from Granola is saved.
+**What we store:** your Granola access is stored encrypted (see §9), along with which meetings Xyra has already read (so it never reads one twice), the meeting notes described above, and on each to-do it adds, the meeting it came from. Nothing else from Granola is saved.
 
 ### Wispr Flow
 
@@ -103,9 +103,9 @@ All of these can be seen, edited, or deleted in the app. The summaries and notes
 
 **What we read, and why:** Xyra reads the list of your Notetaker meetings (title and date), and for each new meeting, its summary, your notes, its action items, and who was there. It reads the last 30 days when you first connect, then checks for new meetings about every 30 minutes. Wispr may send a meeting's transcript along with its notes; **Xyra throws the transcript away as soon as it arrives. It is never saved and never sent to OpenAI.** The summaries and notes are sent to OpenAI (see §5) to write the same three things as for Granola: one dated line per meeting on your Meetings shelf, up to three memories about you from each meeting, and the things you said you would do, from meetings in the last three days, on your To-Do list. If Granola and Wispr Flow both recorded the same meeting, Xyra tries to write it up only once.
 
-All of these can be seen, edited, or deleted in the app. The summaries and notes themselves are not saved.
+As with Granola, Xyra saves each meeting it keeps as a note on your Meetings shelf: the summary, your notes and the action items, word for word. The transcript is never part of it. All of these can be seen, edited, or deleted in the app.
 
-**What we store:** your Wispr Flow access is stored encrypted (see §9), along with which meetings Xyra has already read, and on each to-do it adds, the meeting it came from. Nothing else from Wispr Flow is saved.
+**What we store:** your Wispr Flow access is stored encrypted (see §9), along with which meetings Xyra has already read, the meeting notes described above, and on each to-do it adds, the meeting it came from. Nothing else from Wispr Flow is saved.
 
 ### AI apps you connect
 
@@ -118,7 +118,7 @@ You can let an AI app you already use, such as **Claude**, **ChatGPT**, **Gemini
 **What we store:** the app's name, when it was last used, and the log of changes it made. Tokens for coding agents are stored only as a one way hash. Disconnect any app in Settings → agents, and it can no longer read anything.
 
 ### Disconnecting
-Disconnecting deletes your stored access, so Xyra can no longer read your calendar, your Granola notes, or your Wispr Flow meetings. Disconnecting Apple Health stops your iPhone from reading Health; to also withdraw the permission, turn Xyra off in the Health app. Disconnecting Apple Calendar stops your iPhone from reading your calendars and deletes the events it saved to our servers; to also withdraw the permission, turn off Calendars for Xyra in your iPhone's Settings. Memories, meeting lines, to-dos, daily health summaries, and nights Xyra already wrote stay until you delete them. To also withdraw the permission on Google's side, remove Xyra at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
+Disconnecting deletes your stored access, so Xyra can no longer read your calendar, your Granola notes, or your Wispr Flow meetings. Disconnecting Apple Health stops your iPhone from reading Health; to also withdraw the permission, turn Xyra off in the Health app. Disconnecting Apple Calendar stops your iPhone from reading your calendars and deletes the events it saved to our servers; to also withdraw the permission, turn off Calendars for Xyra in your iPhone's Settings. Memories, meeting lines, meeting notes, to-dos, daily health summaries, and nights Xyra already wrote stay until you delete them. To also withdraw the permission on Google's side, remove Xyra at [myaccount.google.com/permissions](https://myaccount.google.com/permissions).
 
 ### Apple Health
 
