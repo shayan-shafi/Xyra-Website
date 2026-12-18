@@ -148,7 +148,7 @@ export default function StartButton({
   );
 }
 
-function HandoffSheet({ from, location, onClose }: { from: string; location: string; onClose: () => void }) {
+export function HandoffSheet({ from, location, onClose, ...form }: { from: string; location: string; onClose: () => void } & Pick<Parameters<typeof HandoffForm>[0], "invite" | "intro" | "submitLabel" | "sans">) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -180,7 +180,7 @@ function HandoffSheet({ from, location, onClose }: { from: string; location: str
         transition={{ type: "spring", damping: 32, stiffness: 320 }}
       >
         <div className="mx-auto mb-5 h-1 w-10 rounded-full bg-black/15" />
-        <HandoffForm from={from} location={location} onDone={onClose} autoFocus />
+        <HandoffForm from={from} location={location} onDone={onClose} autoFocus {...form} />
       </motion.div>
     </motion.div>
   );

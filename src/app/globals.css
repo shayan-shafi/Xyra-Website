@@ -247,13 +247,24 @@ body.antialiased {
 @media (min-width: 768px) {
   .hero-brain-app {
     left: calc(var(--wx) * var(--hero-now, 1));
-    top: var(--wy);
+    /* TOP_FLOOR in HeroBrain: on a short screen the top two stay out of the words */
+    top: max(var(--wy), 180px);
   }
 }
 /* a globe flying past in a close-up fades out before it reaches the headline */
 .hero-brain-world {
   -webkit-mask-image: linear-gradient(to bottom, transparent 210px, #000 290px);
   mask-image: linear-gradient(to bottom, transparent 210px, #000 290px);
+}
+/* the invite page on a phone on its side: the brain fits the screen, its middle (the start button) under the words */
+@media (max-height: 500px) and (pointer: coarse) {
+  .invite-hero {
+    min-height: 0;
+  }
+  .invite-hero .hero-brain-world {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 130px, #000 180px);
+    mask-image: linear-gradient(to bottom, transparent 130px, #000 180px);
+  }
 }
 /* a file is open (HeroBrainFile): the words and the logos make room for it */
 .hero-brain-app {
@@ -285,6 +296,39 @@ body.antialiased {
     mask-image: none;
   }
 }
+/* the center as the start button (InviteHero): font-size is the globe's width, so the words scale with it */
+.hero-brain-start::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 9999px;
+  border: 2px solid #000;
+  animation: heroBrainPing 2.6s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+.hero-brain-start > span {
+  transition: transform 0.2s;
+}
+.hero-brain-start:hover > span {
+  transform: scale(1.06);
+}
+.hero-brain-start:focus-visible {
+  outline: 3px solid #4285f4;
+  outline-offset: 4px;
+}
+[data-open] .hero-brain-start {
+  visibility: hidden;
+}
+@keyframes heroBrainPing {
+  from {
+    opacity: 0.45;
+    transform: scale(1);
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(1.5);
+  }
+}
 @keyframes heroBrainIn {
   from {
     opacity: 0;
@@ -301,7 +345,8 @@ body.antialiased {
 @media (prefers-reduced-motion: reduce) {
   .hero-brain-in,
   .hero-brain-line,
-  .hero-brain-file {
+  .hero-brain-file,
+  .hero-brain-start::before {
     animation: none;
   }
 }
