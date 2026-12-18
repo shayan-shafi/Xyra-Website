@@ -247,13 +247,24 @@ body.antialiased {
 @media (min-width: 768px) {
   .hero-brain-app {
     left: calc(var(--wx) * var(--hero-now, 1));
-    top: var(--wy);
+    /* TOP_FLOOR in HeroBrain: on a short screen the top two stay out of the words */
+    top: max(var(--wy), 180px);
   }
 }
 /* a globe flying past in a close-up fades out before it reaches the headline */
 .hero-brain-world {
   -webkit-mask-image: linear-gradient(to bottom, transparent 210px, #000 290px);
   mask-image: linear-gradient(to bottom, transparent 210px, #000 290px);
+}
+/* the invite page on a phone on its side: the brain fits the screen, its middle (the start button) under the words */
+@media (max-height: 500px) and (pointer: coarse) {
+  .invite-hero {
+    min-height: 0;
+  }
+  .invite-hero .hero-brain-world {
+    -webkit-mask-image: linear-gradient(to bottom, transparent 130px, #000 180px);
+    mask-image: linear-gradient(to bottom, transparent 130px, #000 180px);
+  }
 }
 /* a file is open (HeroBrainFile): the words and the logos make room for it */
 .hero-brain-app {

@@ -58,6 +58,9 @@ const SPOTS: Record<SourceKey, [number, number, number, number]> = {
   wispr: [0.5, 0.955, 0.5, 0.94],
 };
 
+// a short screen (a phone on its side) would lift the top two up into the words: they stop here (globals.css says the same)
+const TOP_FLOOR = 180;
+
 const clamp = (x: number) => Math.max(0, Math.min(1, x));
 const inOut = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
 const outBack = (x: number) => 1 + 2.4 * Math.pow(x - 1, 3) + 1.4 * Math.pow(x - 1, 2);
@@ -173,10 +176,16 @@ export default function HeroBrain({ where = "hero_brain", start }: {
     }
 
     // ── size, stretch, where the middle is ────────────────────────────────
+    /** Where a logo sits on screen right now (matches .hero-brain-app in globals.css). */
+    const spotAt = (k: SourceKey, w = W): [number, number] => {
+      const s = SPOTS[k];
+      return small ? [s[0] * w, s[1] * H] : [s[2] * w, Math.max(s[3] * H, TOP_FLOOR)];
+    };
     let W = 1, H = 1, small = false, stretch = 1, pitch = 0.46, restDist = 21, panel = 0, opened = 0; // opened: 0 → 1 as a file comes in
     /** The world's middle: below the headline; left of an open file; above it on a phone. */
     const place = () => {
-      const lift = small ? 0.165 - 0.39 * opened : 0.1;
+      // a phone on its side: the words take most of the height, so the middle sits lower
+      const lift = small ? 0.165 - 0.39 * opened : H < 500 ? 0.2 : 0.1;
       camera.setViewOffset(W, H, (panel / 2) * opened, -H * lift, W, H);
       camera.updateProjectionMatrix();
     };
@@ -220,7 +229,7 @@ export default function HeroBrain({ where = "hero_brain", start }: {
       const wide = text.length * (small ? 6.6 : 7.4) + 34, tall = small ? 40 : 46;
       const x = Math.max(8 + wide / 2, Math.min(W - 8 - wide / 2, n.sx)), y = n.sy + n.sr + 20;
       if (n.sx < 20 || n.sx > W - 20 || y > H * 0.9 || bits.some((b) => Math.abs(b.node.sx - x) < wide * 1.2 && Math.abs(b.node.sy + b.node.sr + 20 - y) < tall)) return;
-      if (SOURCES.some((k) => Math.abs((small ? SPOTS[k.key][0] : SPOTS[k.key][2]) * W - x) < wide / 2 + (small ? 34 : 44) && Math.abs((small ? SPOTS[k.key][1] : SPOTS[k.key][3]) * H - y) < (small ? 56 : 66))) return;
+      if (SOURCES.some((k) => { const [lx, ly] = spotAt(k.key); return Math.abs(lx - x) < wide / 2 + (small ? 34 : 44) && Math.abs(ly - y) < (small ? 56 : 66); })) return;
       if (hasStart && Math.abs(x - you.sx) < wide / 2 + you.sr + 12 && Math.abs(y + 14 - you.sy) < you.sr + 30) return; // never over the start button
       bits.push({ node: n, text, from, t0: clock });
       said.push(text);
@@ -317,8 +326,8 @@ export default function HeroBrain({ where = "hero_brain", start }: {
         const s = specks[i], q = (now - s.t0) / s.ms;
         if (q <= 0) continue;
         if (q >= 1) { s.to.pulse = now; specks.splice(i, 1); say(s); continue; }
-        const spot = SPOTS[s.from];
-        const x0 = (small ? spot[0] : spot[2]) * (W - panel * opened) + s.jx, y0 = (small ? spot[1] : spot[3]) * H + s.jy;
+        const [sx0, sy0] = spotAt(s.from, W - panel * opened);
+        const x0 = sx0 + s.jx, y0 = sy0 + s.jy;
         const dx = s.to.sx - x0, dy = s.to.sy - y0;
         const mx = x0 + dx * 0.45 - dy * s.bend, my = y0 + dy * 0.45 + dx * s.bend;
         const at = (v: number) => { const e = inOut(clamp(v)), u = 1 - e; return [u * u * x0 + 2 * u * e * mx + e * e * s.to.sx, u * u * y0 + 2 * u * e * my + e * e * s.to.sy]; };
@@ -344,7 +353,7 @@ export default function HeroBrain({ where = "hero_brain", start }: {
         const y = b.node.sy + b.node.sr + 7 + 5 * (1 - clamp(q * 8));
         // a node still growing can carry it under a logo: it slides off to the side
         for (const k of SOURCES) {
-          const s = SPOTS[k.key], lx = (small ? s[0] : s[2]) * W, ly = (small ? s[1] : s[3]) * H, r = small ? 30 : 38;
+          const [lx, ly] = spotAt(k.key), r = small ? 30 : 38;
           if (y + h < ly - r || y > ly + r || x + w < lx - r || x > lx + r) continue;
           x = lx > W * 0.7 || (lx > W * 0.3 && b.node.sx < lx) ? lx - r - w : lx + r;
         }

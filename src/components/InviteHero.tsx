@@ -96,7 +96,7 @@ export default function InviteHero({ code, title, line, note, qr = false, phoneA
         </div>
 
         <div className="hero-brain-words pointer-events-none relative z-10 flex flex-col items-center px-5 text-center">
-          <h1 className="max-w-[18ch] text-balance text-[40px] font-medium leading-[0.98] tracking-[-0.045em] md:max-w-none md:text-[clamp(44px,5vw,76px)]">{title}</h1>
+          <h1 className="max-w-[18ch] text-balance text-[40px] font-medium leading-[0.98] max-[359px]:text-[34px] tracking-[-0.045em] md:max-w-none md:text-[clamp(44px,5vw,76px)]">{title}</h1>
           <p className={`mt-3 max-w-[34ch] text-balance text-[16px] leading-snug md:max-w-none md:text-[18px] ${MUTED}`}>{line}</p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-x-5 gap-y-2 md:mt-5">
             {phone ? (
