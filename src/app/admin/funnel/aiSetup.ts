@@ -10,6 +10,12 @@ export type AgentWrite = { created_at: string; agent_name: string | null; import
 export type AiSetup = {
   /** An import landed (agent_events), or they pressed the button. */
   broughtOver: boolean;
+  /** Pressed "bring over what it knows" (the app copied the import message). */
+  importPressed: boolean;
+  /** Their AI actually ran the import: memories came in marked as an import. */
+  importRan: boolean;
+  /** Memories that came in through imports. */
+  imported: number;
   openedRule: boolean;
   saidSaved: boolean;
   /** The AI they set up saved something, outside an import, after they said so. */
@@ -20,12 +26,13 @@ export type AiSetup = {
 const KEY = /^ai_setup_(claude|chatgpt|gemini|perplexity|grok|muse)$/;
 
 export function aiSetupOf(meta: Record<string, unknown> | null | undefined, writes: AgentWrite[]): AiSetup {
-  const out: AiSetup = { broughtOver: writes.some((w) => !!w.import_id), openedRule: false, saidSaved: false, savedSince: false, apps: [] };
+  const imported = writes.filter((w) => !!w.import_id).length;
+  const out: AiSetup = { broughtOver: imported > 0, importPressed: false, importRan: imported > 0, imported, openedRule: false, saidSaved: false, savedSince: false, apps: [] };
   for (const [k, raw] of Object.entries(meta ?? {})) {
     const app = KEY.exec(k)?.[1];
     if (!app || !raw || typeof raw !== "object") continue;
     const v = raw as Record<string, unknown>;
-    if (typeof v.import === "string") out.broughtOver = true;
+    if (typeof v.import === "string") out.broughtOver = out.importPressed = true;
     const done = typeof v.done === "string" ? Date.parse(v.done) : NaN;
     if (typeof v.opened === "string" || !Number.isNaN(done)) out.openedRule = true;
     if (Number.isNaN(done)) continue;

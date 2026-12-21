@@ -33,7 +33,7 @@ import {
 } from "../_ui";
 import { relChange } from "../analytics/metrics";
 import { DIRECT_INFO, UNKNOWN_INFO } from "../analytics/sources";
-import type { AutoSave, AutoSaveStage, CreativeRow, DropoffStopKey, FunnelData, RecentAccount, Source, StartDropoff, Step } from "./data";
+import type { AutoSave, AutoSaveStage, CreativeRow, ImportStage, DropoffStopKey, FunnelData, RecentAccount, Source, StartDropoff, Step } from "./data";
 import { FunnelSwitch } from "./FunnelSwitch";
 import { FUNNEL_RULES, PENDING_NOTE, funnelActions, siteOnly, type PathFunnel, type PathKey } from "./steps";
 
@@ -270,16 +270,30 @@ const AUTO_STAGE: Record<AutoSaveStage, { label: string; hint: string; short: st
   working: { label: "Working: their AI has saved on its own", hint: "Their AI saved something outside an import after they said it's set up.", short: "working", tone: "good" },
 };
 const AUTO_ORDER: AutoSaveStage[] = ["not_opened", "opened", "said", "working"];
+const IMPORT_STAGE: Record<ImportStage, { label: string; hint: string; short: string; tone: Tone }> = {
+  not_pressed: { label: "Never pressed \"bring over what it knows\"", hint: "Connected an AI, never started the import. Their brain starts empty.", short: "not started", tone: "warn" },
+  pressed: { label: "Pressed it, the import never ran", hint: "The app copied the import message; nothing came in, so they never pasted it into their AI or it didn't send.", short: "pressed, nothing came in", tone: "warn" },
+  ran: { label: "Import ran: their memories came in", hint: "Their AI sent memories marked as an import.", short: "ran", tone: "good" },
+};
+const IMPORT_ORDER: ImportStage[] = ["not_pressed", "pressed", "ran"];
 const APP_NAME: Record<string, string> = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini", perplexity: "Perplexity", grok: "Grok", muse: "Muse" };
 
 function AutoSaveSection({ a }: { a: AutoSave }) {
   const since = fmtDate(a.since);
   const byStage = (k: AutoSaveStage) => a.people.filter((p) => p.stage === k).length;
   const stageCols: Column[] = [
-    { key: "stage", header: "Where they are", sortable: false },
+    { key: "stage", header: "Making it automatic", sortable: false },
     { key: "n", header: "People", numeric: true, sortable: true },
     { key: "share", header: "Of those who connected", numeric: true, sortable: true, hideBelow: "sm" },
   ];
+  const importCols: Column[] = stageCols.map((c) => (c.key === "stage" ? { ...c, header: "Bringing over what it knows" } : c));
+  const byImport = (k: ImportStage) => a.people.filter((p) => p.importStage === k).length;
+  const importRows: Row[] = IMPORT_ORDER.map((k, i) => ({
+    id: `import-${k}`,
+    muted: byImport(k) === 0,
+    cells: { stage: <CellStack primary={IMPORT_STAGE[k].label} secondary={IMPORT_STAGE[k].hint} />, n: fmtInt(byImport(k)), share: rate(byImport(k), a.connected) },
+    sort: { stage: i, n: byImport(k), share: byImport(k) },
+  }));
   const stageRows: Row[] = AUTO_ORDER.map((k, i) => ({
     id: k,
     muted: byStage(k) === 0,
@@ -290,6 +304,7 @@ function AutoSaveSection({ a }: { a: AutoSave }) {
     { key: "when", header: "Connected", sortable: true },
     { key: "who", header: "Account", sortable: true },
     { key: "ai", header: "AI", sortable: true, hideBelow: "sm" },
+    { key: "import", header: "Import", sortable: true },
     { key: "stage", header: "Made it automatic?", sortable: true },
   ];
   const peopleRows: Row[] = a.people.map((p) => ({
@@ -299,23 +314,25 @@ function AutoSaveSection({ a }: { a: AutoSave }) {
       when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDateTime(p.connectedAt)}</span>,
       who: <CellStack primary={p.email || p.id.slice(0, 8)} secondary={p.name ?? undefined} />,
       ai: p.apps.length ? p.apps.map((x) => APP_NAME[x] ?? x).join(", ") : "—",
+      import: <Pill tone={IMPORT_STAGE[p.importStage].tone}>{p.importStage === "ran" ? `ran · ${fmtInt(p.imported)} ${p.imported === 1 ? "memory" : "memories"}` : IMPORT_STAGE[p.importStage].short}</Pill>,
       stage: <Pill tone={AUTO_STAGE[p.stage].tone}>{AUTO_STAGE[p.stage].short}</Pill>,
     },
-    sort: { when: p.connectedAt, who: p.email, ai: p.apps.join(","), stage: AUTO_ORDER.indexOf(p.stage) },
+    sort: { when: p.connectedAt, who: p.email, ai: p.apps.join(","), import: IMPORT_ORDER.indexOf(p.importStage) * 1e6 + p.imported, stage: AUTO_ORDER.indexOf(p.stage) },
   }));
   const notYet = a.connected - a.said;
 
   return (
     <Section
       id="auto-save"
-      title="Connected an AI → made it automatic"
+      title="Connected an AI → ran the import → made it automatic"
       aside={`AIs connected since ${since}`}
       info={`Accounts from this period whose first AI connection is on or after ${since}, when the app started recording the "make it automatic" step. "Made it automatic" is their word (xyra can't see an AI's settings); "Working" is proof: that AI saved something on its own afterwards.`}
     >
       <Stack>
         <KpiRow>
           <KpiTile label="Connected an AI" value={fmtInt(a.connected)} foot={`since ${since}`} />
-          <KpiTile label="Made it automatic" value={fmtInt(a.said)} foot={`${rate(a.said, a.connected)} of those who connected`} attention={notYet > 0} />
+          <KpiTile label="Ran the import" value={fmtInt(a.importRan)} foot={`${rate(a.importRan, a.connected)} · ${fmtInt(a.importPressed)} pressed it`} attention={a.importRan < a.connected} />
+          <KpiTile label="Made it automatic" value={fmtInt(a.said)} foot={`${rate(a.said, a.connected)} of those who connected`} attention={notYet > 0 && a.importRan === a.connected} />
           <KpiTile label="Working on its own" value={fmtInt(a.working)} foot={`${rate(a.working, a.connected)} of those who connected`} />
         </KpiRow>
         {a.connected === 0 ? (
@@ -323,17 +340,20 @@ function AutoSaveSection({ a }: { a: AutoSave }) {
         ) : (
           <>
             <p className="text-[14px] text-ui-fg-2">
-              {fmtInt(a.connected)} {a.connected === 1 ? "account" : "accounts"} connected an AI. {fmtInt(a.said)} made it automatic
+              {fmtInt(a.connected)} {a.connected === 1 ? "account" : "accounts"} connected an AI. {fmtInt(a.importRan)} ran the import ({fmtInt(a.importPressed)} pressed the button). {fmtInt(a.said)} made it automatic
               {a.said > 0 ? ` and ${fmtInt(a.working)} of those AIs have saved on their own since` : ""};{" "}
               <b className="text-ui-fg">{fmtInt(notYet)} still have an AI that only saves when asked</b>.
             </p>
+            <div className="-mx-4 sm:-mx-5">
+              <DataTable columns={importCols} rows={importRows} caption="Where people are on bringing over what their AI knows" />
+            </div>
             <div className="-mx-4 sm:-mx-5">
               <DataTable columns={stageCols} rows={stageRows} caption="Where people are on making their AI automatic" />
             </div>
             <div>
               <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Who connected an AI</h3>
               <div className="-mx-4 sm:-mx-5">
-                <DataTable columns={peopleCols} rows={peopleRows} defaultSort={{ key: "when", dir: "desc" }} limit={8} caption="Accounts that connected an AI, and whether they made it automatic" />
+                <DataTable columns={peopleCols} rows={peopleRows} defaultSort={{ key: "when", dir: "desc" }} limit={8} caption="Accounts that connected an AI, whether the import ran, and whether they made it automatic" />
               </div>
             </div>
           </>

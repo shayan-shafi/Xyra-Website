@@ -180,15 +180,20 @@ export type StartDropoff = {
 // AI connection is on or after AI_SETUP_SINCE, when the app started recording
 // the step, so older connections don't drag the share down.
 export type AutoSaveStage = "not_opened" | "opened" | "said" | "working";
+export type ImportStage = "not_pressed" | "pressed" | "ran";
 
 export type AutoSave = {
   since: string;
   connected: number;
+  /** Pressed "bring over what it knows". */
+  importPressed: number;
+  /** Their AI actually ran it: memories came in marked as an import. */
+  importRan: number;
   opened: number;
   said: number;
   working: number;
   /** Newest connection first. */
-  people: { id: string; email: string; name: string | null; internal: boolean; connectedAt: string; stage: AutoSaveStage; apps: string[] }[];
+  people: { id: string; email: string; name: string | null; internal: boolean; connectedAt: string; stage: AutoSaveStage; importStage: ImportStage; imported: number; apps: string[] }[];
 };
 
 const SETUP_KEY = /^ai_setup_(claude|chatgpt|gemini|perplexity|grok|muse)$/;
@@ -527,12 +532,15 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       const stage: AutoSaveStage = st.savedSince ? "working" : st.saidSaved ? "said" : st.openedRule ? "opened" : "not_opened";
       const meta = u.user_metadata ?? {};
       const name = typeof meta.full_name === "string" ? meta.full_name : typeof meta.name === "string" ? meta.name : null;
-      return { id: u.id, email: u.email ?? "", name, internal: u.internal, connectedAt: tokenAt.get(u.id)!, stage, apps: st.apps.length ? st.apps : setupApps(meta) };
+      const importStage: ImportStage = st.importRan ? "ran" : st.importPressed ? "pressed" : "not_pressed";
+      return { id: u.id, email: u.email ?? "", name, internal: u.internal, connectedAt: tokenAt.get(u.id)!, stage, importStage, imported: st.imported, apps: st.apps.length ? st.apps : setupApps(meta) };
     })
     .sort((x, y) => y.connectedAt.localeCompare(x.connectedAt));
   const autoSave: AutoSave = {
     since: AI_SETUP_SINCE,
     connected: autoPeople.length,
+    importPressed: autoPeople.filter((p) => p.importStage !== "not_pressed").length,
+    importRan: autoPeople.filter((p) => p.importStage === "ran").length,
     opened: autoPeople.filter((p) => p.stage !== "not_opened").length,
     said: autoPeople.filter((p) => p.stage === "said" || p.stage === "working").length,
     working: autoPeople.filter((p) => p.stage === "working").length,
@@ -661,6 +669,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       tourTimedOut: live ? tour === "timed_out" : null,
       firstAction: live ? !!v?.first_action_at : null,
       ai: r.ai,
+      importRan: setupBy.get(u.id)?.importRan ?? false,
       autoSave: setupBy.get(u.id)?.saidSaved ?? false,
       paying: r.paid,
       paywall: r.paywall,

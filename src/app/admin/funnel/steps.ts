@@ -2,8 +2,8 @@
 // imports), so `npm test` checks them in node:test.
 //
 // One funnel: Visitors → Pressed start → [phone: Email sent → Opened on a
-// laptop] → Account → Tour finished → First action → AI connected → Made it
-// automatic → Paying.
+// laptop] → Account → Tour finished → First action → AI connected → Ran the
+// import → Made it automatic → Paying.
 // Post-signup steps follow the ACCOUNTS made in the window (to wherever they
 // have got by now). Each step counts the people who reached that milestone, so
 // a step can be larger than the one before it (skipping the tour doesn't block
@@ -20,6 +20,8 @@ export type AccountFlags = {
   tourTimedOut: boolean | null;
   firstAction: boolean | null;
   ai: boolean;
+  /** Their AI ran the import ("bring over what it knows"): memories came in marked as an import. */
+  importRan?: boolean;
   /** Did the "make it automatic" step for an AI (said its rule is saved; app records from 2026-12-16). */
   autoSave?: boolean;
   paying: boolean;
@@ -78,6 +80,12 @@ export function buildPath(site: PathStep[], cohort: AccountFlags[], live: boolea
       ? { key: "first_action", label: "First action", n: n((a) => a.firstAction), info: "Made a board, memory or note, chatted, set a reminder or connected something." }
       : { key: "first_action", label: "First action", n: null, pending: true, info: `First action ${PENDING_NOTE}.` },
     { key: "ai", label: "AI connected", n: n((a) => a.ai), info: "Connected Claude, ChatGPT, Gemini, Cursor… (activated)." },
+    {
+      key: "import",
+      label: "Ran the import",
+      n: n((a) => a.importRan === true),
+      info: "Their AI actually ran \"bring over what it knows\": memories came in marked as an import. Pressing the button alone doesn't count.",
+    },
     {
       key: "auto",
       label: "Made it automatic",
@@ -149,6 +157,8 @@ export function dropText(fromKey: string, toKey: string, lost: number): string {
       return `Get ${n} new accounts to their first action`;
     case "ai":
       return `Push AI connect: ${n} accounts never connected an AI`;
+    case "import":
+      return `Get ${n} accounts to run the import`;
     case "auto":
       return `Get ${n} accounts to make their AI automatic`;
     case "paying":
