@@ -161,39 +161,26 @@ const STOP_SHORT: Record<DropoffStopKey, string> = {
   typed_no_press: "Typed, didn't press",
   pressed_no_finish: "Pressed Google/Create, didn't finish",
   error: "Got an error",
+  before_tracking: "Before Dec 16 (not recorded)",
 };
 
-/** Says, in numbers, why this section and the funnel above differ. */
+/** Pressed Start always matches the funnel; say why Made an account may not. */
 function VsFunnel({ sd }: { sd: StartDropoff }) {
   const f = sd.vsFunnel;
-  const since = fmtDate(sd.since);
-  if (f.pressed === sd.pressed && f.accounts === sd.madeAccount) {
-    return <p className="text-[13px] text-ui-muted">Same people as the funnel above: {fmtInt(f.pressed)} pressed Start, {fmtInt(f.accounts)} made an account.</p>;
-  }
+  if (f.accounts === sd.madeAccount) return null;
   const why: string[] = [];
-  if (f.pressedBefore > 0) why.push(`${fmtInt(f.pressedBefore)} of the funnel's Start presses were before ${since}, when the sign-up page started recording, so they can't be followed here`);
-  if (f.accountsNotFollowed > 0) why.push(`${fmtInt(f.accountsNotFollowed)} of the funnel's accounts aren't tied to a Start press counted here (they pressed Start before ${since}, or their sign-up wasn't linked to their visit)`);
-  if (f.accountsElsewhere > 0) why.push(`${fmtInt(f.accountsElsewhere)} ${f.accountsElsewhere === 1 ? "person" : "people"} here pressed Start but signed up through an invite or code link, which the funnel files under By origin`);
+  if (f.accountsNotFollowed > 0) why.push(`${fmtInt(f.accountsNotFollowed)} of its accounts belong to people who pressed Start before this period, or whose sign-up isn't linked to their visit`);
+  if (f.accountsElsewhere > 0) why.push(`${fmtInt(f.accountsElsewhere)} ${f.accountsElsewhere === 1 ? "person" : "people"} here pressed Start but signed up through an invite or code link, which the funnel counts under By origin`);
   return (
-    <div className="rounded-[8px] border border-ui-line bg-ui-sunken px-3 py-2 text-[13px] text-ui-fg-2">
-      <p>
-        <b className="text-ui-fg">Why this differs from the funnel above.</b> The funnel counts {fmtInt(f.pressed)} pressed Start and {fmtInt(f.accounts)} accounts in this period, as two separate tallies.
-        This section follows each person who pressed Start since {since} to see if <i>they</i> made an account: {fmtInt(sd.pressed)} pressed, {fmtInt(sd.madeAccount)} did.
-      </p>
-      {why.length > 0 && (
-        <ul className="mt-1 list-disc pl-4">
-          {why.map((w) => (
-            <li key={w}>{w}.</li>
-          ))}
-        </ul>
-      )}
-    </div>
+    <p className="text-[13px] text-ui-muted">
+      Pressed Start is the same {fmtInt(f.pressed)} people as the funnel above. Its Account step says {fmtInt(f.accounts)}, not {fmtInt(sd.madeAccount)}, because it counts every account made in the period
+      {why.length ? `: ${why.join("; ")}.` : "."}
+    </p>
   );
 }
 
-function StartDropoffSection({ sd, windowStart }: { sd: StartDropoff; windowStart: string | null }) {
+function StartDropoffSection({ sd }: { sd: StartDropoff }) {
   const since = fmtDate(sd.since);
-  const clipped = !windowStart || windowStart < sd.since;
   const stopCols: Column[] = [
     { key: "stop", header: "Where they stopped", sortable: false },
     { key: "n", header: "People", numeric: true, sortable: true },
@@ -235,8 +222,7 @@ function StartDropoffSection({ sd, windowStart }: { sd: StartDropoff; windowStar
     <Section
       id="start-no-account"
       title="Pressed Start, didn't make an account"
-      aside={clipped ? `since ${since}` : undefined}
-      info={`New people only: anyone who turned out to already have an account is left out (${fmtInt(sd.existing)} this period). Each person is followed from their first Start press to an account by their visitor id, across the phone→laptop email too. The sign-up page started recording on ${since}, so earlier presses aren't counted here.`}
+      info={`New people only: anyone who turned out to already have an account is left out (${fmtInt(sd.existing)} this period). The same people as the funnel's Pressed Start. Each is followed from their first Start press to an account by their visitor id, across the phone→laptop email too. The sign-up page started recording on ${since}, so earlier presses are in their own row: we only know they made no account.`}
     >
       <Stack>
         <KpiRow>
@@ -246,11 +232,11 @@ function StartDropoffSection({ sd, windowStart }: { sd: StartDropoff; windowStar
         </KpiRow>
         <VsFunnel sd={sd} />
         {sd.pressed === 0 ? (
-          <p className="text-[13px] text-ui-muted">Nobody new pressed Start in this period{clipped ? ` (counted from ${since})` : ""}.</p>
+          <p className="text-[13px] text-ui-muted">Nobody new pressed Start in this period.</p>
         ) : (
           <>
             <p className="text-[14px] text-ui-fg-2">
-              {fmtInt(sd.pressed)} new {sd.pressed === 1 ? "person" : "people"} pressed Start{clipped ? ` since ${since}` : ""}. {fmtInt(sd.madeAccount)} made an account;{" "}
+              {fmtInt(sd.pressed)} new {sd.pressed === 1 ? "person" : "people"} pressed Start. {fmtInt(sd.madeAccount)} made an account;{" "}
               <b className="text-ui-fg">{fmtInt(sd.noAccount)} left without one</b>
               {sd.noAccount > 0 && biggest.n > 0 ? `. The most common place they stopped: ${biggest.label.toLowerCase()} (${fmtInt(biggest.n)}).` : "."}
             </p>
@@ -561,7 +547,7 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
           );
         })()}
 
-        <StartDropoffSection sd={d.startDropoff} windowStart={d.window.startIso} />
+        <StartDropoffSection sd={d.startDropoff} />
 
         {app && <AutoSaveSection a={d.autoSave} />}
 

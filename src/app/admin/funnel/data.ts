@@ -137,7 +137,7 @@ export type FunnelData = {
 // aren't counted here.
 export const SIGNUP_TRACKED_SINCE = "2026-12-17T00:00:00.000Z";
 
-export type DropoffStopKey = "phone_no_send" | "phone_link_unused" | "laptop_never_arrived" | "page_idle" | "typed_no_press" | "pressed_no_finish" | "error";
+export type DropoffStopKey = "before_tracking" | "phone_no_send" | "phone_link_unused" | "laptop_never_arrived" | "page_idle" | "typed_no_press" | "pressed_no_finish" | "error";
 
 export const DROPOFF_STOPS: { key: DropoffStopKey; label: string; hint: string }[] = [
   { key: "phone_no_send", label: "On a phone: closed the box without sending themselves the laptop link", hint: "Start on a phone opens a box asking for their email. They left it." },
@@ -147,11 +147,12 @@ export const DROPOFF_STOPS: { key: DropoffStopKey; label: string; hint: string }
   { key: "typed_no_press", label: "Started typing, then left", hint: "Typed an email or password, never pressed Google or Create account." },
   { key: "pressed_no_finish", label: "Pressed Google or Create account, didn't finish", hint: "Most often Google: they left at Google's own screen." },
   { key: "error", label: "Got an error and gave up", hint: "The page refused them (weak password, bad email…) and they didn't try again successfully." },
+  { key: "before_tracking", label: "Pressed Start before Dec 16: can't see where they stopped", hint: "The sign-up page only started recording on Dec 16, so for earlier presses we only know they made no account." },
 ];
 
 export type StartDropoff = {
   since: string;
-  /** New people (not existing users) who pressed Start in the period, since tracking. */
+  /** New people (not existing users) who pressed Start in the period: the funnel's Pressed Start. */
   pressed: number;
   madeAccount: number;
   noAccount: number;
@@ -170,7 +171,7 @@ export type StartDropoff = {
     accountsElsewhere: number;
   };
   /** Most recent people who left, newest first. Anonymous: no email exists yet. */
-  recent: { visitor: string; at: string; device: "phone" | "laptop"; source: string; stop: DropoffStopKey; error: string | null }[];
+  recent: { visitor: string; at: string; device: "phone" | "laptop" | "unknown"; source: string; stop: DropoffStopKey; error: string | null }[];
 };
 
 // ── Connected an AI → made it automatic (2026-12-21) ───────────────────────
@@ -673,29 +674,32 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   // Existing users who pressed Start only to get back in aren't lost sign-ups.
   const pressedAny = new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped)].filter(isNew));
 
+  // Exactly the funnel's Pressed Start people (pressedAny), so the two agree:
+  // each is either made an account, or lost at one stop. Presses from before
+  // the sign-up page recorded can't be placed, so they get their own row.
   let sdExisting = 0;
   const sdMade: string[] = [];
   const sdLost: StartDropoff["recent"] = [];
-  firstPress.forEach((p, v) => {
-    if (p.at < SIGNUP_TRACKED_SINCE) return;
-    const accAt = accountAtByVisitor.get(v.toLowerCase());
+  new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped)]).forEach((v) => {
     if (!isNew(v)) {
       sdExisting++;
       return;
     }
-    if (accAt || suSuccess.has(v)) {
+    const p = firstPress.get(v);
+    if (accountAtByVisitor.has(v.toLowerCase()) || suSuccess.has(v)) {
       sdMade.push(v);
       return;
     }
     let stop: DropoffStopKey;
-    if (suError.has(v)) stop = "error";
+    if (!p || p.at < SIGNUP_TRACKED_SINCE) stop = "before_tracking";
+    else if (suError.has(v)) stop = "error";
     else if (suMethod.has(v)) stop = "pressed_no_finish";
     else if (suStart.has(v)) stop = "typed_no_press";
     else if (suView.has(v)) stop = "page_idle";
     else if (p.device === "laptop") stop = "laptop_never_arrived";
     else if (emailSent.has(v)) stop = "phone_link_unused";
     else stop = "phone_no_send";
-    sdLost.push({ visitor: v, at: p.at, device: p.device, source: visitorUntagged.get(v) ?? "direct", stop, error: suError.get(v) ?? null });
+    sdLost.push({ visitor: v, at: p?.at ?? "", device: p?.device ?? "unknown", source: visitorUntagged.get(v) ?? "direct", stop, error: suError.get(v) ?? null });
   });
   sdLost.sort((a, b) => b.at.localeCompare(a.at));
   const startDropoff: StartDropoff = {
@@ -708,14 +712,14 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       const of = sdLost.filter((x) => x.stop === s.key);
       return { ...s, n: of.length, phone: of.filter((x) => x.device === "phone").length, laptop: of.filter((x) => x.device === "laptop").length };
     }),
-    recent: sdLost.slice(0, 25),
+    recent: sdLost.filter((x) => x.at).slice(0, 25),
     vsFunnel: (() => {
       const made = new Set(sdMade.map((v) => v.toLowerCase()));
       const siteVids = new Set(siteAccounts.map((u) => u.a.visitorId?.toLowerCase()).filter((v): v is string => !!v));
       return {
         pressed: pressedAny.size,
         accounts: siteAccounts.length,
-        pressedBefore: Array.from(pressedAny).filter((v) => (firstPress.get(v)?.at ?? "") < SIGNUP_TRACKED_SINCE).length,
+        pressedBefore: sdLost.filter((x) => x.stop === "before_tracking").length,
         accountsNotFollowed: siteAccounts.filter((u) => !(u.a.visitorId && made.has(u.a.visitorId.toLowerCase()))).length,
         accountsElsewhere: Array.from(made).filter((v) => !siteVids.has(v)).length,
       };
