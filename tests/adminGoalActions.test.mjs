@@ -93,7 +93,7 @@ test("AI connected: nudge accounts a day old with no AI, with a draft email", ()
 
 test("skill and import name the step people stop at", () => {
   const g = byKey(goalActions(base()));
-  assert.deepEqual(ids(g.skill), ["skill-open", "skill-silent", "experiment-skill"]); // 6 never opened, 1 opened-not-said (<2), 2 said-not-working
+  assert.deepEqual(ids(g.skill), ["skill-open", "skill-silent", "gap-skill"]); // 6 never opened, 1 opened-not-said (<2), 2 said-not-working
   assert.equal(g.skill.actions[0].metric, "6 of 10 never opened it");
   assert.deepEqual(ids(g.import).slice(0, 2), ["import-broken", "import-offer"]);
   assert.equal(g.import.actions[1].metric, "5 of 10 never tried");
@@ -116,15 +116,15 @@ test("presses from before tracking are never named as a drop-off reason", () => 
 
 test("behind with nothing running asks for an experiment; a running one silences it", () => {
   const g = byKey(goalActions(base({ rows: [row("skill")], funnel: null })));
-  assert.deepEqual(ids(g.skill), ["experiment-skill"]);
-  assert.equal(g.skill.actions[0].href, "/admin/experiments?goal=skill");
+  assert.deepEqual(ids(g.skill), ["gap-skill", "experiment-skill"]);
+  assert.equal(g.skill.actions[1].href, "/admin/experiments?goal=skill");
   const quiet = byKey(goalActions(base({ rows: [row("skill")], funnel: null, goalsWithExperiment: ["skill"] })));
-  assert.deepEqual(ids(quiet.skill), []);
+  assert.deepEqual(ids(quiet.skill), ["gap-skill"]);
 });
 
 test("without the app database, account-side rules stay quiet (unknown, not 0)", () => {
   const g = byKey(goalActions(base({ funnel: funnel({ appConnected: false }), goalsWithExperiment: ["signup", "signup_web", "signup_mobile", "ai_connected", "skill", "import"] })));
-  for (const k of ["signup_web", "signup_mobile", "ai_connected", "skill", "import"]) assert.deepEqual(ids(g[k]), [], k);
+  for (const k of ["signup_web", "signup_mobile", "ai_connected", "skill", "import"]) assert.deepEqual(ids(g[k]).filter((id) => !id.startsWith("gap-")), [], k);
 });
 
 test("experiments: goal is kept when valid; running ones count per goal", () => {
@@ -137,4 +137,54 @@ test("experiments: goal is kept when valid; running ones count per goal", () => 
     { goal: "signup", result_pct: null, stopped: true },
     { goal: null, result_pct: null, stopped: false },
   ]), ["skill"]);
+});
+
+test("the gap in people: how many more it takes to reach the target", () => {
+  const g = byKey(goalActions(base({ rows: [row("signup", { target: 75, currentValue: 20, current: { n: 20, of: 74 } })], siteActions: [], funnel: null })));
+  const gap = g.signup.actions.find((a) => a.id === "gap-signup");
+  assert.equal(gap.text, "To hit 75%: 36 more of the 74 who pressed Start need to finish"); // ceil(55.5) − 20
+  assert.equal(gap.metric, "20 of 74");
+  // At target: no gap, no list.
+  assert.deepEqual(byKey(goalActions(base({ rows: [row("signup", { status: "on_track" })] }))).signup.actions, []);
+});
+
+test("site conversion: names the device that presses Start far less", () => {
+  const f = funnel({ devices: { phone: { visitors: 400, start: 8 }, laptop: { visitors: 200, start: 20 } } });
+  const a = byKey(goalActions(base({ funnel: f, siteActions: [] }))).site_conversion.actions.find((x) => x.id === "site-device");
+  assert.match(a.text, /^Fix the phone first screen/);
+  assert.equal(a.metric, "2% vs 10%");
+  const even = funnel({ devices: { phone: { visitors: 400, start: 36 }, laptop: { visitors: 200, start: 20 } } });
+  assert.ok(!ids(byKey(goalActions(base({ funnel: even, siteActions: [] }))).site_conversion).includes("site-device"));
+});
+
+test("outreach: warm vs cold and the best channel, from the activity log", () => {
+  const c = (sent, replies, signups) => ({ sent, replies, signups });
+  const outreach = {
+    cold: c(40, 4, 1), warm: c(10, 5, 3), unknown: c(0, 0, 0),
+    byChannel: { instagram: { cold: c(30, 2, 0), warm: c(5, 2, 1), unknown: c(0, 0, 0) }, x: { cold: c(10, 2, 1), warm: c(5, 3, 2), unknown: c(0, 0, 0) } },
+  };
+  const g = byKey(goalActions(base({ outreach }))).outreach;
+  const aud = g.actions.find((a) => a.id === "outreach-audience");
+  assert.match(aud.text, /^Work the warm list first/);
+  assert.equal(aud.metric, "30% warm vs 3% cold");
+  const ch = g.actions.find((a) => a.id === "outreach-channel");
+  assert.match(ch.text, /^Send more on X: it gets the most signups per message$/);
+  assert.equal(ch.metric, "3 of 15");
+});
+
+test("outreach pace counts from the scorecard's first day before it starts", () => {
+  const rows = [row("outreach", { kind: "count", target: 500, currentValue: 0, current: { n: 0, of: null }, status: "not_started" })];
+  const g = byKey(goalActions(base({ today: "2026-12-21", rows }))).outreach;
+  assert.match(g.actions[0].text, /^Contact 24 people a day to reach 500 by Jan 11$/); // 500 over 21 days
+});
+
+test("AI connected: names the sign-up origin that connects least", () => {
+  const byOrigin = [
+    { origin: "site", accounts: 20, tour: 10, ai: 10, paying: 0 },
+    { origin: "invite", accounts: 10, tour: 5, ai: 1, paying: 0 },
+    { origin: "unknown", accounts: 2, tour: 0, ai: 0, paying: 0 },
+  ];
+  const a = byKey(goalActions(base({ funnel: funnel({ byOrigin }) }))).ai_connected.actions.find((x) => x.id === "ai-origin");
+  assert.match(a.text, /from invites/);
+  assert.equal(a.metric, "10% vs 34%");
 });

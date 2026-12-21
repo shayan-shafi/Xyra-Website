@@ -3,13 +3,19 @@
 // and a link to where you act. Replaces the one mixed top-3 list on Analytics.
 // Pure (relative imports only), so `npm test` checks it in node:test.
 //
-// Every goal gets a list even when no data rule fires: a goal that's behind
-// with nothing running gets "log an experiment for it", so no KPI sits behind
-// target without an owner. A goal at or past its target says so and stays quiet.
+// The rules read the date range picked on Analytics (the data you're looking
+// at), so every goal has something to act on before the scorecard starts and
+// between check-ins. Status and "now" are the scorecard's once it has started;
+// before that, the range's own number against the target (`preview`).
+//
+// Every goal behind target gets, besides its data rules, the size of the gap
+// in people ("12 more of 54 need to finish sign-up") and, when nothing is being
+// tried for it, "log an experiment". A goal at or past its target stays quiet.
 
 import type { Action } from "../app/admin/_ui/ActionList";
 import type { AccountFlags } from "../app/admin/funnel/steps";
-import type { DropoffStopKey } from "../app/admin/funnel/data";
+import type { DropoffStopKey, OriginRow } from "../app/admin/funnel/data";
+import type { OutreachTotals } from "./growthActivityShared";
 import { funnelDraft } from "../app/admin/funnel/steps.ts";
 import { fmtScore, type ScoreKey, type ScoreKind, type ScoreStatus } from "./scorecard.ts";
 
@@ -29,13 +35,17 @@ export type SiteAction = Action;
 
 export type GoalInputs = {
   today: string;
+  /** The Analytics range the rules read ("Last 30 days"). */
+  rangeLabel?: string;
+  /** The scorecard hasn't started: "now" and status come from the range. */
+  preview?: boolean;
   start: string;
   endExclusive: string;
   reportOn: string;
   rows: GoalRowInput[];
   /** Analytics' own rules for the range on screen (bounce, sources…), by id. */
   siteActions: SiteAction[];
-  /** From the Funnel loader for the scorecard period. null = not readable. */
+  /** From the Funnel loader for the Analytics range. null = not readable. */
   funnel: {
     appConnected: boolean;
     stops: { key: DropoffStopKey; n: number; phone: number; laptop: number }[];
@@ -45,7 +55,13 @@ export type GoalInputs = {
     cohort: AccountFlags[];
     /** Funnel autoSave (new accounts since the app started recording setup): connected, then each setup step reached. */
     ai: { connected: number; importPressed: number; importRan: number; opened: number; said: number; working: number };
+    /** Visitors and Start presses by device. */
+    devices?: { phone: { visitors: number; start: number }; laptop: { visitors: number; start: number } };
+    /** Accounts and AI connections by where the account came from. */
+    byOrigin?: OriginRow[];
   } | null;
+  /** Activity log for the range: sent / replies / signups, cold vs warm and per channel. null = not set up. */
+  outreach?: OutreachTotals | null;
   /** Goals with an experiment running (not measured, not stopped) in the experiment log. */
   goalsWithExperiment: ScoreKey[];
   nowMs?: number;
@@ -71,9 +87,29 @@ export const GOAL_RULES = {
   setupMin: 2,
   /** Most items per goal. */
   perGoal: 3,
+  /** Visitors per device before comparing their Start rates. */
+  deviceMinVisitors: 30,
+  /** Accounts per origin before comparing their AI rates. */
+  originMinAccounts: 5,
+  /** Messages per audience / channel before comparing them. */
+  outreachMinSent: 5,
 } as const;
 
 const int = (n: number) => Math.round(n).toLocaleString("en-US");
+const pctOf = (r: number) => `${Math.round(r * 100)}%`;
+const CHANNEL_NAME: Record<string, string> = { instagram: "Instagram", x: "X", tiktok: "TikTok", linkedin: "LinkedIn", email: "email", reddit: "Reddit" };
+const ORIGIN_NAME: Record<string, string> = { site: "the site", handoff: "phone links", invite: "invites", unknown: "the app directly" };
+
+/** The gap in people, per rate goal: "12 more of the 54 who pressed Start …". */
+const GAP: Partial<Record<ScoreKey, (need: number, of: number, target: string) => string>> = {
+  site_conversion: (n, o, t) => `To hit ${t}: ${int(n)} more of ${int(o)} visitors need to press Start`,
+  signup: (n, o, t) => `To hit ${t}: ${int(n)} more of the ${int(o)} who pressed Start need to finish`,
+  signup_web: (n, o, t) => `To hit ${t}: ${int(n)} more of ${int(o)} laptop Start presses need an account`,
+  signup_mobile: (n, o, t) => `To hit ${t}: ${int(n)} more of ${int(o)} phone Start presses need an account`,
+  ai_connected: (n, o, t) => `To hit ${t}: ${int(n)} more of ${int(o)} new accounts need to connect an AI`,
+  skill: (n, o, t) => `To hit ${t}: ${int(n)} more of ${int(o)} connected people need it saving on its own`,
+  import: (n, o, t) => `To hit ${t}: ${int(n)} more of ${int(o)} connected people need to run the import`,
+};
 const of = (n: number, d: number) => `${int(n)} of ${int(d)}`;
 
 /** Analytics rule id → the goal it serves. Ids not listed (traffic, untagged accounts) aren't about a goal. */
@@ -126,15 +162,35 @@ function rulesFor(row: GoalRowInput, d: GoalInputs): Action[] {
   const out: Action[] = [];
 
   switch (row.key) {
-    case "site_conversion":
+    case "site_conversion": {
       out.push(...d.siteActions.filter((a) => SITE_RULE_GOAL[a.id] === "site_conversion"));
+      const dv = f?.devices;
+      if (dv && dv.phone.visitors >= GOAL_RULES.deviceMinVisitors && dv.laptop.visitors >= GOAL_RULES.deviceMinVisitors) {
+        const ph = dv.phone.start / dv.phone.visitors;
+        const lp = dv.laptop.start / dv.laptop.visitors;
+        const worse = ph <= lp ? "phone" : "laptop";
+        const [w, b] = worse === "phone" ? [ph, lp] : [lp, ph];
+        if (w < b * 0.75) {
+          out.push({
+            id: "site-device",
+            tone: "warn",
+            priority: 2,
+            text: `Fix the ${worse} first screen: ${worse} visitors press Start far less`,
+            metric: `${pctOf(w)} vs ${pctOf(b)}`,
+            href: "#site",
+          });
+        }
+      }
       break;
+    }
 
     case "outreach": {
       const done = row.currentValue ?? 0;
-      const daysLeft = Math.max(1, Math.round((Date.parse(`${d.endExclusive}T12:00:00Z`) - Date.parse(`${d.today}T12:00:00Z`)) / 86_400_000));
+      // Before the scorecard starts, the pace counts from its first day; the count so far is the scorecard's (0 until then).
+      const from = d.today < d.start ? d.start : d.today;
+      const daysLeft = Math.max(1, Math.round((Date.parse(`${d.endExclusive}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / 86_400_000));
       const left = row.target - done;
-      if (left > 0 && d.today >= d.start) {
+      if (left > 0) {
         out.push({
           id: "outreach-pace",
           tone: row.status === "behind" ? "bad" : "info",
@@ -144,8 +200,40 @@ function rulesFor(row: GoalRowInput, d: GoalInputs): Action[] {
           href: "/admin/activity",
         });
       }
-      if (row.currentValue == null && d.today >= d.start) {
+      if (row.currentValue == null) {
         out.push({ id: "outreach-log", tone: "info", priority: 5, text: "Log DMs and emails sent in the activity log", metric: "none logged", href: "/admin/activity" });
+      }
+      const o = d.outreach;
+      if (o) {
+        const sum = (c: { sent: number; replies: number; signups: number }[]) => c.reduce((t, x) => ({ sent: t.sent + x.sent, replies: t.replies + x.replies, signups: t.signups + x.signups }), { sent: 0, replies: 0, signups: 0 });
+        const by = o.cold.signups + o.warm.signups > 0 ? "signups" : "replies";
+        const rateOf = (c: { sent: number; replies: number; signups: number }) => (c.sent ? c[by] / c.sent : 0);
+        if (o.cold.sent >= GOAL_RULES.outreachMinSent && o.warm.sent >= GOAL_RULES.outreachMinSent) {
+          const cr = rateOf(o.cold), wr = rateOf(o.warm);
+          out.push({
+            id: "outreach-audience",
+            tone: "good",
+            priority: 2,
+            text: wr >= cr ? `Work the warm list first: warm contacts give more ${by}` : `Cold is working: keep finding new people to message`,
+            metric: `${pctOf(wr)} warm vs ${pctOf(cr)} cold`,
+            href: "/admin/activity",
+          });
+        }
+        const channels = Object.entries(o.byChannel)
+          .filter(([ch]) => ch !== "other")
+          .map(([ch, v]) => ({ ch, ...sum(v ? [v.cold, v.warm, v.unknown] : []) }))
+          .filter((c) => c.sent >= GOAL_RULES.outreachMinSent);
+        if (channels.length >= 2) {
+          const best = [...channels].sort((a, b) => rateOf(b) - rateOf(a))[0];
+          out.push({
+            id: "outreach-channel",
+            tone: "good",
+            priority: 3,
+            text: `Send more on ${CHANNEL_NAME[best.ch] ?? best.ch}: it gets the most ${by} per message`,
+            metric: `${int(best[by])} of ${int(best.sent)}`,
+            href: "/admin/activity",
+          });
+        }
       }
       break;
     }
@@ -208,6 +296,21 @@ function rulesFor(row: GoalRowInput, d: GoalInputs): Action[] {
             draft: funnelDraft(noAi),
           });
         }
+        const origins = (f.byOrigin ?? []).filter((o) => o.accounts >= GOAL_RULES.originMinAccounts);
+        const all = (f.byOrigin ?? []).reduce((t, o) => ({ a: t.a + o.accounts, ai: t.ai + o.ai }), { a: 0, ai: 0 });
+        if (origins.length >= 2 && all.a > 0) {
+          const worst = [...origins].sort((x, y) => x.ai / x.accounts - y.ai / y.accounts)[0];
+          if (worst.ai / worst.accounts < (all.ai / all.a) * 0.75) {
+            out.push({
+              id: "ai-origin",
+              tone: "warn",
+              priority: 2,
+              text: `Fix connecting for accounts from ${ORIGIN_NAME[worst.origin]}: they lag the rest`,
+              metric: `${pctOf(worst.ai / worst.accounts)} vs ${pctOf(all.ai / all.a)}`,
+              href: "/admin/funnel",
+            });
+          }
+        }
         const skippedNoAi = f.cohort.filter((a) => a.tourSkipped === true && !a.ai).length;
         if (skippedNoAi >= GOAL_RULES.noAiMin) {
           out.push({
@@ -267,6 +370,11 @@ export function goalActions(d: GoalInputs): GoalGroup[] {
     if (row.status === "on_track" || row.status === "hit") return { ...base, actions: [] };
 
     const actions = rulesFor(row, d);
+    const gap = GAP[row.key];
+    if (gap && behind(row.status) && row.current?.of) {
+      const need = Math.ceil((row.target / 100) * row.current.of) - row.current.n;
+      if (need > 0) actions.push({ id: `gap-${row.key}`, tone: "info", priority: 8, text: gap(need, row.current.of, fmtScore(row.target, "rate")), metric: `${int(row.current.n)} of ${int(row.current.of)}` });
+    }
     if (behind(row.status) && !d.goalsWithExperiment.includes(row.key) && d.today < d.reportOn) {
       actions.push({
         id: `experiment-${row.key}`,
