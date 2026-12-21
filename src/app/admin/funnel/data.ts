@@ -1,6 +1,6 @@
 import { AI_SETUP_SINCE, aiSetupOf, type AgentWrite, type AiSetup } from "./aiSetup";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { extraStarts, startKind } from "@/lib/startPress";
+import { INVITE_JOIN, extraStarts, startKind } from "@/lib/startPress";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll, fetchAllParallel } from "@/lib/fetchAll";
 import { cached } from "@/lib/ttlCache";
@@ -267,7 +267,7 @@ function siteEvents(w: ResolvedWindow, fromIso: string | null) {
     let q = db
       .from("analytics_events")
       .select("visitor_id, event_name, utm_source, utm_campaign, utm_content, referrer, metadata, created_at")
-      .in("event_name", ["pageview", "cta_click", "handoff_open", "handoff_success", ...SIGNUP_EVENTS]);
+      .in("event_name", ["pageview", "cta_click", "handoff_open", "handoff_success", INVITE_JOIN, ...SIGNUP_EVENTS]);
     if (fromIso) q = q.gte("created_at", fromIso);
     if (w.endIso) q = q.lt("created_at", w.endIso);
     return q.order("id", { ascending: true }).range(from, to);
