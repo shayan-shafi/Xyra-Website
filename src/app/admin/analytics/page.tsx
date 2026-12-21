@@ -14,6 +14,10 @@ import {
 import { fetchDashboardData, resolveWindow, type DashboardData } from "./data";
 import LoginForm from "./LoginForm";
 import AnalyticsView from "./AnalyticsView";
+import { goalInputsFrom, loadScorecardBundle } from "../snapshot/scorecardData";
+import { fetchExperiments } from "../experiments/data";
+import { goalsWithExperiment } from "@/lib/experiments";
+import type { GoalInputs } from "@/lib/goalActions";
 import { buildHomeJourney } from "./homepage";
 import { buildSite, siteActions, siteHeadline } from "./site";
 import { SiteView } from "./SiteView";
@@ -64,11 +68,19 @@ export default async function AnalyticsPage({
 
   let data: DashboardData | null = null;
   let error: string | null = null;
+  // "Do this, by goal" reads the scorecard's own period beside the page's range; if it fails, the old list shows instead.
+  const goalsP: Promise<Omit<GoalInputs, "siteActions"> | null> = Promise.all([loadScorecardBundle(), fetchExperiments().catch(() => ({ rows: [] }))])
+    .then(([b, x]) => goalInputsFrom(b, goalsWithExperiment(x.rows)))
+    .catch((e) => {
+      console.error("admin/analytics/goals:", e);
+      return null;
+    });
   try {
     data = await fetchDashboardData(window);
   } catch (e) {
     error = e instanceof Error ? e.message : String(e);
   }
+  const goals = await goalsP;
 
   return (
     <Page>
@@ -92,7 +104,7 @@ export default async function AnalyticsPage({
           APP_SUPABASE_SERVICE_ROLE_KEY. Both are server-only.
         </NotConnected>
       ) : (
-        <AnalyticsView data={data} />
+        <AnalyticsView data={data} goals={goals} />
       )}
     </Page>
   );

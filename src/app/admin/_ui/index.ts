@@ -5,7 +5,7 @@ export { Page, PageHeader, Overview } from "./Page";
 export { RangeControl, type RangeOption } from "./RangeControl";
 export { KpiTile, KpiRow, type KpiTileProps } from "./KpiTile";
 export { Delta, deltaTone, type DeltaProps, type DeltaFormat } from "./Delta";
-export { ActionList, doThis, type Action } from "./ActionList";
+export { ActionList, ActionRow, doThis, type Action } from "./ActionList";
 export { DraftEmailButton, stageDraft } from "./DraftEmailButton";
 export {
   PLAYBOOKS,

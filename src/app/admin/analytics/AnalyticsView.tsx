@@ -39,6 +39,8 @@ import { siteActions } from "./site";
 import { SiteView } from "./SiteView";
 import { ratio, relChange, rollingRatio, sample, stackAccountsBySource } from "./metrics";
 import { analyticsActions, RULES } from "./rules";
+import GoalActions from "./GoalActions";
+import { goalActions, otherSiteActions, type GoalInputs } from "@/lib/goalActions";
 import { DIRECT_INFO, UNKNOWN_INFO } from "./sources";
 
 // /admin/analytics: where do visitors and accounts come from, and which
@@ -232,7 +234,7 @@ function marketingRows(rows: MarketingRow[], debug: MarketingRowDebug[]): Row[] 
 
 // ── The view ───────────────────────────────────────────────────────────────
 
-export default function AnalyticsView({ data: d }: { data: DashboardData }) {
+export default function AnalyticsView({ data: d, goals = null }: { data: DashboardData; goals?: Omit<GoalInputs, "siteActions"> | null }) {
   const s = d.summary;
   const prev = d.prev;
   const { vs, prevLabel } = periodWords(d);
@@ -252,8 +254,7 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
   const half = d.scrollDepth.find((r) => r.threshold === 50);
   const halfway = half?.sessions ?? 0;
   const homeSessions = half?.of ?? 0;
-  const actions = doThis(
-    ...analyticsActions({
+  const siteRules = analyticsActions({
       accountsKnown: app,
       visitors: s.uniqueVisitors,
       prevVisitors: prev?.uniqueVisitors ?? null,
@@ -273,8 +274,9 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
       bounceRate: d.engagement.sessionsWithTiming ? d.engagement.bounces / d.engagement.sessionsWithTiming : 0,
       sessions: homeSessions,
       halfwayRate: homeSessions ? halfway / homeSessions : 0,
-    }),
-  );
+    });
+  const actions = doThis(...siteRules);
+  const goalGroups = goals ? goalActions({ ...goals, siteActions: siteRules }) : null;
 
   // ── charts ────────────────────────────────────────────────────────────
   const visitorsData = days.map((p, i) => ({ x: p.date, visitors: p.visitors, prev: prev ? prev.visitorsByDay[i] ?? null : null }));
@@ -404,7 +406,13 @@ export default function AnalyticsView({ data: d }: { data: DashboardData }) {
             />
           </KpiRow>
         }
-        actions={<ActionList items={actions} empty="Nothing needs you: no source is wasting visits and traffic is holding" />}
+        actions={
+          goals && goalGroups ? (
+            <GoalActions groups={goalGroups} other={otherSiteActions(siteRules)} reportOn={goals.reportOn} start={goals.start} />
+          ) : (
+            <ActionList items={actions} empty="Nothing needs you: no source is wasting visits and traffic is holding" />
+          )
+        }
       />
 
       <Stack>
