@@ -21,3 +21,39 @@ export function startKind(e: Ev): StartKind {
   if (e.created_at < START_SPLIT && !NOT_START.test(String(e.metadata?.button_label ?? ""))) return "untyped";
   return null;
 }
+
+// ── Pressed Start to sign back in (2026-12-21) ─────────────────────────────
+// Someone who already has an account and presses Start (often the homepage
+// brain, which opens Google straight away) isn't a lost sign-up. They're left
+// out of every Pressed Start count. Signals, all on the same visitor id:
+//   - the app's sign-up page said so: signup_existing (already signed in, or
+//     came back from Google to an old account), signup_to_sign_in, a
+//     signup_view from a browser that was signed in before, or an
+//     already_registered error;
+//   - their account (joined by ft_vid) is older than their first Start press.
+// Shared by the Funnel and Analytics tabs so they agree.
+
+type VEv = Ev & { visitor_id: string };
+
+export function returningStarters(events: VEv[], accountAtByVisitor?: ReadonlyMap<string, string>): Set<string> {
+  const out = new Set<string>();
+  const firstPress = new Map<string, string>();
+  for (const e of events) {
+    const m = e.metadata ?? {};
+    const n = e.event_name;
+    if (n === "signup_existing" || n === "signup_to_sign_in") out.add(e.visitor_id);
+    else if (n === "signup_view" && m.signed_in_before === true) out.add(e.visitor_id);
+    else if (n === "signup_error" && m.code === "already_registered") out.add(e.visitor_id);
+    else if (accountAtByVisitor && startKind(e) !== null) {
+      const p = firstPress.get(e.visitor_id);
+      if (!p || e.created_at < p) firstPress.set(e.visitor_id, e.created_at);
+    }
+  }
+  if (accountAtByVisitor) {
+    firstPress.forEach((at, v) => {
+      const acc = accountAtByVisitor.get(v.toLowerCase());
+      if (acc && acc < at) out.add(v);
+    });
+  }
+  return out;
+}
