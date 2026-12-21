@@ -36,6 +36,7 @@ export const NAV: NavGroup[] = [
   {
     label: "Tools",
     items: [
+      { key: "experiments", label: "Experiments", href: "/admin/experiments" },
       { key: "email", label: "Email Ops", href: "/admin/growth/email" },
       { key: "changelog", label: "Changelog", href: "/admin/changelog" },
       { key: "blog", label: "Blog", href: "/admin/blog" },
