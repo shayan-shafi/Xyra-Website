@@ -29,6 +29,10 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
   set("newSubs", 4, 3);
   set("canceledSubs", 1, 2);
   set("codeSignups", 12, 7);
+  set("startToAccount", 6 / 17, 4 / 15);
+  set("aiHasMemory", 5 / 7, 3 / 5);
+  set("aiImported", 3 / 7, 2 / 5);
+  set("aiAutomatic", 2 / 7, 1 / 5);
 
   const ws = lastWeeks(weeks, now);
   const weekly: WeeklyKpiPoint[] = ws.map((w, i) => {
@@ -58,6 +62,10 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
       paying: 18 + Math.round(i * 1.8),
       newSubs: Math.round(2 + (i % 4) * part),
       canceledSubs: i % 3 === 0 ? 1 : 0,
+      startToAccount: 0.25 + (i % 4) * 0.03,
+      aiHasMemory: 0.55 + (i % 3) * 0.05,
+      aiImported: 0.35 + (i % 3) * 0.04,
+      aiAutomatic: 0.2 + (i % 4) * 0.03,
     };
   });
 

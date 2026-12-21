@@ -27,7 +27,11 @@ export type KpiKey =
   | "mrr"
   | "newSubs"
   | "canceledSubs"
-  | "codeSignups";
+  | "codeSignups"
+  | "startToAccount"
+  | "aiHasMemory"
+  | "aiImported"
+  | "aiAutomatic";
 
 export type KpiFormat = "int" | "money" | "ratio";
 
@@ -61,6 +65,10 @@ export const KPI_DEFS: KpiDef[] = [
   { key: "mrr", label: "MRR", format: "money", good: "up", tab: "Revenue", href: "/admin/revenue", info: "Monthly recurring revenue after coupons, at the end of the period (now, if it runs into today). Revenue → MRR." },
   { key: "newSubs", label: "New subscriptions", format: "int", good: "up", tab: "Revenue", href: "/admin/revenue", info: "Subscriptions that started paying in the period (after any trial). Revenue → New." },
   { key: "canceledSubs", label: "Canceled subscriptions", format: "int", good: "down", tab: "Revenue", href: "/admin/revenue", info: "Paying subscriptions that ended in the period. Revenue → Churned." },
+  { key: "startToAccount", label: "Pressed Start → account", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#start-no-account", info: "Of the new people who pressed Start, the share who made an account. People who already had an account are left out. Funnel → Pressed Start → made an account?" },
+  { key: "aiHasMemory", label: "AI connected → has a memory", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#auto-save", info: "Of the accounts that connected an AI (since 2026-12-16), the share with at least one memory in their brain. Funnel → Connected an AI → set it up?" },
+  { key: "aiImported", label: "AI connected → ran the import", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#auto-save", info: "Of the accounts that connected an AI (since 2026-12-16), the share whose AI actually sent over what it knows. Pressing the button alone doesn't count." },
+  { key: "aiAutomatic", label: "AI connected → made it automatic", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#auto-save", info: "Of the accounts that connected an AI (since 2026-12-16), the share that did \"make it automatic\", so their AI saves without being asked." },
   { key: "codeSignups", label: "Code / referral signups", format: "int", good: "up", tab: "Analytics", href: "/admin/referrals", info: "Accounts that came in with a code: a friend's invite, a promo or a trial code (src/lib/codeSource.ts). Analytics → Accounts with an invite code." },
 ];
 

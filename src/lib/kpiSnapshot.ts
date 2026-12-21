@@ -34,6 +34,10 @@
 //                             revenue/subMetrics.ts (live now, or the
 //                             MRR-trend reconstruction at a past end)
 //   newSubs, canceledSubs   revenue/subMetrics.ts subsInWindow         Revenue → New / Churned
+//   startToAccount          funnel/data.ts fetchFunnelData             Funnel → Pressed Start → made an account?
+//                             startDropoff (made ÷ pressed)
+//   aiHasMemory, aiImported, ″ autoSave (÷ connected an AI, AIs       Funnel → Connected an AI → set it up?
+//   aiAutomatic               connected since 2026-12-16)
 //
 // Team, test and hidden people are left out by those loaders (isExcluded,
 // hiddenScope; Revenue drops hidden people with isHidden, as its tab does).
@@ -53,6 +57,8 @@ import { avgDailyActives, monthlyActives, windowActives, type ActivityDays } fro
 import { fetchCountedSubs, type RevenueSub } from "@/app/admin/revenue/data";
 import { liveMrr, mrrAt, subsInWindow } from "@/app/admin/revenue/subMetrics";
 import { fetchShipEvents } from "@/app/admin/changelog/data";
+import { fetchFunnelData } from "@/app/admin/funnel/data";
+import { AI_SETUP_SINCE } from "@/app/admin/funnel/aiSetup";
 import { addDays, chicagoDay, chicagoMidnightIso, lastWeeks, windowLabel } from "@/lib/kpiWindows";
 import { emptyKpis, type KpiSnapshot, type KpiWindowInfo, type WeeklyKpiPoint } from "@/lib/kpiDefs";
 
@@ -124,6 +130,32 @@ async function subscriptions(notes: string[]): Promise<RevenueSub[] | null> {
   }
 }
 
+/** The Funnel tab's getting-started shares for a window (null when unreachable). */
+type FunnelKpis = { startToAccount: number | null; aiHasMemory: number | null; aiImported: number | null; aiAutomatic: number | null };
+const NO_FUNNEL: FunnelKpis = { startToAccount: null, aiHasMemory: null, aiImported: null, aiAutomatic: null };
+
+async function funnelFor(w: KpiWindowInfo, notes: string[]): Promise<FunnelKpis> {
+  if (!supabaseAdmin || !supabaseAppAdmin) return NO_FUNNEL;
+  try {
+    const d = await fetchFunnelData(analyticsWindow(w), false);
+    if (!d || !d.appConnected) return NO_FUNNEL;
+    const sd = d.startDropoff;
+    const a = d.autoSave;
+    const share = (n: number, of: number) => (of > 0 ? n / of : null);
+    // The AI steps are only recorded from AI_SETUP_SINCE: earlier windows read —.
+    const aiOn = w.toIso > `${AI_SETUP_SINCE}T00:00:00.000Z`;
+    return {
+      startToAccount: share(sd.madeAccount, sd.pressed),
+      aiHasMemory: aiOn ? share(a.hasMemory, a.connected) : null,
+      aiImported: aiOn ? share(a.importRan, a.connected) : null,
+      aiAutomatic: aiOn ? share(a.said, a.connected) : null,
+    };
+  } catch (e) {
+    notes.push(`Funnel didn't load (${w.label}): ${e instanceof Error ? e.message : String(e)}`);
+    return NO_FUNNEL;
+  }
+}
+
 // ── KPI rules on top of the loaders ─────────────────────────────────────────
 
 // Weekly actives: users/actives.ts windowActives (a week or less counts whole,
@@ -156,7 +188,14 @@ export async function computeKpis(opts: { fromIso: string; toIso: string; prevFr
 async function readKpis(cur: KpiWindowInfo, prev: KpiWindowInfo): Promise<KpiSnapshot> {
   const now = Date.now();
   const notes: string[] = [];
-  const [a, ap, act, subs] = await Promise.all([analyticsFor(cur, notes), analyticsFor(prev, notes), activity(notes), subscriptions(notes)]);
+  const [a, ap, act, subs, fc, fp] = await Promise.all([
+    analyticsFor(cur, notes),
+    analyticsFor(prev, notes),
+    activity(notes),
+    subscriptions(notes),
+    funnelFor(cur, notes),
+    funnelFor(prev, notes),
+  ]);
 
   const kpis = emptyKpis();
   const site = (d: DashboardData | null) => (d ? d.summary : null);
@@ -174,6 +213,8 @@ async function readKpis(cur: KpiWindowInfo, prev: KpiWindowInfo): Promise<KpiSna
   });
   put("activated", (d) => app(d)?.activated ?? null);
   put("codeSignups", (d) => app(d)?.inviteAccounts ?? null);
+
+  for (const k of ["startToAccount", "aiHasMemory", "aiImported", "aiAutomatic"] as const) kpis[k] = { value: fc[k], prev: fp[k] };
 
   if (act) {
     kpis.weeklyActives = { value: windowActives(act, cur.fromDay, cur.toDay), prev: windowActives(act, prev.fromDay, prev.toDay) };
@@ -215,10 +256,17 @@ async function readWeekly(n: number): Promise<WeeklyKpiPoint[]> {
   const ws = lastWeeks(n, now);
   const notes: string[] = [];
   const span = windowInfo(chicagoMidnightIso(ws[0].fromDay), chicagoMidnightIso(ws[ws.length - 1].toDay));
-  const [d, act, subs] = await Promise.all([analyticsFor(span, notes), activity(notes), subscriptions(notes)]);
+  // The Funnel's shares are per week (each its own read), only for weeks
+  // since the sign-up page started recording; earlier weeks read —.
+  const funnelWeeks = Promise.all(
+    ws.map((w) =>
+      w.toDay > "2026-12-16" ? funnelFor(windowInfo(chicagoMidnightIso(w.fromDay), chicagoMidnightIso(w.toDay)), notes) : Promise.resolve(NO_FUNNEL),
+    ),
+  );
+  const [d, act, subs, fw] = await Promise.all([analyticsFor(span, notes), activity(notes), subscriptions(notes), funnelWeeks]);
   if (notes.length) console.error("kpi weekly:", notes.join(" · "));
 
-  return ws.map((w) => {
+  return ws.map((w, i) => {
     const days = d ? d.signupsOverTime.filter((p) => p.date >= w.fromDay && p.date < w.toDay) : [];
     const appOn = !!d && d.appConnected;
     const sum = (f: (p: (typeof days)[number]) => number) => days.reduce((s, p) => s + f(p), 0);
@@ -250,6 +298,7 @@ async function readWeekly(n: number): Promise<WeeklyKpiPoint[]> {
       paying: subs ? end.paying : null,
       newSubs: moved ? moved.newSubs : null,
       canceledSubs: moved ? moved.churned : null,
+      ...fw[i],
     };
   });
 }

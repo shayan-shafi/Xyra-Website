@@ -185,6 +185,8 @@ export type ImportStage = "not_pressed" | "pressed" | "ran";
 export type AutoSave = {
   since: string;
   connected: number;
+  /** Have at least one memory in their brain (by hand or from their AI; background tool syncs don't count). */
+  hasMemory: number;
   /** Pressed "bring over what it knows". */
   importPressed: number;
   /** Their AI actually ran it: memories came in marked as an import. */
@@ -193,7 +195,7 @@ export type AutoSave = {
   said: number;
   working: number;
   /** Newest connection first. */
-  people: { id: string; email: string; name: string | null; internal: boolean; connectedAt: string; stage: AutoSaveStage; importStage: ImportStage; imported: number; apps: string[] }[];
+  people: { id: string; email: string; name: string | null; internal: boolean; connectedAt: string; stage: AutoSaveStage; importStage: ImportStage; imported: number; memories: number; apps: string[] }[];
 };
 
 const SETUP_KEY = /^ai_setup_(claude|chatgpt|gemini|perplexity|grok|muse)$/;
@@ -533,12 +535,34 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       const meta = u.user_metadata ?? {};
       const name = typeof meta.full_name === "string" ? meta.full_name : typeof meta.name === "string" ? meta.name : null;
       const importStage: ImportStage = st.importRan ? "ran" : st.importPressed ? "pressed" : "not_pressed";
-      return { id: u.id, email: u.email ?? "", name, internal: u.internal, connectedAt: tokenAt.get(u.id)!, stage, importStage, imported: st.imported, apps: st.apps.length ? st.apps : setupApps(meta) };
+      return { id: u.id, email: u.email ?? "", name, internal: u.internal, connectedAt: tokenAt.get(u.id)!, stage, importStage, imported: st.imported, memories: 0, apps: st.apps.length ? st.apps : setupApps(meta) };
     })
     .sort((x, y) => y.connectedAt.localeCompare(x.connectedAt));
+  // Memories in their brain: user_facts, minus background syncs from connected
+  // tools (source "connector…"), the same rule as the Users tab's Memories.
+  if (supabaseAppAdmin && autoPeople.length) {
+    const app = supabaseAppAdmin;
+    const ids = autoPeople.map((p) => p.id);
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+    const rows = (
+      await Promise.all(
+        chunks.map((c) =>
+          fetchAll<{ user_id: string; source: string | null }>(
+            (from, to) => app.from("user_facts").select("user_id, source").in("user_id", c).order("created_at").range(from, to),
+            "funnel/user_facts",
+          ),
+        ),
+      )
+    ).flat();
+    const n = new Map<string, number>();
+    for (const r of rows) if (!(r.source ?? "").startsWith("connector")) n.set(r.user_id, (n.get(r.user_id) ?? 0) + 1);
+    for (const p of autoPeople) p.memories = n.get(p.id) ?? 0;
+  }
   const autoSave: AutoSave = {
     since: AI_SETUP_SINCE,
     connected: autoPeople.length,
+    hasMemory: autoPeople.filter((p) => p.memories > 0).length,
     importPressed: autoPeople.filter((p) => p.importStage !== "not_pressed").length,
     importRan: autoPeople.filter((p) => p.importStage === "ran").length,
     opened: autoPeople.filter((p) => p.stage !== "not_opened").length,

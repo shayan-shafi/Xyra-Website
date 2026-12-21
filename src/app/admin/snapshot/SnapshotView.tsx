@@ -48,6 +48,7 @@ const ROWS: { title: string; sub?: string; keys: KpiKey[] }[] = [
   { title: "Growth", keys: ["visitors", "startPressed", "accounts", "conversion"] },
   { title: "Active", sub: "read-only: opened xyra or their AI read the brain, but added nothing", keys: ["dailyReadOnly", "weeklyReadOnly", "monthlyReadOnly"] },
   { title: "Action", sub: "added something: a board row, chat, memory or note, or an AI write. Active + Action = everyone", keys: ["dailyActions", "weeklyActions", "monthlyActions"] },
+  { title: "Getting started", sub: "of new people: Start → account, then of those who connected an AI", keys: ["startToAccount", "aiHasMemory", "aiImported", "aiAutomatic"] },
   { title: "Product", keys: ["activated", "codeSignups"] },
   { title: "Money", keys: ["mrr", "paying", "newSubs", "canceledSubs"] },
 ];
@@ -73,6 +74,10 @@ const SOURCE_OF: Record<KpiKey, "site" | "app" | "stripe"> = {
   weeklyActions: "app",
   monthlyActions: "app",
   codeSignups: "app",
+  startToAccount: "app",
+  aiHasMemory: "app",
+  aiImported: "app",
+  aiAutomatic: "app",
   mrr: "stripe",
   paying: "stripe",
   newSubs: "stripe",

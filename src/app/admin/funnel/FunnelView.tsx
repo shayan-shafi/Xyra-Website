@@ -236,104 +236,68 @@ function StartDropoffSection({ sd }: { sd: StartDropoff }) {
   );
 }
 
-// ── Connected an AI → made it automatic ───────────────────────────────────
-// Always open: a connected AI only saves when asked until its rule is pasted
-// into its own settings, so this is the step that makes xyra work on its own.
+// ── After connecting an AI ─────────────────────────────────────────────────
+// Always open. Of the people who connected an AI: do they have a memory, did
+// their AI run the import, did they make it automatic.
 
-const AUTO_STAGE: Record<AutoSaveStage, { label: string; hint: string; short: string; tone: Tone }> = {
-  not_opened: { label: "Never opened the step", hint: "Connected an AI, never opened \"make it automatic\". Their AI only saves when asked.", short: "never opened it", tone: "warn" },
-  opened: { label: "Opened it, didn't finish", hint: "Copied the rule and opened their AI's settings, never said it's saved.", short: "opened, didn't finish", tone: "warn" },
-  said: { label: "Said it's done, nothing saved yet", hint: "Said the rule is saved; their AI hasn't saved anything on its own since. xyra can't see the AI's settings.", short: "said done, no save yet", tone: "accent" },
-  working: { label: "Working: their AI has saved on its own", hint: "Their AI saved something outside an import after they said it's set up.", short: "working", tone: "good" },
+const AUTO_SHORT: Record<AutoSaveStage, { text: string; tone: Tone }> = {
+  not_opened: { text: "no", tone: "warn" },
+  opened: { text: "started, didn't finish", tone: "warn" },
+  said: { text: "yes", tone: "accent" },
+  working: { text: "yes, saving", tone: "good" },
+};
+const IMPORT_SHORT: Record<ImportStage, { text: string; tone: Tone }> = {
+  not_pressed: { text: "no", tone: "warn" },
+  pressed: { text: "pressed, nothing came in", tone: "warn" },
+  ran: { text: "yes", tone: "good" },
 };
 const AUTO_ORDER: AutoSaveStage[] = ["not_opened", "opened", "said", "working"];
-const IMPORT_STAGE: Record<ImportStage, { label: string; hint: string; short: string; tone: Tone }> = {
-  not_pressed: { label: "Never pressed \"bring over what it knows\"", hint: "Connected an AI, never started the import. Their brain starts empty.", short: "not started", tone: "warn" },
-  pressed: { label: "Pressed it, the import never ran", hint: "The app copied the import message; nothing came in, so they never pasted it into their AI or it didn't send.", short: "pressed, nothing came in", tone: "warn" },
-  ran: { label: "Import ran: their memories came in", hint: "Their AI sent memories marked as an import.", short: "ran", tone: "good" },
-};
 const IMPORT_ORDER: ImportStage[] = ["not_pressed", "pressed", "ran"];
 const APP_NAME: Record<string, string> = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini", perplexity: "Perplexity", grok: "Grok", muse: "Muse" };
 
 function AutoSaveSection({ a }: { a: AutoSave }) {
   const since = fmtDate(a.since);
-  const byStage = (k: AutoSaveStage) => a.people.filter((p) => p.stage === k).length;
-  const stageCols: Column[] = [
-    { key: "stage", header: "Making it automatic", sortable: false },
-    { key: "n", header: "People", numeric: true, sortable: true },
-    { key: "share", header: "Of those who connected", numeric: true, sortable: true, hideBelow: "sm" },
-  ];
-  const importCols: Column[] = stageCols.map((c) => (c.key === "stage" ? { ...c, header: "Bringing over what it knows" } : c));
-  const byImport = (k: ImportStage) => a.people.filter((p) => p.importStage === k).length;
-  const importRows: Row[] = IMPORT_ORDER.map((k, i) => ({
-    id: `import-${k}`,
-    muted: byImport(k) === 0,
-    cells: { stage: <CellStack primary={IMPORT_STAGE[k].label} secondary={IMPORT_STAGE[k].hint} />, n: fmtInt(byImport(k)), share: rate(byImport(k), a.connected) },
-    sort: { stage: i, n: byImport(k), share: byImport(k) },
-  }));
-  const stageRows: Row[] = AUTO_ORDER.map((k, i) => ({
-    id: k,
-    muted: byStage(k) === 0,
-    cells: { stage: <CellStack primary={AUTO_STAGE[k].label} secondary={AUTO_STAGE[k].hint} />, n: fmtInt(byStage(k)), share: rate(byStage(k), a.connected) },
-    sort: { stage: i, n: byStage(k), share: byStage(k) },
-  }));
-  const peopleCols: Column[] = [
+  const cols: Column[] = [
     { key: "when", header: "Connected", sortable: true },
     { key: "who", header: "Account", sortable: true },
-    { key: "ai", header: "AI", sortable: true, hideBelow: "sm" },
-    { key: "import", header: "Import", sortable: true },
-    { key: "stage", header: "Made it automatic?", sortable: true },
+    { key: "ai", header: "AI", sortable: true, hideBelow: "md" },
+    { key: "mem", header: "Memories", numeric: true, sortable: true },
+    { key: "import", header: "Ran import", sortable: true, hideBelow: "sm" },
+    { key: "auto", header: "Automatic", sortable: true },
   ];
-  const peopleRows: Row[] = a.people.map((p) => ({
+  const rows: Row[] = a.people.map((p) => ({
     id: p.id,
     muted: p.internal,
     cells: {
-      when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDateTime(p.connectedAt)}</span>,
-      who: <CellStack primary={p.email || p.id.slice(0, 8)} secondary={p.name ?? undefined} />,
+      when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDate(p.connectedAt)}</span>,
+      who: p.email || p.id.slice(0, 8),
       ai: p.apps.length ? p.apps.map((x) => APP_NAME[x] ?? x).join(", ") : "—",
-      import: <Pill tone={IMPORT_STAGE[p.importStage].tone}>{p.importStage === "ran" ? `ran · ${fmtInt(p.imported)} ${p.imported === 1 ? "memory" : "memories"}` : IMPORT_STAGE[p.importStage].short}</Pill>,
-      stage: <Pill tone={AUTO_STAGE[p.stage].tone}>{AUTO_STAGE[p.stage].short}</Pill>,
+      mem: fmtInt(p.memories),
+      import: <Pill tone={IMPORT_SHORT[p.importStage].tone}>{IMPORT_SHORT[p.importStage].text}</Pill>,
+      auto: <Pill tone={AUTO_SHORT[p.stage].tone}>{AUTO_SHORT[p.stage].text}</Pill>,
     },
-    sort: { when: p.connectedAt, who: p.email, ai: p.apps.join(","), import: IMPORT_ORDER.indexOf(p.importStage) * 1e6 + p.imported, stage: AUTO_ORDER.indexOf(p.stage) },
+    sort: { when: p.connectedAt, who: p.email, ai: p.apps.join(","), mem: p.memories, import: IMPORT_ORDER.indexOf(p.importStage), auto: AUTO_ORDER.indexOf(p.stage) },
   }));
-  const notYet = a.connected - a.said;
+  const of = (n: number) => rate(n, a.connected);
 
   return (
     <Section
       id="auto-save"
-      title="Connected an AI → ran the import → made it automatic"
-      aside={`AIs connected since ${since}`}
-      info={`Accounts from this period whose first AI connection is on or after ${since}, when the app started recording the "make it automatic" step. "Made it automatic" is their word (xyra can't see an AI's settings); "Working" is proof: that AI saved something on its own afterwards.`}
+      title="Connected an AI → set it up?"
+      aside={`since ${since}`}
+      info={`Accounts from this period that connected an AI on or after ${since}, when the app started recording these steps.`}
     >
       <Stack>
         <KpiRow>
-          <KpiTile label="Connected an AI" value={fmtInt(a.connected)} foot={`since ${since}`} />
-          <KpiTile label="Ran the import" value={fmtInt(a.importRan)} foot={`${rate(a.importRan, a.connected)} · ${fmtInt(a.importPressed)} pressed it`} attention={a.importRan < a.connected} />
-          <KpiTile label="Made it automatic" value={fmtInt(a.said)} foot={`${rate(a.said, a.connected)} of those who connected`} attention={notYet > 0 && a.importRan === a.connected} />
-          <KpiTile label="Working on its own" value={fmtInt(a.working)} foot={`${rate(a.working, a.connected)} of those who connected`} />
+          <KpiTile label="Connected an AI" value={fmtInt(a.connected)} />
+          <KpiTile label="Has a memory" value={fmtInt(a.hasMemory)} foot={of(a.hasMemory)} info="At least one memory in their brain, added by them or their AI. Background syncs from connected tools don't count." />
+          <KpiTile label="Ran the import" value={fmtInt(a.importRan)} foot={of(a.importRan)} info={`Their AI actually sent over what it knows ("bring over what it knows"). ${fmtInt(a.importPressed)} pressed the button.`} />
+          <KpiTile label="Made it automatic" value={fmtInt(a.said)} foot={of(a.said)} info={`Did "make it automatic", so their AI saves without being asked. ${fmtInt(a.working)} of their AIs have saved on their own since.`} />
         </KpiRow>
-        {a.connected === 0 ? (
-          <p className="text-[13px] text-ui-muted">Nobody in this period connected an AI since {since}.</p>
-        ) : (
-          <>
-            <p className="text-[14px] text-ui-fg-2">
-              {fmtInt(a.connected)} {a.connected === 1 ? "account" : "accounts"} connected an AI. {fmtInt(a.importRan)} ran the import ({fmtInt(a.importPressed)} pressed the button). {fmtInt(a.said)} made it automatic
-              {a.said > 0 ? ` and ${fmtInt(a.working)} of those AIs have saved on their own since` : ""};{" "}
-              <b className="text-ui-fg">{fmtInt(notYet)} still have an AI that only saves when asked</b>.
-            </p>
-            <div className="-mx-4 sm:-mx-5">
-              <DataTable columns={importCols} rows={importRows} caption="Where people are on bringing over what their AI knows" />
-            </div>
-            <div className="-mx-4 sm:-mx-5">
-              <DataTable columns={stageCols} rows={stageRows} caption="Where people are on making their AI automatic" />
-            </div>
-            <div>
-              <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Who connected an AI</h3>
-              <div className="-mx-4 sm:-mx-5">
-                <DataTable columns={peopleCols} rows={peopleRows} defaultSort={{ key: "when", dir: "desc" }} limit={8} caption="Accounts that connected an AI, whether the import ran, and whether they made it automatic" />
-              </div>
-            </div>
-          </>
+        {rows.length > 0 && (
+          <div className="-mx-4 sm:-mx-5">
+            <DataTable columns={cols} rows={rows} defaultSort={{ key: "when", dir: "desc" }} limit={8} caption="People who connected an AI and how far they got" />
+          </div>
         )}
       </Stack>
     </Section>
