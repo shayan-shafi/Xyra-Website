@@ -75,7 +75,7 @@ export default function Scorecard({ data }: { data: ScorecardData }) {
 }
 
 function Baseline({ r, weekOneEnd }: { r: ScorecardRow; weekOneEnd: string }) {
-  if (!r.baselineFromWeekOne) return <>{fmtScore(r.baselineValue, r.kind)}</>;
+  if (!r.baselineFromWeekOne) return <span title="Measured Mon Dec 14 – Sun Dec 20 with the same rules as Now: the Snapshot's baseline week">{fmtScore(r.baselineValue, r.kind)}</span>;
   if (r.baselineValue == null) return <span className="text-ui-muted" title="The first 7 days become the baseline">week 1 · {fmtDayKey(addDay(weekOneEnd, -1))}</span>;
   return <span title="Measured over the first 7 days">{fmtScore(r.baselineValue, r.kind)} <span className="text-[11px] text-ui-muted">wk 1</span></span>;
 }

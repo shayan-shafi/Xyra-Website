@@ -9,8 +9,8 @@ const count = { kind: "count", target: 500 };
 
 test("the scorecard matches the agreed table", () => {
   assert.deepEqual(SCORECARD.rows.map((r) => [r.key, r.baseline, r.target]), [
-    ["site_conversion", 3.7, 10], ["outreach", 0, 500], ["signup", 14, 75], ["signup_web", 17, 90],
-    ["signup_mobile", 13, 50], ["ai_connected", 43, 75], ["skill", null, 50], ["import", null, 60],
+    ["site_conversion", "baseline_week", 10], ["outreach", "baseline_week", 500], ["signup", "baseline_week", 75], ["signup_web", "baseline_week", 90],
+    ["signup_mobile", "baseline_week", 50], ["ai_connected", "baseline_week", 75], ["skill", null, 50], ["import", null, 60],
   ]);
   assert.equal(SCORECARD.reportOn, "2027-01-11");
 });

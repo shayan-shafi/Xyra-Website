@@ -11,8 +11,13 @@ export type ScoreDef = {
   key: ScoreKey;
   metric: string;
   definition: string;
-  /** null = "measure week 1": the period's first 7 days become the baseline. */
-  baseline: number | null;
+  /**
+   * "baseline_week" = measured over the Snapshot's baseline week (Mon Dec 14 –
+   * Sun Dec 20, lib/kpiBaseline BASELINE_WINDOW) with the same rules as "now",
+   * frozen once (2026-12-21: the hand-typed numbers predated the Funnel fixes).
+   * null = "measure week 1": the period's first 7 days become the baseline.
+   */
+  baseline: "baseline_week" | null;
   target: number;
   kind: ScoreKind;
   /** Shown as a sub-row (↳) of the row above. */
@@ -28,12 +33,12 @@ export const SCORECARD: { title: string; start: string; endExclusive: string; re
   endExclusive: "2027-01-12",
   reportOn: "2027-01-11",
   rows: [
-    { key: "site_conversion", metric: "Site conversion", definition: "Site visits → “Start Your Brain” click", baseline: 3.7, target: 10, kind: "rate" },
-    { key: "outreach", metric: "Direct outreach", definition: "People contacted 1:1 (DMs, emails)", baseline: 0, target: 500, kind: "count" },
-    { key: "signup", metric: "Signup completion", definition: "Click → account created, all devices", baseline: 14, target: 75, kind: "rate" },
-    { key: "signup_web", metric: "Web", definition: "Desktop click → account", baseline: 17, target: 90, kind: "rate", sub: true },
-    { key: "signup_mobile", metric: "Mobile", definition: "Phone click → account", baseline: 13, target: 50, kind: "rate", sub: true },
-    { key: "ai_connected", metric: "AI connected", definition: "Account → AI connected", baseline: 43, target: 75, kind: "rate" },
+    { key: "site_conversion", metric: "Site conversion", definition: "Site visits → “Start Your Brain” click", baseline: "baseline_week", target: 10, kind: "rate" },
+    { key: "outreach", metric: "Direct outreach", definition: "People contacted 1:1 (DMs, emails)", baseline: "baseline_week", target: 500, kind: "count" },
+    { key: "signup", metric: "Signup completion", definition: "Click → account created, all devices", baseline: "baseline_week", target: 75, kind: "rate" },
+    { key: "signup_web", metric: "Web", definition: "Desktop click → account", baseline: "baseline_week", target: 90, kind: "rate", sub: true },
+    { key: "signup_mobile", metric: "Mobile", definition: "Phone click → account", baseline: "baseline_week", target: 50, kind: "rate", sub: true },
+    { key: "ai_connected", metric: "AI connected", definition: "Account → AI connected", baseline: "baseline_week", target: 75, kind: "rate" },
     { key: "skill", metric: "Skill connected", definition: "Share of AI-connected users whose skill sends memories automatically", baseline: null, target: 50, kind: "rate" },
     { key: "import", metric: "Memory import", definition: "Share of AI-connected users who complete an import", baseline: null, target: 60, kind: "rate" },
   ],
