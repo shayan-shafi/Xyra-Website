@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { startKind } from "@/lib/startPress";
+import { returningStarters, startKind } from "@/lib/startPress";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution, classifySource, referrerHost } from "@/lib/classifySource";
@@ -901,7 +901,17 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   const totalSessions = allSessions.size;
   // People who pressed a real Start button or sent themselves the laptop link
   // (src/lib/startPress.ts), not pricing / sign in / other buttons.
-  const ctaClickers = new Set(windowedEvents.filter((e) => startKind(e) !== null).map((e) => e.visitor_id)).size;
+  // People who already had an account and pressed Start to sign back in are
+  // left out (src/lib/startPress.ts returningStarters), as on the Funnel tab.
+  const accountAtByVisitor = new Map<string, string>();
+  for (const w of realWaitlist) {
+    if (!w.joined || !w.visitor_id) continue;
+    const k = w.visitor_id.toLowerCase();
+    const p = accountAtByVisitor.get(k);
+    if (!p || w.created_at < p) accountAtByVisitor.set(k, w.created_at);
+  }
+  const returning = returningStarters(events, accountAtByVisitor);
+  const ctaClickers = new Set(windowedEvents.filter((e) => startKind(e) !== null && !returning.has(e.visitor_id)).map((e) => e.visitor_id)).size;
   // successfulSignups = tracked only. Used in every conversion ratio.
   const successfulSignups = trackedSignups;
   const conversionRate = pct(successfulSignups, uniqueVisitors);
@@ -1524,7 +1534,7 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   const visitorsByWeek = Object.fromEntries(Object.entries(weekVisitors).map(([wk, v]) => [wk, v.size]));
   // Same per week for Start presses (people, as summary.ctaClickers counts them).
   const weekStarters: Record<string, Set<string>> = {};
-  for (const e of windowedEvents) if (startKind(e) !== null) (weekStarters[mondayOf(chicagoDayKey(e.created_at))] ??= new Set()).add(e.visitor_id);
+  for (const e of windowedEvents) if (startKind(e) !== null && !returning.has(e.visitor_id)) (weekStarters[mondayOf(chicagoDayKey(e.created_at))] ??= new Set()).add(e.visitor_id);
   const startersByWeek = Object.fromEntries(Object.entries(weekStarters).map(([wk, v]) => [wk, v.size]));
   // Accounts that came in with a code, per Chicago day (summary.inviteAccounts by day).
   const codeAccountsByDay: Record<string, number> = {};

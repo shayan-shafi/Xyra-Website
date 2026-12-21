@@ -103,6 +103,8 @@ export type FunnelData = {
     existingUsers: number;
     ctaUntyped: number;
   };
+  /** People who pressed Start but made no account, and where each stopped. */
+  startDropoff: StartDropoff;
   app: Step[];
   /** After connecting an AI: did they finish setting it up (2026-12-16). */
   aiSetup: Step[];
@@ -124,6 +126,38 @@ export type FunnelData = {
   // True once the app's user_activation_v1 view answers.
   activationLive: boolean;
   generatedAt: number;
+};
+
+// ── Pressed Start, no account (2026-12-21) ─────────────────────────────────
+// Follows each new person from their Start press to an account, by visitor
+// id: the sign-up page and the phone→laptop link both carry it (ft_vid). The
+// sign-up page only records from SIGNUP_TRACKED_SINCE, so presses before that
+// aren't counted here.
+export const SIGNUP_TRACKED_SINCE = "2026-12-17T00:00:00.000Z";
+
+export type DropoffStopKey = "phone_no_send" | "phone_link_unused" | "laptop_never_arrived" | "page_idle" | "typed_no_press" | "pressed_no_finish" | "error";
+
+export const DROPOFF_STOPS: { key: DropoffStopKey; label: string; hint: string }[] = [
+  { key: "phone_no_send", label: "On a phone: closed the box without sending themselves the laptop link", hint: "Start on a phone opens a box asking for their email. They left it." },
+  { key: "phone_link_unused", label: "On a phone: sent the laptop link, never opened it", hint: "The email went out; the sign-up page never saw them." },
+  { key: "laptop_never_arrived", label: "On a laptop: never reached the sign-up page", hint: "They pressed Start but app.xyra.dev/create-account never loaded for them: closed the tab, slow load, or an ad blocker." },
+  { key: "page_idle", label: "Saw the sign-up page, left without touching it", hint: "The page loaded; they didn't type or press anything." },
+  { key: "typed_no_press", label: "Started typing, then left", hint: "Typed an email or password, never pressed Google or Create account." },
+  { key: "pressed_no_finish", label: "Pressed Google or Create account, didn't finish", hint: "Most often Google: they left at Google's own screen." },
+  { key: "error", label: "Got an error and gave up", hint: "The page refused them (weak password, bad email…) and they didn't try again successfully." },
+];
+
+export type StartDropoff = {
+  since: string;
+  /** New people (not existing users) who pressed Start in the period, since tracking. */
+  pressed: number;
+  madeAccount: number;
+  noAccount: number;
+  /** Pressed Start but turned out to already have an account: left out above. */
+  existing: number;
+  stops: { key: DropoffStopKey; label: string; hint: string; n: number; phone: number; laptop: number }[];
+  /** Most recent people who left, newest first. Anonymous: no email exists yet. */
+  recent: { visitor: string; at: string; device: "phone" | "laptop"; source: string; stop: DropoffStopKey; error: string | null }[];
 };
 
 type EventRow = {
@@ -299,6 +333,12 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   const suMethod = new Map<string, string>(); // visitor → google | github | email (first pick)
   const suError = new Map<string, string>(); // visitor → error code (latest)
   const suSuccess = new Set<string>();
+  // Each visitor's first Start press in the period (events arrive by id ≈ time).
+  const firstPress = new Map<string, { at: string; device: "phone" | "laptop" }>();
+  const notePress = (v: string, at: string, device: "phone" | "laptop") => {
+    const p = firstPress.get(v);
+    if (!p || at < p.at) firstPress.set(v, { at, device });
+  };
   let deviceTaggedSince: string | null = null;
 
   for (const e of events) {
@@ -314,11 +354,15 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     if (e.event_name === "pageview") pageviewVisitors.add(e.visitor_id);
     else if (e.event_name === "cta_click") {
       const k = startKind(e);
+      if (k === "phone" || k === "laptop") notePress(e.visitor_id, e.created_at, k);
       if (k === "phone") ctaPhone.add(e.visitor_id);
       else if (k === "laptop") ctaLaptop.add(e.visitor_id);
       else if (k === "untyped") ctaUntyped.add(e.visitor_id);
     } else if (e.event_name === "handoff_open") sheetOpened.add(e.visitor_id);
-    else if (e.event_name === "handoff_success") emailSent.add(e.visitor_id);
+    else if (e.event_name === "handoff_success") {
+      emailSent.add(e.visitor_id);
+      notePress(e.visitor_id, e.created_at, "phone");
+    }
     else if (e.event_name.startsWith("signup_")) {
       const m = e.metadata ?? {};
       const v = e.visitor_id;
@@ -475,16 +519,44 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   const handoffAccounts = accounts.filter((u) => u.source === "handoff");
   const laptopAccounts = accounts.filter((u) => u.source === "site");
 
+  // ── Pressed Start, no account ─────────────────────────────────────────
+  // Account ↔ visitor: the account's ft_vid, a claimed phone→laptop link, or
+  // the sign-up page's own success. Not filtered by period: an account made
+  // just after the period still counts as made.
+  const accountAtByVisitor = new Map<string, string>();
+  const noteAccount = (v: string | null | undefined, at: string) => {
+    if (!v) return;
+    const k = v.toLowerCase();
+    const p = accountAtByVisitor.get(k);
+    if (!p || at < p) accountAtByVisitor.set(k, at);
+  };
+  for (const u of users) {
+    if (isHidden(u.email, hidden, u.id)) continue;
+    const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
+    noteAccount(accountAttribution(u.user_metadata, provider).visitorId, u.created_at);
+  }
+  for (const h of handoffs) if (h.claimed_at) noteAccount(h.visitor_id, h.claimed_at);
+  // Already had an account: the sign-up page said so (signed in, pressed sign
+  // in, email taken, came back from Google to an old account), or their
+  // account is older than their Start press. These people pressed Start to get
+  // back in, so they're left out of every Pressed Start count.
+  const existing = new Set(suExisting);
+  firstPress.forEach((p, v) => {
+    const accAt = accountAtByVisitor.get(v.toLowerCase());
+    if (accAt && accAt < p.at) existing.add(v);
+  });
+  const isNew = (v: string) => !existing.has(v);
+  const newOf = (set: Set<string>) => Array.from(set).filter(isNew).length;
+
   const phone: Step[] = [
-    { label: "Pressed start on a phone", n: ctaPhone.size },
-    { label: "Sheet opened", n: sheetOpened.size },
-    { label: "Email sent", n: emailSent.size, note: `${handoffs.length} rows in handoff_requests` },
+    { label: "Pressed start on a phone", n: newOf(ctaPhone), note: "people who already had an account left out" },
+    { label: "Sheet opened", n: newOf(sheetOpened) },
+    { label: "Email sent", n: newOf(emailSent), note: `${handoffs.length} rows in handoff_requests` },
     { label: "Link opened (any device)", n: handoffs.filter((h) => h.opened_at).length },
     { label: "Link opened on a laptop", n: handoffs.filter((h) => h.laptop_opened_at).length },
     { label: "Account created", n: handoffs.filter((h) => h.claimed_at).length, note: `${handoffAccounts.length} accounts carry a link token` },
   ];
-  // New people only: anyone the page showed already had an account is left out.
-  const isNew = (v: string) => !suExisting.has(v);
+  // New people only: anyone who already had an account is left out.
   const newOn = Array.from(suView).filter(isNew);
   const touched = newOn.filter((v) => suStart.has(v) || suMethod.has(v));
   const picked = newOn.filter((v) => suMethod.has(v));
@@ -494,11 +566,11 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   failed.forEach((v) => codes.set(suError.get(v)!, (codes.get(suError.get(v)!) ?? 0) + 1));
   const signup: Step[] = [
     { label: "Opened the sign-up page", n: suView.size },
-    { label: "Already had an account", n: suExisting.size, ofFirst: true, note: "signed in already, pressed sign in, email taken, or this browser was signed in before" },
+    { label: "Already had an account", n: Array.from(suView).filter((v) => !isNew(v)).length, ofFirst: true, note: "signed in already, pressed sign in, email taken, signed back in with Google, or this browser was signed in before" },
     { label: "New people on the page", n: newOn.length, ofFirst: true },
     { label: "Typed or picked a way in", n: touched.length },
     { label: "Pressed Google or create", n: picked.length, note: `${byMethod("google")} Google · ${byMethod("email")} email${byMethod("github") ? ` · ${byMethod("github")} GitHub` : ""}` },
-    { label: "Made an account with email", n: newOn.filter((v) => suSuccess.has(v)).length, note: "Google sign-ups finish off this page: see Account" },
+    { label: "Made an account", n: newOn.filter((v) => suSuccess.has(v)).length, note: "email, or Google once the app reports it" },
     {
       label: "Refused and didn't finish",
       n: failed.length,
@@ -507,7 +579,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   ];
 
   const laptop: Step[] = [
-    { label: "Pressed start on a laptop", n: ctaLaptop.size },
+    { label: "Pressed start on a laptop", n: newOf(ctaLaptop), note: "people who already had an account left out" },
     { label: "Account created", n: laptopAccounts.length, note: "site button or ad tags, no link token" },
   ];
 
@@ -544,6 +616,45 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   const cohortOf = (list: typeof accounts) => list.map((u) => flagMap.get(u.id)!);
   // Existing users who pressed Start only to get back in aren't lost sign-ups.
   const pressedAny = new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped)].filter(isNew));
+
+  let sdExisting = 0;
+  const sdMade: string[] = [];
+  const sdLost: StartDropoff["recent"] = [];
+  firstPress.forEach((p, v) => {
+    if (p.at < SIGNUP_TRACKED_SINCE) return;
+    const accAt = accountAtByVisitor.get(v.toLowerCase());
+    if (!isNew(v)) {
+      sdExisting++;
+      return;
+    }
+    if (accAt || suSuccess.has(v)) {
+      sdMade.push(v);
+      return;
+    }
+    let stop: DropoffStopKey;
+    if (suError.has(v)) stop = "error";
+    else if (suMethod.has(v)) stop = "pressed_no_finish";
+    else if (suStart.has(v)) stop = "typed_no_press";
+    else if (suView.has(v)) stop = "page_idle";
+    else if (p.device === "laptop") stop = "laptop_never_arrived";
+    else if (emailSent.has(v)) stop = "phone_link_unused";
+    else stop = "phone_no_send";
+    sdLost.push({ visitor: v, at: p.at, device: p.device, source: visitorUntagged.get(v) ?? "direct", stop, error: suError.get(v) ?? null });
+  });
+  sdLost.sort((a, b) => b.at.localeCompare(a.at));
+  const startDropoff: StartDropoff = {
+    since: SIGNUP_TRACKED_SINCE,
+    pressed: sdMade.length + sdLost.length,
+    madeAccount: sdMade.length,
+    noAccount: sdLost.length,
+    existing: sdExisting,
+    stops: DROPOFF_STOPS.map((s) => {
+      const of = sdLost.filter((x) => x.stop === s.key);
+      return { ...s, n: of.length, phone: of.filter((x) => x.device === "phone").length, laptop: of.filter((x) => x.device === "laptop").length };
+    }),
+    recent: sdLost.slice(0, 25),
+  };
+
   const otherAccounts = accounts.length - siteAccounts.length;
   const accountInfo = (what: string) =>
     `${what}${otherAccounts > 0 ? ` ${otherAccounts} more came from the app, an invite or a typed URL (see By origin).` : ""}`;
@@ -551,7 +662,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     all: buildPath(
       [
         { key: "visitors", label: "Visitors", n: pageviewVisitors.size, info: "Unique people with a pageview in the window." },
-        { key: "start", label: "Pressed Start", n: pressedAny.size, info: "Pressed a start button on a phone or laptop, or sent themselves the laptop link. Other buttons (pricing, sign in…) don't count, nor do people the sign-up page showed already have an account." },
+        { key: "start", label: "Pressed Start", n: pressedAny.size, info: "Pressed a start button on a phone or laptop, or sent themselves the laptop link. Other buttons (pricing, sign in…) don't count, nor do people who already had an account (they pressed Start to sign back in)." },
         { key: "account", label: "Account", n: siteAccounts.length, info: accountInfo("Accounts made through xyra.dev (a site button or a phone link).") },
       ],
       cohortOf(siteAccounts),
@@ -561,8 +672,8 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     phone: buildPath(
       [
         { key: "visitors", label: "Phone visitors", n: phoneV, info: `Visitors tagged as on a phone. ${untagged} visitors from before device tagging are only in All.` },
-        { key: "start", label: "Pressed Start", n: ctaPhone.size, info: "Pressed start on a phone (opens the send-to-laptop sheet), or sent themselves the laptop link from another page." },
-        { key: "email", label: "Email sent", n: emailSent.size, info: "Sent themselves the laptop link." },
+        { key: "start", label: "Pressed Start", n: newOf(ctaPhone), info: "Pressed start on a phone (opens the send-to-laptop sheet), or sent themselves the laptop link from another page. People who already had an account left out." },
+        { key: "email", label: "Email sent", n: newOf(emailSent), info: "Sent themselves the laptop link." },
         { key: "laptop_open", label: "Opened on a laptop", n: handoffs.filter((h) => h.laptop_opened_at).length },
         { key: "account", label: "Account", n: handoffAccounts.length, info: "Accounts that carry a phone-link token." },
       ],
@@ -573,7 +684,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     laptop: buildPath(
       [
         { key: "visitors", label: "Laptop visitors", n: desktopV, info: `Visitors tagged as on a laptop or desktop. ${untagged} untagged visitors are only in All.` },
-        { key: "start", label: "Pressed Start", n: Array.from(ctaLaptop).filter(isNew).length, info: "Pressed start on a laptop (straight to app sign-up), existing users left out." },
+        { key: "start", label: "Pressed Start", n: newOf(ctaLaptop), info: "Pressed start on a laptop (straight to app sign-up), existing users left out." },
         { key: "account", label: "Account", n: laptopAccounts.length, info: "Site button or ad tags, no phone-link token." },
       ],
       cohortOf(laptopAccounts),
@@ -705,7 +816,8 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     includeInternal,
     appConnected,
     deviceTaggedSince,
-    site: { visitors: { total: pageviewVisitors.size, phone: phoneV, desktop: desktopV, untagged }, phone, laptop, signup, existingUsers: suExisting.size, ctaUntyped: ctaUntyped.size },
+    site: { visitors: { total: pageviewVisitors.size, phone: phoneV, desktop: desktopV, untagged }, phone, laptop, signup, existingUsers: Array.from(suView).filter((v) => !isNew(v)).length, ctaUntyped: ctaUntyped.size },
+    startDropoff,
     app,
     aiSetup,
     totals: { accounts: accounts.length, activated, paying },

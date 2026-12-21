@@ -33,7 +33,7 @@ import {
 } from "../_ui";
 import { relChange } from "../analytics/metrics";
 import { DIRECT_INFO, UNKNOWN_INFO } from "../analytics/sources";
-import type { CreativeRow, FunnelData, RecentAccount, Source, Step } from "./data";
+import type { CreativeRow, DropoffStopKey, FunnelData, RecentAccount, Source, StartDropoff, Step } from "./data";
 import { FunnelSwitch } from "./FunnelSwitch";
 import { FUNNEL_RULES, PENDING_NOTE, funnelActions, siteOnly, type PathFunnel, type PathKey } from "./steps";
 
@@ -146,6 +146,101 @@ function accountDetail(a: RecentAccount): ReactNode {
         {timeline(a)}
       </div>
     </Stack>
+  );
+}
+
+// ── Pressed Start, no account ──────────────────────────────────────────────
+// Its own section, always open: the number to watch is how many new people
+// press Start and then never make an account, and where they stop.
+
+const STOP_SHORT: Record<DropoffStopKey, string> = {
+  phone_no_send: "Closed the email box (phone)",
+  phone_link_unused: "Never opened the laptop link",
+  laptop_never_arrived: "Never reached sign-up page",
+  page_idle: "Left sign-up page untouched",
+  typed_no_press: "Typed, didn't press",
+  pressed_no_finish: "Pressed Google/Create, didn't finish",
+  error: "Got an error",
+};
+
+function StartDropoffSection({ sd, windowStart }: { sd: StartDropoff; windowStart: string | null }) {
+  const since = fmtDate(sd.since);
+  const clipped = !windowStart || windowStart < sd.since;
+  const stopCols: Column[] = [
+    { key: "stop", header: "Where they stopped", sortable: false },
+    { key: "n", header: "People", numeric: true, sortable: true },
+    { key: "share", header: "Of those who left", numeric: true, sortable: true, hideBelow: "sm" },
+    { key: "phone", header: "Phone", numeric: true, sortable: true, hideBelow: "md" },
+    { key: "laptop", header: "Laptop", numeric: true, sortable: true, hideBelow: "md" },
+  ];
+  const stopRows: Row[] = sd.stops.map((s, i) => ({
+    id: s.key,
+    muted: s.n === 0,
+    cells: {
+      stop: <CellStack primary={s.label} secondary={s.hint} />,
+      n: fmtInt(s.n),
+      share: rate(s.n, sd.noAccount),
+      phone: s.phone ? fmtInt(s.phone) : "—",
+      laptop: s.laptop ? fmtInt(s.laptop) : "—",
+    },
+    sort: { stop: i, n: s.n, share: s.n, phone: s.phone, laptop: s.laptop },
+  }));
+  const recentCols: Column[] = [
+    { key: "when", header: "Pressed Start", sortable: true },
+    { key: "device", header: "On", sortable: true, hideBelow: "sm" },
+    { key: "source", header: "Came from", sortable: true, hideBelow: "sm" },
+    { key: "stop", header: "Stopped at", sortable: true },
+  ];
+  const recentRows: Row[] = sd.recent.map((r) => ({
+    id: `${r.visitor}`,
+    cells: {
+      when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDateTime(r.at)}</span>,
+      device: r.device,
+      source: <SourceBadge source={r.source} long />,
+      stop: r.error ? `${STOP_SHORT[r.stop]} (${r.error.replace(/_/g, " ")})` : STOP_SHORT[r.stop],
+    },
+    sort: { when: r.at, device: r.device, source: r.source, stop: STOP_SHORT[r.stop] },
+  }));
+  const biggest = sd.stops.reduce((a, b) => (b.n > a.n ? b : a), sd.stops[0]);
+
+  return (
+    <Section
+      id="start-no-account"
+      title="Pressed Start, didn't make an account"
+      aside={clipped ? `since ${since}` : undefined}
+      info={`New people only: anyone who turned out to already have an account is left out (${fmtInt(sd.existing)} this period). Each person is followed from their first Start press to an account by their visitor id, across the phone→laptop email too. The sign-up page started recording on ${since}, so earlier presses aren't counted here.`}
+    >
+      <Stack>
+        <KpiRow>
+          <KpiTile label="Pressed Start" value={fmtInt(sd.pressed)} foot="new people, phone or laptop" />
+          <KpiTile label="Made an account" value={fmtInt(sd.madeAccount)} foot={`${rate(sd.madeAccount, sd.pressed)} of those who pressed`} />
+          <KpiTile label="Left without an account" value={fmtInt(sd.noAccount)} foot={`${rate(sd.noAccount, sd.pressed)} of those who pressed`} attention={sd.noAccount > 0} />
+        </KpiRow>
+        {sd.pressed === 0 ? (
+          <p className="text-[13px] text-ui-muted">Nobody new pressed Start in this period{clipped ? ` (counted from ${since})` : ""}.</p>
+        ) : (
+          <>
+            <p className="text-[14px] text-ui-fg-2">
+              {fmtInt(sd.pressed)} new {sd.pressed === 1 ? "person" : "people"} pressed Start{clipped ? ` since ${since}` : ""}. {fmtInt(sd.madeAccount)} made an account;{" "}
+              <b className="text-ui-fg">{fmtInt(sd.noAccount)} left without one</b>
+              {sd.noAccount > 0 && biggest.n > 0 ? `. The most common place they stopped: ${biggest.label.toLowerCase()} (${fmtInt(biggest.n)}).` : "."}
+            </p>
+            <div className="-mx-4 sm:-mx-5">
+              <DataTable columns={stopCols} rows={stopRows} caption="Where people who pressed Start stopped" empty="Nobody left without an account" />
+            </div>
+            {sd.recent.length > 0 && (
+              <div>
+                <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Latest who left</h3>
+                <div className="-mx-4 sm:-mx-5">
+                  <DataTable columns={recentCols} rows={recentRows} defaultSort={{ key: "when", dir: "desc" }} limit={8} caption="Latest people who pressed Start and left" />
+                </div>
+                <p className="mt-1 text-[12px] text-ui-muted">Anonymous: they never gave an email, so there&apos;s no one to contact. Times are Chicago.</p>
+              </div>
+            )}
+          </>
+        )}
+      </Stack>
+    </Section>
   );
 }
 
@@ -352,6 +447,8 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
             </p>
           );
         })()}
+
+        <StartDropoffSection sd={d.startDropoff} windowStart={d.window.startIso} />
 
         <Grid>
           <Section
