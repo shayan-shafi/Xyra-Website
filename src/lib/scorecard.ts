@@ -1,7 +1,7 @@
 // The goals scorecard on /admin/snapshot: the metrics we report as hit or miss
 // on one date. Pure (no server imports): the definitions, the period, and the
-// verdict rules live here; src/app/admin/snapshot/scorecard.ts fills in the
-// measured numbers from the Funnel tab's loader.
+// verdict rules live here; src/app/admin/snapshot/scorecardData.ts fills in the
+// measured numbers from the Funnel tab's loader and the Activity log.
 //
 // To set the next scorecard, change SCORECARD (period + rows) and nothing else.
 
@@ -17,8 +17,6 @@ export type ScoreDef = {
   kind: ScoreKind;
   /** Shown as a sub-row (↳) of the row above. */
   sub?: boolean;
-  /** Typed in by hand on the scorecard (no source to read it from). */
-  manual?: boolean;
 };
 
 export type ScoreKey = "site_conversion" | "outreach" | "signup" | "signup_web" | "signup_mobile" | "ai_connected" | "skill" | "import";
@@ -31,7 +29,7 @@ export const SCORECARD: { title: string; start: string; endExclusive: string; re
   reportOn: "2027-01-11",
   rows: [
     { key: "site_conversion", metric: "Site conversion", definition: "Site visits → “Start Your Brain” click", baseline: 3.7, target: 10, kind: "rate" },
-    { key: "outreach", metric: "Direct outreach", definition: "People contacted 1:1 (DMs, emails)", baseline: 0, target: 500, kind: "count", manual: true },
+    { key: "outreach", metric: "Direct outreach", definition: "People contacted 1:1 (DMs, emails)", baseline: 0, target: 500, kind: "count" },
     { key: "signup", metric: "Signup completion", definition: "Click → account created, all devices", baseline: 14, target: 75, kind: "rate" },
     { key: "signup_web", metric: "Web", definition: "Desktop click → account", baseline: 17, target: 90, kind: "rate", sub: true },
     { key: "signup_mobile", metric: "Mobile", definition: "Phone click → account", baseline: 13, target: 50, kind: "rate", sub: true },
@@ -40,11 +38,6 @@ export const SCORECARD: { title: string; start: string; endExclusive: string; re
     { key: "import", metric: "Memory import", definition: "Share of AI-connected users who complete an import", baseline: null, target: 60, kind: "rate" },
   ],
 };
-
-/** Site table for the rows typed in by hand (supabase/migrations/2026-12-21-admin-scorecard-counts.sql). */
-export const MANUAL_TABLE = "admin_scorecard_counts";
-/** Typed-in counts are kept per scorecard period, so the next one starts fresh. */
-export const manualKey = (key: ScoreKey, start = SCORECARD.start) => `${start}:${key}`;
 
 /** A measured value: a rate as n of `of`, or a plain count. null = can't be read right now. */
 export type Measured = { n: number; of: number | null } | null;

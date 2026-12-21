@@ -1,8 +1,4 @@
-"use client";
-
-import { useState } from "react";
-import { useRouter } from "next/navigation";
-import { Button, Input, Notice, Pill, Section, cx, fmtAgo, fmtDayKey, type Tone } from "../_ui";
+import { Notice, Pill, Section, cx, fmtDayKey, type Tone } from "../_ui";
 import { addDay, elapsed, fmtScore, type ScoreStatus } from "@/lib/scorecard";
 import type { ScorecardData, ScorecardRow } from "./scorecardData";
 
@@ -34,7 +30,7 @@ export default function Scorecard({ data }: { data: ScorecardData }) {
   return (
     <Section
       title={`${data.title} · hit or miss on ${fmtDayKey(data.reportOn)}`}
-      info="Its own period, not the range above. Rates come from the Funnel tab's numbers for these dates (team, test and hidden people left out). A rate is on track once it's at its target; a count once it's at its pace for the days gone. Measure-week-1 baselines fill in after the first 7 days."
+      info="Its own period, not the range above. Sign-up, AI connected, skill and import come from the Funnel tab for these dates (the same numbers as the tiles below); outreach is DMs and emails sent from the activity log. Team, test and hidden people are left out. A rate is on track once it's at its target; a count once it's at its pace for the days gone. Measure-week-1 baselines fill in after the first 7 days."
       aside={aside}
       flush
     >
@@ -64,11 +60,7 @@ export default function Scorecard({ data }: { data: ScorecardData }) {
                 </td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right font-semibold tabular-nums text-ui-fg">{fmtScore(r.target, r.kind)}</td>
                 <td className="whitespace-nowrap px-3 py-2.5 text-right tabular-nums">
-                  {r.manual ? (
-                    <ManualCount r={r} ready={data.manualReady} started={started} updatedAt={data.manualUpdatedAt[r.key] ?? null} />
-                  ) : (
-                    <Now r={r} started={started} start={data.start} />
-                  )}
+                  <Now r={r} started={started} start={data.start} />
                 </td>
                 <td className="whitespace-nowrap px-4 py-2.5 text-right sm:pr-5">
                   <Pill tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Pill>
@@ -90,57 +82,11 @@ function Baseline({ r, weekOneEnd }: { r: ScorecardRow; weekOneEnd: string }) {
 
 function Now({ r, started, start }: { r: ScorecardRow; started: boolean; start: string }) {
   if (!started) return <span className="text-ui-muted">from {fmtDayKey(start)}</span>;
-  if (r.currentValue == null) return <span className="text-ui-muted">{r.current && r.current.of === 0 ? "none yet" : "—"}</span>;
+  if (r.currentValue == null) return <span className="text-ui-muted">{r.current && r.current.of === 0 ? "none yet" : r.key === "outreach" ? <a className="hover:text-ui-fg" href="/admin/activity">not logged</a> : "—"}</span>;
   return (
     <span className="inline-flex flex-col items-end leading-5">
       <span className="font-medium text-ui-fg">{fmtScore(r.currentValue, r.kind)}</span>
       {r.current?.of != null && <span className="text-[11px] text-ui-muted">{r.current.n} of {r.current.of}</span>}
-    </span>
-  );
-}
-
-function ManualCount({ r, ready, started, updatedAt }: { r: ScorecardRow; ready: boolean; started: boolean; updatedAt: string | null }) {
-  const router = useRouter();
-  const [editing, setEditing] = useState(false);
-  const [v, setV] = useState(r.currentValue == null ? "" : String(r.currentValue));
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  if (!ready) return <span className="text-ui-muted" title="Run supabase/migrations/2026-12-21-admin-scorecard-counts.sql in the website project">not set up</span>;
-
-  const save = async () => {
-    setBusy(true);
-    setErr(null);
-    try {
-      const res = await fetch("/admin/snapshot/scorecard/save", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ key: r.key, value: Number(v) }) });
-      const j = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
-      setEditing(false);
-      router.refresh();
-    } catch (e) {
-      setErr((e as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (editing) {
-    return (
-      <form className="inline-flex flex-col items-end gap-1" onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <span className="inline-flex items-center gap-1.5">
-          <Input size="sm" className="w-20 text-right" inputMode="numeric" value={v} onChange={(e) => setV(e.target.value)} aria-label={`${r.metric} so far`} autoFocus />
-          <Button size="sm" variant="primary" type="submit" disabled={busy}>{busy ? "…" : "Save"}</Button>
-        </span>
-        {err && <span className="text-[11px] text-ui-bad">{err}</span>}
-      </form>
-    );
-  }
-  return (
-    <span className="inline-flex flex-col items-end leading-5">
-      <button type="button" onClick={() => setEditing(true)} className="font-medium text-ui-fg underline decoration-ui-line-strong decoration-dotted underline-offset-4 hover:decoration-ui-fg" title="Type in the count so far">
-        {started || r.currentValue != null ? fmtScore(r.currentValue ?? 0, r.kind) : "set"}
-      </button>
-      <span className="text-[11px] text-ui-muted">{updatedAt ? `typed ${fmtAgo(updatedAt)}` : "typed in · tap to set"}</span>
     </span>
   );
 }

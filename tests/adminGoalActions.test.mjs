@@ -11,6 +11,7 @@ const acct = (hoursOld, ai, extra = {}) => ({ createdAt: new Date(NOW - hoursOld
 const funnel = (over = {}) => ({
   appConnected: true,
   stops: [
+    { key: "before_tracking", n: 30, phone: 10, laptop: 20 },
     { key: "phone_no_send", n: 9, phone: 9, laptop: 0 },
     { key: "page_idle", n: 6, phone: 1, laptop: 5 },
     { key: "pressed_no_finish", n: 4, phone: 0, laptop: 4 },
@@ -19,7 +20,7 @@ const funnel = (over = {}) => ({
   refusedNote: "2 weak password · 1 email taken",
   phone: { pressed: 20, emailSent: 8, laptopOpened: 2, accounts: 1 },
   cohort: [acct(48, false), acct(30, false), acct(30, true), acct(2, false)],
-  ai: { connected: 10, importLanded: 3, pressedImportOnly: 2, openedRule: 4, saidSaved: 3, savedSince: 1 },
+  ai: { connected: 10, importPressed: 5, importRan: 3, opened: 4, said: 3, working: 1 },
   ...over,
 });
 const base = (over = {}) => ({
@@ -41,7 +42,6 @@ const base = (over = {}) => ({
   ],
   funnel: funnel(),
   goalsWithExperiment: [],
-  outreachUpdatedAt: new Date(NOW - 1 * 24 * H).toISOString(),
   nowMs: NOW,
   ...over,
 });
@@ -93,19 +93,25 @@ test("AI connected: nudge accounts a day old with no AI, with a draft email", ()
 
 test("skill and import name the step people stop at", () => {
   const g = byKey(goalActions(base()));
-  assert.deepEqual(ids(g.skill), ["skill-open", "skill-silent", "experiment-skill"]); // 6 never opened, 1 opened-not-saved (<2), 2 silent
+  assert.deepEqual(ids(g.skill), ["skill-open", "skill-silent", "experiment-skill"]); // 6 never opened, 1 opened-not-said (<2), 2 said-not-working
   assert.equal(g.skill.actions[0].metric, "6 of 10 never opened it");
   assert.deepEqual(ids(g.import).slice(0, 2), ["import-broken", "import-offer"]);
   assert.equal(g.import.actions[1].metric, "5 of 10 never tried");
 });
 
-test("outreach: daily pace to the target, and a nudge when the count is stale", () => {
+test("outreach: daily pace to the target, and a nudge when nothing is logged", () => {
   const g = byKey(goalActions(base()));
   const pace = g.outreach.actions.find((a) => a.id === "outreach-pace");
   assert.match(pace.text, /^Contact 31 people a day to reach 500 by Jan 11$/); // 400 left over 13 days
-  assert.ok(!ids(g.outreach).includes("outreach-stale"));
-  const stale = byKey(goalActions(base({ outreachUpdatedAt: null }))).outreach;
-  assert.ok(ids(stale).includes("outreach-stale"));
+  assert.equal(pace.href, "/admin/activity");
+  assert.ok(!ids(g.outreach).includes("outreach-log"));
+  const none = byKey(goalActions(base({ rows: [row("outreach", { kind: "count", target: 500, currentValue: null, current: null })] }))).outreach;
+  assert.ok(ids(none).includes("outreach-log"));
+});
+
+test("presses from before tracking are never named as a drop-off reason", () => {
+  const g = byKey(goalActions(base()));
+  for (const k of ["signup", "signup_web", "signup_mobile"]) assert.ok(!ids(g[k]).some((id) => id.includes("before_tracking")), k);
 });
 
 test("behind with nothing running asks for an experiment; a running one silences it", () => {

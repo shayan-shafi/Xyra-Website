@@ -1,7 +1,7 @@
 // Goals scorecard rules (src/lib/scorecard.ts): values, pace, verdicts.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SCORECARD, valueOf, elapsed, statusOf, weekOneEnd, fmtScore, manualKey } from "../src/lib/scorecard.ts";
+import { SCORECARD, valueOf, elapsed, statusOf, weekOneEnd, fmtScore } from "../src/lib/scorecard.ts";
 
 const cfg = { ...SCORECARD, start: "2026-12-22", endExclusive: "2027-01-12", reportOn: "2027-01-11" };
 const rate = { kind: "rate", target: 10 };
@@ -47,9 +47,8 @@ test("counts are judged against their pace", () => {
   assert.equal(statusOf(count, 500, "2027-01-11", cfg), "hit");
 });
 
-test("week one ends 7 days in; manual keys are per period; formatting", () => {
+test("week one ends 7 days in; formatting", () => {
   assert.equal(weekOneEnd(cfg), "2026-12-29");
-  assert.equal(manualKey("outreach", "2026-12-22"), "2026-12-22:outreach");
   assert.equal(fmtScore(3.7, "rate"), "3.7%");
   assert.equal(fmtScore(75, "rate"), "75%");
   assert.equal(fmtScore(1200, "count"), "1,200");

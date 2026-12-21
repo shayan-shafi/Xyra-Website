@@ -43,12 +43,11 @@ export type GoalInputs = {
     refusedNote: string | null;
     phone: { pressed: number; emailSent: number; laptopOpened: number; accounts: number };
     cohort: AccountFlags[];
-    ai: { connected: number; importLanded: number; pressedImportOnly: number; openedRule: number; saidSaved: number; savedSince: number };
+    /** Funnel autoSave (new accounts since the app started recording setup): connected, then each setup step reached. */
+    ai: { connected: number; importPressed: number; importRan: number; opened: number; said: number; working: number };
   } | null;
   /** Goals with an experiment running (not measured, not stopped) in the experiment log. */
   goalsWithExperiment: ScoreKey[];
-  /** When the typed-in outreach count was last updated. */
-  outreachUpdatedAt: string | null;
   nowMs?: number;
 };
 
@@ -70,8 +69,6 @@ export const GOAL_RULES = {
   noAiMin: 2,
   /** People stuck at one AI-setup step worth naming. */
   setupMin: 2,
-  /** Days before a typed-in count is called stale. */
-  staleDays: 3,
   /** Most items per goal. */
   perGoal: 3,
 } as const;
@@ -90,7 +87,7 @@ const SITE_RULE_GOAL: Record<string, ScoreKey> = {
 };
 
 /** The fix for each place people stop between Start and an account. */
-const STOP_FIX: Record<DropoffStopKey, (n: number) => string> = {
+const STOP_FIX: Partial<Record<DropoffStopKey, (n: number) => string>> = {
   phone_no_send: (n) => `Shorten the phone box: ${int(n)} closed it without sending the laptop link`,
   phone_link_unused: (n) => `Rewrite the laptop-link email: ${int(n)} got it and never opened it`,
   laptop_never_arrived: (n) => `Check Start → sign-up loads: ${int(n)} never reached the page`,
@@ -101,13 +98,14 @@ const STOP_FIX: Record<DropoffStopKey, (n: number) => string> = {
 };
 const PHONE_STOPS = new Set<DropoffStopKey>(["phone_no_send", "phone_link_unused"]);
 const DROPOFF_HREF = "/admin/funnel#start-no-account";
+const AUTO_HREF = "/admin/funnel#auto-save";
 
 const behind = (s: ScoreStatus) => s === "behind" || s === "missed";
 
 function stopActions(stops: NonNullable<GoalInputs["funnel"]>["stops"], device: "all" | "phone" | "laptop", refusedNote: string | null): Action[] {
   const count = (s: (typeof stops)[number]) => (device === "all" ? s.n : s[device]);
   return stops
-    .filter((s) => device !== "laptop" || !PHONE_STOPS.has(s.key))
+    .filter((s) => !!STOP_FIX[s.key] && (device !== "laptop" || !PHONE_STOPS.has(s.key)))
     .map((s) => ({ s, n: count(s) }))
     .filter((x) => x.n >= GOAL_RULES.stopMin)
     .sort((a, b) => b.n - a.n)
@@ -116,7 +114,7 @@ function stopActions(stops: NonNullable<GoalInputs["funnel"]>["stops"], device: 
       id: `stop-${device}-${s.key}`,
       tone: i === 0 ? "bad" : "warn",
       priority: i,
-      text: STOP_FIX[s.key](n),
+      text: STOP_FIX[s.key]!(n),
       metric: s.key === "error" && refusedNote ? refusedNote : `${int(n)} lost`,
       href: DROPOFF_HREF,
     }));
@@ -143,11 +141,11 @@ function rulesFor(row: GoalRowInput, d: GoalInputs): Action[] {
           priority: 0,
           text: `Contact ${int(Math.ceil(left / daysLeft))} people a day to reach ${int(row.target)} by ${shortDay(d.reportOn)}`,
           metric: `${int(left)} to go`,
+          href: "/admin/activity",
         });
       }
-      const stale = !d.outreachUpdatedAt || now - Date.parse(d.outreachUpdatedAt) > GOAL_RULES.staleDays * 86_400_000;
-      if (stale && d.today >= d.start) {
-        out.push({ id: "outreach-stale", tone: "info", priority: 5, text: "Update the outreach count on Snapshot", metric: d.outreachUpdatedAt ? "3+ days old" : "never set", href: "/admin/snapshot" });
+      if (row.currentValue == null && d.today >= d.start) {
+        out.push({ id: "outreach-log", tone: "info", priority: 5, text: "Log DMs and emails sent in the activity log", metric: "none logged", href: "/admin/activity" });
       }
       break;
     }
@@ -226,29 +224,30 @@ function rulesFor(row: GoalRowInput, d: GoalInputs): Action[] {
 
     case "skill":
       if (f?.appConnected && f.ai.connected > 0) {
-        const neverOpened = f.ai.connected - f.ai.openedRule;
-        const openedNotSaved = f.ai.openedRule - f.ai.saidSaved;
-        const saidNoSave = f.ai.saidSaved - f.ai.savedSince;
+        const neverOpened = f.ai.connected - f.ai.opened;
+        const openedNotSaid = f.ai.opened - f.ai.said;
+        const saidNotWorking = f.ai.said - f.ai.working;
         if (neverOpened >= GOAL_RULES.setupMin) {
-          out.push({ id: "skill-open", tone: "bad", priority: 0, text: "Show the save-on-its-own step right after they connect", metric: `${of(neverOpened, f.ai.connected)} never opened it`, href: "/admin/funnel" });
+          out.push({ id: "skill-open", tone: "bad", priority: 0, text: "Show \"make it automatic\" right after they connect", metric: `${of(neverOpened, f.ai.connected)} never opened it`, href: AUTO_HREF });
         }
-        if (openedNotSaved >= GOAL_RULES.setupMin) {
-          out.push({ id: "skill-finish", tone: "warn", priority: 1, text: "Cut the paste step down: people open it and don't finish", metric: `${int(openedNotSaved)} stopped there`, href: "/admin/funnel" });
+        if (openedNotSaid >= GOAL_RULES.setupMin) {
+          out.push({ id: "skill-finish", tone: "warn", priority: 1, text: "Cut the paste step down: people open it and don't finish", metric: `${int(openedNotSaid)} stopped there`, href: AUTO_HREF });
         }
-        if (saidNoSave >= GOAL_RULES.setupMin) {
-          out.push({ id: "skill-silent", tone: "warn", priority: 2, text: "Check the rule text: their AI still isn't saving on its own", metric: `${of(saidNoSave, f.ai.saidSaved)} silent`, href: "/admin/funnel" });
+        if (saidNotWorking >= GOAL_RULES.setupMin) {
+          out.push({ id: "skill-silent", tone: "warn", priority: 2, text: "Check the rule text: their AI still isn't saving on its own", metric: `${of(saidNotWorking, f.ai.said)} silent`, href: AUTO_HREF });
         }
       }
       break;
 
     case "import":
       if (f?.appConnected && f.ai.connected > 0) {
-        if (f.ai.pressedImportOnly >= GOAL_RULES.setupMin) {
-          out.push({ id: "import-broken", tone: "bad", priority: 0, text: "Check the import prompt: they pressed it, nothing arrived", metric: `${int(f.ai.pressedImportOnly)} empty`, href: "/admin/funnel" });
+        const pressedOnly = f.ai.importPressed - f.ai.importRan;
+        if (pressedOnly >= GOAL_RULES.setupMin) {
+          out.push({ id: "import-broken", tone: "bad", priority: 0, text: "Check the import prompt: they pressed it, nothing arrived", metric: `${int(pressedOnly)} empty`, href: AUTO_HREF });
         }
-        const none = f.ai.connected - f.ai.importLanded - f.ai.pressedImportOnly;
+        const none = f.ai.connected - f.ai.importPressed;
         if (none >= GOAL_RULES.setupMin) {
-          out.push({ id: "import-offer", tone: "warn", priority: 1, text: "Offer the import the moment an AI connects", metric: `${of(none, f.ai.connected)} never tried`, href: "/admin/funnel" });
+          out.push({ id: "import-offer", tone: "warn", priority: 1, text: "Offer the import the moment an AI connects", metric: `${of(none, f.ai.connected)} never tried`, href: AUTO_HREF });
         }
       }
       break;

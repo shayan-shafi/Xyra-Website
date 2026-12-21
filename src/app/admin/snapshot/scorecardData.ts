@@ -1,16 +1,24 @@
-import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveWindow } from "@/app/admin/analytics/data";
 import { fetchFunnelData, type FunnelData } from "@/app/admin/funnel/data";
-import { MANUAL_TABLE, SCORECARD, addDay, manualKey, statusOf, valueOf, weekOneEnd, type Measured, type ScoreDef, type ScoreKey, type ScoreStatus } from "@/lib/scorecard";
+import { outreachFor } from "@/lib/kpiSnapshot";
+import { chicagoMidnightIso } from "@/lib/kpiWindows";
+import { SCORECARD, addDay, statusOf, valueOf, weekOneEnd, type Measured, type ScoreDef, type ScoreKey, type ScoreStatus } from "@/lib/scorecard";
 import { cached } from "@/lib/ttlCache";
 import type { GoalInputs } from "@/lib/goalActions";
 import { dayKey } from "../_ui/format";
 
 // Server-only: the goals scorecard's measured numbers (definitions and rules:
-// src/lib/scorecard.ts). Every rate comes from the Funnel tab's loader for the
-// scorecard period, so a row reads the same as Funnel set to those dates, with
-// team, test and hidden people left out. Direct outreach has no source: it is
-// typed in on the card and kept in admin_scorecard_counts (site project).
+// src/lib/scorecard.ts), for the scorecard's own period. Each row reads the
+// same source as the Snapshot tile or Funnel section that already shows it,
+// with team, test and hidden people left out:
+//
+//   site_conversion   Funnel paths.all: Pressed Start ÷ Visitors
+//   signup (+ web,    Funnel startDropoff: made an account ÷ pressed Start
+//     mobile)           (byDevice laptop / phone) = Snapshot "Sign-up conversion"
+//   ai_connected      Funnel autoSave: connected ÷ new accounts = Snapshot "Connected an AI"
+//   skill             Funnel autoSave: working ÷ connected (said it's automatic AND their AI saved since)
+//   import            Funnel autoSave: import ran ÷ connected
+//   outreach          Activity log: DMs and emails sent (= Snapshot "Outreach sent")
 
 export type ScorecardRow = ScoreDef & {
   current: Measured;
@@ -29,28 +37,27 @@ export type ScorecardData = {
   today: string;
   weekOneEnd: string;
   rows: ScorecardRow[];
-  /** Typed-in counts can be saved (the table exists). */
-  manualReady: boolean;
-  manualUpdatedAt: Partial<Record<ScoreKey, string>>;
   notes: string[];
 };
 
 const rate = (n: number | null | undefined, of: number | null | undefined): Measured => (n == null || of == null ? null : { n, of });
 const stepN = (d: FunnelData, path: "all" | "phone" | "laptop", key: string) => d.paths[path].steps.find((s) => s.key === key)?.n ?? null;
 
-/** Funnel numbers → one measurement per scorecard row (outreach is typed in, not read here). */
+/** Funnel numbers → one measurement per scorecard row (outreach comes from the activity log). */
 export function measuredFrom(d: FunnelData | null): Partial<Record<ScoreKey, Measured>> {
   if (!d) return {};
   // Accounts live in the app database: without it, every "→ account" rate is unknown, not 0%.
-  const ai = d.appConnected;
+  const app = d.appConnected;
+  const sd = d.startDropoff;
+  const a = d.autoSave;
   return {
     site_conversion: rate(stepN(d, "all", "start"), stepN(d, "all", "visitors")),
-    signup: ai ? rate(stepN(d, "all", "account"), stepN(d, "all", "start")) : null,
-    signup_web: ai ? rate(stepN(d, "laptop", "account"), stepN(d, "laptop", "start")) : null,
-    signup_mobile: ai ? rate(stepN(d, "phone", "account"), stepN(d, "phone", "start")) : null,
-    ai_connected: ai ? rate(d.totals.activated, d.totals.accounts) : null,
-    skill: ai ? rate(d.aiSetupCounts.savedSince, d.aiSetupCounts.connected) : null,
-    import: ai ? rate(d.aiSetupCounts.importLanded, d.aiSetupCounts.connected) : null,
+    signup: app ? rate(sd.madeAccount, sd.pressed) : null,
+    signup_web: app ? rate(sd.byDevice.laptop.made, sd.byDevice.laptop.pressed) : null,
+    signup_mobile: app ? rate(sd.byDevice.phone.made, sd.byDevice.phone.pressed) : null,
+    ai_connected: app ? rate(a.connected, a.newAccounts) : null,
+    skill: app ? rate(a.working, a.connected) : null,
+    import: app ? rate(a.importRan, a.connected) : null,
   };
 }
 
@@ -61,7 +68,7 @@ async function funnel(start: string, endExclusive: string, notes: string[]): Pro
     return null;
   }
   try {
-    // The Funnel read is the heavy part: shared for 3 minutes by Snapshot and Analytics. Typed-in counts are never cached.
+    // The Funnel read is the heavy part: shared for 3 minutes by Snapshot and Analytics.
     return await cached(`admin:scorecard:funnel:${start}:${endExclusive}`, 3 * 60_000, () => fetchFunnelData(w, false));
   } catch (e) {
     notes.push(`Funnel didn't load for ${start} → ${endExclusive}: ${e instanceof Error ? e.message : String(e)}`);
@@ -69,32 +76,18 @@ async function funnel(start: string, endExclusive: string, notes: string[]): Pro
   }
 }
 
-async function manualCounts(notes: string[]): Promise<{ ready: boolean; values: Partial<Record<ScoreKey, { value: number; at: string }>> }> {
-  if (!supabaseAdmin) return { ready: false, values: {} };
-  const keys = SCORECARD.rows.filter((r) => r.manual).map((r) => manualKey(r.key));
-  const { data, error } = await supabaseAdmin.from(MANUAL_TABLE).select("key, value, updated_at").in("key", keys);
-  if (error) {
-    if (!/admin_scorecard_counts|schema cache|does not exist/.test(error.message)) notes.push(`Typed-in counts didn't load: ${error.message}`);
-    return { ready: false, values: {} };
+async function outreachSent(start: string, endExclusive: string, notes: string[]): Promise<Measured> {
+  try {
+    const o = await outreachFor({ fromIso: chicagoMidnightIso(start), toIso: chicagoMidnightIso(endExclusive) });
+    return o.kpis.outreachSent == null ? null : { n: o.kpis.outreachSent, of: null };
+  } catch (e) {
+    notes.push(`Activity log didn't load: ${e instanceof Error ? e.message : String(e)}`);
+    return null;
   }
-  const values: Partial<Record<ScoreKey, { value: number; at: string }>> = {};
-  for (const r of data ?? []) {
-    const key = String(r.key).split(":")[1] as ScoreKey;
-    values[key] = { value: Number(r.value), at: String(r.updated_at) };
-  }
-  return { ready: true, values };
 }
 
 /** The scorecard and the Funnel read behind it (Analytics' "Do this, by goal" uses both). */
-export function loadScorecardBundle(): Promise<{ scorecard: ScorecardData; funnel: FunnelData | null }> {
-  return readScorecard(Date.now());
-}
-
-export async function loadScorecard(): Promise<ScorecardData> {
-  return (await loadScorecardBundle()).scorecard;
-}
-
-async function readScorecard(nowMs: number): Promise<{ scorecard: ScorecardData; funnel: FunnelData | null }> {
+export async function loadScorecardBundle(nowMs = Date.now()): Promise<{ scorecard: ScorecardData; funnel: FunnelData | null }> {
   const cfg = SCORECARD;
   const today = dayKey(nowMs);
   const w1End = weekOneEnd(cfg);
@@ -102,16 +95,16 @@ async function readScorecard(nowMs: number): Promise<{ scorecard: ScorecardData;
   const started = today >= cfg.start;
   const to = [addDay(today, 1), cfg.endExclusive].sort()[0];
 
-  const [cur, weekOne, manual] = await Promise.all([
+  const [cur, weekOne, outreach] = await Promise.all([
     started ? funnel(cfg.start, to, notes) : Promise.resolve(null),
     today >= w1End ? funnel(cfg.start, w1End, notes) : Promise.resolve(null),
-    manualCounts(notes),
+    started ? outreachSent(cfg.start, to, notes) : Promise.resolve(null),
   ]);
-  const now = measuredFrom(cur);
+  const now = { ...measuredFrom(cur), outreach };
   const w1 = measuredFrom(weekOne);
 
   const rows: ScorecardRow[] = cfg.rows.map((def) => {
-    const m = def.manual ? (manual.values[def.key] ? { n: manual.values[def.key]!.value, of: null } : started ? { n: 0, of: null } : null) : now[def.key] ?? null;
+    const m = now[def.key] ?? null;
     const currentValue = valueOf(m, def.kind);
     const fromWeekOne = def.baseline == null;
     return {
@@ -124,19 +117,20 @@ async function readScorecard(nowMs: number): Promise<{ scorecard: ScorecardData;
     };
   });
 
-  const manualUpdatedAt: Partial<Record<ScoreKey, string>> = {};
-  for (const [k, v] of Object.entries(manual.values)) manualUpdatedAt[k as ScoreKey] = v!.at;
-
   return {
-    scorecard: { title: cfg.title, start: cfg.start, endExclusive: cfg.endExclusive, reportOn: cfg.reportOn, today, weekOneEnd: w1End, rows, manualReady: manual.ready, manualUpdatedAt, notes },
+    scorecard: { title: cfg.title, start: cfg.start, endExclusive: cfg.endExclusive, reportOn: cfg.reportOn, today, weekOneEnd: w1End, rows, notes },
     funnel: cur,
   };
+}
+
+export async function loadScorecard(): Promise<ScorecardData> {
+  return (await loadScorecardBundle()).scorecard;
 }
 
 /** Everything "Do this, by goal" needs except Analytics' own site rules (the view adds those). */
 export function goalInputsFrom(b: { scorecard: ScorecardData; funnel: FunnelData | null }, goalsWithExperiment: ScoreKey[]): Omit<GoalInputs, "siteActions"> {
   const f = b.funnel;
-  const n = (path: "phone", key: string) => (f ? stepN(f, path, key) ?? 0 : 0);
+  const n = (key: string) => (f ? stepN(f, "phone", key) ?? 0 : 0);
   return {
     today: b.scorecard.today,
     start: b.scorecard.start,
@@ -148,12 +142,18 @@ export function goalInputsFrom(b: { scorecard: ScorecardData; funnel: FunnelData
           appConnected: f.appConnected,
           stops: f.startDropoff.stops.map((s) => ({ key: s.key, n: s.n, phone: s.phone, laptop: s.laptop })),
           refusedNote: f.site.signup.find((s) => s.label === "Refused and didn't finish")?.note ?? null,
-          phone: { pressed: n("phone", "start"), emailSent: n("phone", "email"), laptopOpened: n("phone", "laptop_open"), accounts: n("phone", "account") },
+          phone: { pressed: n("start"), emailSent: n("email"), laptopOpened: n("laptop_open"), accounts: n("account") },
           cohort: f.cohort,
-          ai: f.aiSetupCounts,
+          ai: {
+            connected: f.autoSave.connected,
+            importRan: f.autoSave.importRan,
+            importPressed: f.autoSave.importPressed,
+            opened: f.autoSave.opened,
+            said: f.autoSave.said,
+            working: f.autoSave.working,
+          },
         }
       : null,
     goalsWithExperiment,
-    outreachUpdatedAt: b.scorecard.manualUpdatedAt.outreach ?? null,
   };
 }
