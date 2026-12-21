@@ -10,6 +10,8 @@
 create table if not exists public.admin_experiments (
   id          uuid primary key default gen_random_uuid(),
   benchmark   text null check (benchmark is null or char_length(benchmark) between 1 and 160),
+  -- The goals-scorecard KPI it's meant to move (src/lib/scorecard.ts ScoreKey), if any.
+  goal        text null check (goal is null or goal ~ '^[a-z_]{1,40}$'),
   change      text not null check (char_length(change) between 1 and 400),
   step        text not null check (char_length(step) between 1 and 160),
   from_pct    numeric(5,1) not null check (from_pct between 0 and 100),
@@ -22,6 +24,9 @@ create table if not exists public.admin_experiments (
   created_at  timestamptz not null default now(),
   updated_at  timestamptz not null default now()
 );
+
+-- Added the same day, for tables made before it.
+alter table public.admin_experiments add column if not exists goal text null check (goal is null or goal ~ '^[a-z_]{1,40}$');
 
 create index if not exists admin_experiments_started_idx on public.admin_experiments (started_on desc, created_at desc);
 

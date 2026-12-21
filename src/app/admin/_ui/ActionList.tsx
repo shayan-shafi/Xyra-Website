@@ -76,33 +76,36 @@ export function ActionList({
         </p>
       ) : (
         <ul className={cx("grid min-w-0 flex-1 lg:gap-x-5", COLS[shown.length])}>
-          {shown.map((a) => {
-            const inner = (
-              <>
-                <span className={cx("mt-[7px] h-2 w-2 shrink-0 rounded-full", DOT[a.tone])} aria-hidden="true" />
-                <span className="sr-only">{TONE_WORD[a.tone]}: </span>
-                <span className="min-w-0 flex-1 text-[14px] leading-5 text-ui-fg">{a.text}</span>
-                {a.metric && (
-                  <span className="ui-num shrink-0 rounded bg-ui-sunken px-1.5 text-[12px] font-medium leading-5 text-ui-fg-2">{a.metric}</span>
-                )}
-                {a.href && <ChevronRight size={15} className="mt-0.5 shrink-0 text-ui-muted" aria-hidden="true" />}
-              </>
-            );
-            return (
-              <li key={a.id} className={cx("min-w-0 border-t border-ui-line first:border-t-0 lg:border-t-0", a.draft && "pb-1.5")}>
-                {a.href ? (
-                  <HrefLink href={a.href} className="-mx-1.5 flex items-start gap-2.5 rounded-md px-1.5 py-2 hover:bg-ui-sunken">
-                    {inner}
-                  </HrefLink>
-                ) : (
-                  <div className="flex items-start gap-2.5 py-2">{inner}</div>
-                )}
-                {a.draft && a.draft.recipients.length > 0 && <DraftEmailButton draft={a.draft} className="-mt-1 ml-[18px]" />}
-              </li>
-            );
-          })}
+          {shown.map((a) => <ActionRow key={a.id} a={a} />)}
         </ul>
       )}
     </section>
+  );
+}
+
+/** One "Do this" line: dot, imperative, the number, a link, and the draft-email button when it names people. */
+export function ActionRow({ a }: { a: Action }) {
+  const inner = (
+    <>
+      <span className={cx("mt-[7px] h-2 w-2 shrink-0 rounded-full", DOT[a.tone])} aria-hidden="true" />
+      <span className="sr-only">{TONE_WORD[a.tone]}: </span>
+      <span className="min-w-0 flex-1 text-[14px] leading-5 text-ui-fg">{a.text}</span>
+      {a.metric && (
+        <span className="ui-num shrink-0 rounded bg-ui-sunken px-1.5 text-[12px] font-medium leading-5 text-ui-fg-2">{a.metric}</span>
+      )}
+      {a.href && <ChevronRight size={15} className="mt-0.5 shrink-0 text-ui-muted" aria-hidden="true" />}
+    </>
+  );
+  return (
+    <li className={cx("min-w-0 border-t border-ui-line first:border-t-0 lg:border-t-0", a.draft && "pb-1.5")}>
+      {a.href ? (
+        <HrefLink href={a.href} className="-mx-1.5 flex items-start gap-2.5 rounded-md px-1.5 py-2 hover:bg-ui-sunken">
+          {inner}
+        </HrefLink>
+      ) : (
+        <div className="flex items-start gap-2.5 py-2">{inner}</div>
+      )}
+      {a.draft && a.draft.recipients.length > 0 && <DraftEmailButton draft={a.draft} className="-mt-1 ml-[18px]" />}
+    </li>
   );
 }

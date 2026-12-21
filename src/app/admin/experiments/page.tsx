@@ -10,7 +10,7 @@ import ExperimentsLog from "./ExperimentsLog";
 
 export const metadata: Metadata = { title: "Experiments" };
 
-export default async function ExperimentsPage() {
+export default async function ExperimentsPage({ searchParams }: { searchParams: { goal?: string } }) {
   const token = cookies().get(ADMIN_COOKIE)?.value;
   if (!token || !isValidAdminToken(token)) return <LoginForm />;
 
@@ -41,7 +41,7 @@ export default async function ExperimentsPage() {
   return (
     <Page>
       {header}
-      <ExperimentsLog rows={data.rows} today={dayKey(Date.now())} />
+      <ExperimentsLog rows={data.rows} today={dayKey(Date.now())} goal={searchParams.goal ?? null} />
     </Page>
   );
 }

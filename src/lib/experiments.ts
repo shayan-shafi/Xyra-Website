@@ -6,9 +6,12 @@
 // serves). On the check date the measured result goes on the row, and the
 // verdict follows from the numbers: no judging by feel afterwards.
 
+import { SCORECARD, type ScoreKey } from "./scorecard.ts";
+
 export type ExperimentRow = {
   id: string;
   benchmark: string | null;
+  goal: ScoreKey | null;
   change: string;
   step: string;
   from_pct: number;
@@ -24,6 +27,7 @@ export type ExperimentRow = {
 
 export type ExperimentInput = {
   benchmark: string | null;
+  goal: ScoreKey | null;
   change: string;
   step: string;
   from_pct: number;
@@ -37,6 +41,15 @@ export type ExperimentInput = {
 
 /** running: waiting for its date · due: date passed, no result yet · hit / missed: measured · stopped: called off. */
 export type Verdict = "running" | "due" | "hit" | "missed" | "stopped";
+
+/** Scorecard KPIs an experiment can target: the rates (the sentence is in percents). */
+export const GOAL_OPTIONS = SCORECARD.rows.filter((r) => r.kind === "rate").map((r) => ({ key: r.key, label: r.sub ? `${r.metric} sign-up` : r.metric, step: r.definition, target: r.target }));
+const GOAL_KEYS = new Set<string>(GOAL_OPTIONS.map((g) => g.key));
+
+/** Experiments still in play (no result, not stopped), by goal. */
+export function goalsWithExperiment(rows: Pick<ExperimentRow, "goal" | "result_pct" | "stopped">[]): ScoreKey[] {
+  return Array.from(new Set(rows.filter((r) => r.goal && r.result_pct == null && !r.stopped).map((r) => r.goal as ScoreKey)));
+}
 
 /** Steps people measure most, offered in the form (anything else can be typed). */
 export const SUGGESTED_STEPS = [
@@ -107,6 +120,7 @@ export function parseExperiment(body: Record<string, unknown> | null | undefined
     ok: true,
     value: {
       benchmark: text(body.benchmark, 160),
+      goal: typeof body.goal === "string" && GOAL_KEYS.has(body.goal) ? (body.goal as ScoreKey) : null,
       change,
       step,
       from_pct: from,

@@ -2,6 +2,8 @@ import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { resolveWindow } from "@/app/admin/analytics/data";
 import { fetchFunnelData, type FunnelData } from "@/app/admin/funnel/data";
 import { MANUAL_TABLE, SCORECARD, addDay, manualKey, statusOf, valueOf, weekOneEnd, type Measured, type ScoreDef, type ScoreKey, type ScoreStatus } from "@/lib/scorecard";
+import { cached } from "@/lib/ttlCache";
+import type { GoalInputs } from "@/lib/goalActions";
 import { dayKey } from "../_ui/format";
 
 // Server-only: the goals scorecard's measured numbers (definitions and rules:
@@ -59,7 +61,8 @@ async function funnel(start: string, endExclusive: string, notes: string[]): Pro
     return null;
   }
   try {
-    return await fetchFunnelData(w, false);
+    // The Funnel read is the heavy part: shared for 3 minutes by Snapshot and Analytics. Typed-in counts are never cached.
+    return await cached(`admin:scorecard:funnel:${start}:${endExclusive}`, 3 * 60_000, () => fetchFunnelData(w, false));
   } catch (e) {
     notes.push(`Funnel didn't load for ${start} → ${endExclusive}: ${e instanceof Error ? e.message : String(e)}`);
     return null;
@@ -82,7 +85,16 @@ async function manualCounts(notes: string[]): Promise<{ ready: boolean; values: 
   return { ready: true, values };
 }
 
-export async function loadScorecard(nowMs = Date.now()): Promise<ScorecardData> {
+/** The scorecard and the Funnel read behind it (Analytics' "Do this, by goal" uses both). */
+export function loadScorecardBundle(): Promise<{ scorecard: ScorecardData; funnel: FunnelData | null }> {
+  return readScorecard(Date.now());
+}
+
+export async function loadScorecard(): Promise<ScorecardData> {
+  return (await loadScorecardBundle()).scorecard;
+}
+
+async function readScorecard(nowMs: number): Promise<{ scorecard: ScorecardData; funnel: FunnelData | null }> {
   const cfg = SCORECARD;
   const today = dayKey(nowMs);
   const w1End = weekOneEnd(cfg);
@@ -115,5 +127,33 @@ export async function loadScorecard(nowMs = Date.now()): Promise<ScorecardData> 
   const manualUpdatedAt: Partial<Record<ScoreKey, string>> = {};
   for (const [k, v] of Object.entries(manual.values)) manualUpdatedAt[k as ScoreKey] = v!.at;
 
-  return { title: cfg.title, start: cfg.start, endExclusive: cfg.endExclusive, reportOn: cfg.reportOn, today, weekOneEnd: w1End, rows, manualReady: manual.ready, manualUpdatedAt, notes };
+  return {
+    scorecard: { title: cfg.title, start: cfg.start, endExclusive: cfg.endExclusive, reportOn: cfg.reportOn, today, weekOneEnd: w1End, rows, manualReady: manual.ready, manualUpdatedAt, notes },
+    funnel: cur,
+  };
+}
+
+/** Everything "Do this, by goal" needs except Analytics' own site rules (the view adds those). */
+export function goalInputsFrom(b: { scorecard: ScorecardData; funnel: FunnelData | null }, goalsWithExperiment: ScoreKey[]): Omit<GoalInputs, "siteActions"> {
+  const f = b.funnel;
+  const n = (path: "phone", key: string) => (f ? stepN(f, path, key) ?? 0 : 0);
+  return {
+    today: b.scorecard.today,
+    start: b.scorecard.start,
+    endExclusive: b.scorecard.endExclusive,
+    reportOn: b.scorecard.reportOn,
+    rows: b.scorecard.rows.map((r) => ({ key: r.key, metric: r.metric, sub: r.sub, kind: r.kind, target: r.target, currentValue: r.currentValue, current: r.current, status: r.status })),
+    funnel: f
+      ? {
+          appConnected: f.appConnected,
+          stops: f.startDropoff.stops.map((s) => ({ key: s.key, n: s.n, phone: s.phone, laptop: s.laptop })),
+          refusedNote: f.site.signup.find((s) => s.label === "Refused and didn't finish")?.note ?? null,
+          phone: { pressed: n("phone", "start"), emailSent: n("phone", "email"), laptopOpened: n("phone", "laptop_open"), accounts: n("phone", "account") },
+          cohort: f.cohort,
+          ai: f.aiSetupCounts,
+        }
+      : null,
+    goalsWithExperiment,
+    outreachUpdatedAt: b.scorecard.manualUpdatedAt.outreach ?? null,
+  };
 }

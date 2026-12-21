@@ -2,8 +2,9 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Button, Card, ConfirmButton, EmptyState, Field, Input, Notice, Pill, Section, Textarea, fmtDayKey, type Tone } from "../_ui";
+import { Button, Card, ConfirmButton, EmptyState, Field, Input, Notice, Pill, Section, Select, Textarea, fmtDayKey, type Tone } from "../_ui";
 import {
+  GOAL_OPTIONS,
   SUGGESTED_STEPS,
   fmtPct,
   groupByBenchmark,
@@ -19,6 +20,7 @@ import {
 // once the result is in.
 
 type Draft = {
+  goal: string;
   benchmark: string;
   change: string;
   step: string;
@@ -31,11 +33,17 @@ type Draft = {
   note: string;
 };
 
-const emptyDraft = (today: string): Draft => ({
-  benchmark: "", change: "", step: "", from_pct: "", to_pct: "", started_on: today, check_on: "", result_pct: "", stopped: false, note: "",
-});
+/** A blank form; `goal` (from ?goal=, the "log an experiment" link on Analytics) fills its step and target. */
+const emptyDraft = (today: string, goal?: string | null): Draft => {
+  const g = GOAL_OPTIONS.find((o) => o.key === goal);
+  return {
+    goal: g?.key ?? "", benchmark: "", change: "", step: g?.step ?? "", from_pct: "", to_pct: g ? String(g.target) : "",
+    started_on: today, check_on: "", result_pct: "", stopped: false, note: "",
+  };
+};
 
 const draftOf = (r: ExperimentRow): Draft => ({
+  goal: r.goal ?? "",
   benchmark: r.benchmark ?? "",
   change: r.change,
   step: r.step,
@@ -62,7 +70,7 @@ async function post(path: string, body: unknown) {
   if (!res.ok) throw new Error(j.error ?? `HTTP ${res.status}`);
 }
 
-export default function ExperimentsLog({ rows, today }: { rows: ExperimentRow[]; today: string }) {
+export default function ExperimentsLog({ rows, today, goal }: { rows: ExperimentRow[]; today: string; goal?: string | null }) {
   const groups = useMemo(() => groupByBenchmark(rows), [rows]);
   const benchmarks = useMemo(() => Array.from(new Set(rows.map((r) => r.benchmark).filter((b): b is string => !!b))), [rows]);
   const steps = useMemo(() => Array.from(new Set([...SUGGESTED_STEPS, ...rows.map((r) => r.step)])), [rows]);
@@ -74,7 +82,7 @@ export default function ExperimentsLog({ rows, today }: { rows: ExperimentRow[];
       <datalist id="xp-steps">{steps.map((s) => <option key={s} value={s} />)}</datalist>
 
       <Section title="New experiment" info="Write it before the change ships. The baseline is the step's rate today; the target is what you expect after. On the check date, add the result: hit or missed follows from the numbers.">
-        <ExperimentForm initial={emptyDraft(today)} submitLabel="Add to log" />
+        <ExperimentForm initial={emptyDraft(today, goal)} submitLabel="Add to log" />
       </Section>
 
       {due > 0 && <Notice tone="warn">{due === 1 ? "1 experiment is past its check date" : `${due} experiments are past their check date`}: add the result.</Notice>}
@@ -138,6 +146,7 @@ function ExperimentItem({ r, today }: { r: ExperimentRow; today: string }) {
           <span className="text-ui-muted"> to </span>
           <span className="tabular-nums font-medium">{fmtPct(r.to_pct)}</span>
         </p>
+        {r.goal && <Pill tone="neutral">{GOAL_OPTIONS.find((g) => g.key === r.goal)?.label ?? r.goal}</Pill>}
         <Pill tone={VERDICT[v].tone}>{VERDICT[v].label}</Pill>
       </div>
       <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-ui-muted">
@@ -192,7 +201,7 @@ function ExperimentForm({ initial, id, submitLabel, withResult = false, onDone }
     setErr(null);
     try {
       await post("/admin/experiments/save", { ...d, ...(id ? { id } : {}) });
-      if (!id) setD({ ...initial, benchmark: d.benchmark, step: "", change: "" });
+      if (!id) setD({ ...emptyDraft(initial.started_on), benchmark: d.benchmark });
       onDone?.();
       router.refresh();
     } catch (e) {
@@ -205,6 +214,19 @@ function ExperimentForm({ initial, id, submitLabel, withResult = false, onDone }
   const k = id ?? "new";
   return (
     <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+      <Field label="Goal" htmlFor={`${k}-goal`} info="The scorecard KPI it should move. Picking one fills the step and target; Analytics stops asking for an experiment on that goal while this one runs.">
+        <Select
+          id={`${k}-goal`}
+          value={d.goal}
+          onChange={(e) => {
+            const g = GOAL_OPTIONS.find((o) => o.key === e.target.value);
+            setD((x) => ({ ...x, goal: e.target.value, ...(g && !x.step.trim() ? { step: g.step } : {}), ...(g && x.to_pct === "" ? { to_pct: String(g.target) } : {}) }));
+          }}
+        >
+          <option value="">None</option>
+          {GOAL_OPTIONS.map((g) => <option key={g.key} value={g.key}>{g.label}</option>)}
+        </Select>
+      </Field>
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Field label="Change X" htmlFor={`${k}-change`} required missing={!d.change.trim()} info="What you're shipping or doing differently.">
           <Input id={`${k}-change`} value={d.change} onChange={on("change")} placeholder="Skill button records when it's clicked" maxLength={400} />
