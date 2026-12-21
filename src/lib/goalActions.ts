@@ -83,8 +83,8 @@ export const GOAL_RULES = {
   /** Accounts this old with no AI get the nudge email. */
   noAiAfterHours: 24,
   noAiMin: 2,
-  /** People stuck at one AI-setup step worth naming. */
-  setupMin: 2,
+  /** People stuck at one AI-setup step worth naming (early on, one person is worth a look). */
+  setupMin: 1,
   /** Most items per goal. */
   perGoal: 3,
   /** Visitors per device before comparing their Start rates. */
@@ -256,7 +256,8 @@ function rulesFor(row: GoalRowInput, d: GoalInputs): Action[] {
         const errors = f.stops.find((s) => s.key === "error");
         if (errors && errors.n >= GOAL_RULES.stopMin) out.push(...stopActions([errors], "all", f.refusedNote));
       }
-      out.push(...d.siteActions.filter((a) => SITE_RULE_GOAL[a.id] === "signup"));
+      // Analytics' "pressed Start, no account" counts accounts its own way; with the Funnel's numbers here, it would contradict the gap line.
+      if (!f?.appConnected) out.push(...d.siteActions.filter((a) => SITE_RULE_GOAL[a.id] === "signup"));
       break;
     }
 
@@ -290,8 +291,8 @@ function rulesFor(row: GoalRowInput, d: GoalInputs): Action[] {
             id: "ai-nudge",
             tone: "bad",
             priority: 0,
-            text: `Email the ${int(noAi.length)} accounts with no AI after a day`,
-            metric: of(noAi.length, old.length),
+            text: `Email the ${int(noAi.length)} accounts${d.rangeLabel ? ` from ${d.rangeLabel.toLowerCase()}` : ""} with no AI after a day`,
+            metric: `${of(noAi.length, old.length)} accounts`,
             href: "/admin/funnel#latest",
             draft: funnelDraft(noAi),
           });
@@ -380,7 +381,7 @@ export function goalActions(d: GoalInputs): GoalGroup[] {
         id: `experiment-${row.key}`,
         tone: "info",
         priority: 9,
-        text: `Nothing is being tried for ${row.metric.toLowerCase()}: log an experiment`,
+        text: `Nothing is being tried for ${row.metric.replace(/^([A-Z])(?=[a-z])/, (c) => c.toLowerCase())}: log an experiment`,
         metric: "0 running",
         href: `/admin/experiments?goal=${row.key}`,
       });
