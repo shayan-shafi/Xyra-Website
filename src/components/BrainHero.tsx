@@ -9,8 +9,10 @@
 // them see-through and waited for the page's code, so on a phone the headline
 // took seconds to show. The brain loads after them.
 //
-// On a laptop "continue with google" goes to the app's sign-up with ?go=google,
-// which opens google by itself (an app that doesn't know ?go yet just shows its
+// On a laptop "continue with google" (and the nav's "sign up", 2026-12-21) goes
+// to the app's sign-up with ?go=google, with "or use your email" under it for
+// people who'd rather not; going back from Google also lands on the email form.
+// ?go=google opens google by itself (an app that doesn't know ?go yet just shows its
 // sign-up page). On a phone every Start button opens StartButton's "send it to
 // my laptop" sheet.
 
@@ -61,7 +63,7 @@ function Nav() {
             {l.label}
           </a>
         ))}
-        <StartButton from="nav" location="hero_nav" className={`hidden py-2.5 sm:inline ${MUTED} transition-colors hover:text-[#141414]`}>sign up</StartButton>
+        <StartButton from="nav" location="hero_nav" google className={`hidden py-2.5 sm:inline ${MUTED} transition-colors hover:text-[#141414]`}>sign up</StartButton>
       </nav>
     </div>
   );
@@ -88,11 +90,13 @@ export default function BrainHero() {
           one brain. <span className="block md:inline">every ai.</span>
         </h1>
         <div className="mt-5 md:mt-7">
-          <span className="phone:hidden">
+          <span className="phone:hidden flex flex-col items-center gap-1">
             <StartButton from="hero" location="brain_hero" google className={PILL}>
               <span className="-ml-4 flex h-8 w-8 items-center justify-center rounded-full bg-white"><GoogleMark /></span>
               continue with google
             </StartButton>
+            {/* Not everyone wants Google: the app's sign-up page, email and password. */}
+            <StartButton from="hero_email" location="brain_hero" label="or use your email" className={`pointer-events-auto py-2 text-[15px] underline decoration-black/25 underline-offset-4 ${MUTED} transition-colors hover:text-[#141414]`} />
           </span>
           <span className="hidden phone:inline">
             <StartButton from="hero" location="brain_hero" className={PILL}>sign up free</StartButton>
