@@ -91,6 +91,21 @@ and the note carry counts only, never who matched.
 
 ## Sending the counts
 
+No token is needed for the usual setups:
+
+- **Claude in Chrome**: open https://xyra.dev/admin/activity in the founder's
+  logged-in Chrome and use Quick add (pick Who, Where, What, Cold/Warm,
+  count, day). It saves through the admin login.
+- **Claude Code on the founder's PC**: write the rows straight into the site
+  Supabase table `growth_activity` with the service key from the Xyra-Website
+  `.env.local` (upsert on `day,person,channel,kind,audience,source`, source
+  `"review"`).
+
+The token route below is only for something with no admin login, like a phone
+shortcut.
+
+### Token route (optional)
+
 `POST https://xyra.dev/api/activity-log` with the header
 `Authorization: Bearer <ACTIVITY_LOG_TOKEN>`. The token is set in Vercel (site
 project, Production) and given to the founder privately; never paste it into a
