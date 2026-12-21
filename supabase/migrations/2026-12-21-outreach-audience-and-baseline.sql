@@ -7,7 +7,7 @@
 --    review). The unique key now includes audience, so a day can hold a cold
 --    and a warm count for the same channel. Existing rows become 'unknown'.
 -- 2. kpi_baseline holds the Snapshot's baseline: the KPIs of one fixed window
---    (Dec 15–21, 2026), frozen once. Written by /admin/snapshot the first time
+--    (Mon Dec 14 – Sun Dec 20, 2026), frozen once. Written by /admin/snapshot the first time
 --    it loads after that window ends; never changed after.
 
 alter table public.growth_activity
