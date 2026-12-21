@@ -158,13 +158,18 @@ export type StartDropoff = {
   noAccount: number;
   /** Pressed Start but turned out to already have an account: left out above. */
   existing: number;
+  /** Of madeAccount: accounts whose visit link was lost, matched to the closest earlier Start press. */
+  matchedByTime: number;
   /** The same, split by the device of their first press (presses from before the phone/laptop split are in neither). */
   byDevice: { phone: { pressed: number; made: number }; laptop: { pressed: number; made: number } };
   stops: { key: DropoffStopKey; label: string; hint: string; n: number; phone: number; laptop: number }[];
   /** How this lines up with the main funnel's Pressed Start → Account (same period). */
   vsFunnel: {
     pressed: number;
+    /** The funnel's Account step (every account in the period). */
     accounts: number;
+    /** Accounts that didn't come from the site (app, invite code, typed URL): no Start press to match. */
+    otherAccounts: number;
     /** Funnel presses before tracking began: not followed here. */
     pressedBefore: number;
     /** Funnel accounts not tied to a Start press counted here (pressed earlier, or no visit link). */
@@ -381,6 +386,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   const suMethod = new Map<string, string>(); // visitor → google | github | email (first pick)
   const suError = new Map<string, string>(); // visitor → error code (latest)
   const suSuccess = new Set<string>();
+  const suLast = new Map<string, string>(); // visitor → their latest sign-up page event
   // Each visitor's first Start press in the period (events arrive by id ≈ time).
   const firstPress = new Map<string, { at: string; device: "phone" | "laptop" }>();
   const notePress = (v: string, at: string, device: "phone" | "laptop") => {
@@ -414,6 +420,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     else if (e.event_name.startsWith("signup_")) {
       const m = e.metadata ?? {};
       const v = e.visitor_id;
+      if (!(suLast.get(v)! >= e.created_at)) suLast.set(v, e.created_at);
       if (e.event_name === "signup_view") {
         suView.add(v);
         if (m.signed_in_before === true) suExisting.add(v);
@@ -756,6 +763,35 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     else stop = "phone_no_send";
     sdLost.push({ visitor: v, at: p?.at ?? "", device: p?.device ?? "unknown", source: visitorUntagged.get(v) ?? "direct", stop, error: suError.get(v) ?? null });
   });
+  // Site accounts whose visit link didn't make it onto the account (2026-12-21:
+  // Ayodamola, a phone Google sign-up; Tanmay, before sign-up tracking) are
+  // still accounts from a Start press: each takes the person who pressed Start
+  // and was last seen closest before the account was made (within 7 days), so
+  // Made an account always equals the funnel's site accounts.
+  let sdByTime = 0;
+  {
+    const tied = new Set(sdMade.map((v) => v.toLowerCase()));
+    const loose = siteAccounts
+      .filter((u) => !(u.a.visitorId && tied.has(u.a.visitorId.toLowerCase())))
+      .sort((a, b) => a.created_at.localeCompare(b.created_at));
+    for (const u of loose) {
+      const madeAt = u.created_at;
+      const weekBefore = new Date(Date.parse(madeAt) - 7 * 86_400_000).toISOString();
+      let best = -1;
+      let bestAt = "";
+      sdLost.forEach((x, i) => {
+        if (!x.at || x.at > madeAt || x.at < weekBefore) return;
+        const seen = suLast.get(x.visitor);
+        const t = seen && seen <= madeAt && seen > x.at ? seen : x.at;
+        if (t > bestAt) { best = i; bestAt = t; }
+      });
+      if (best < 0) continue;
+      const [x] = sdLost.splice(best, 1);
+      sdMade.push(x.visitor);
+      if (x.device === "phone" || x.device === "laptop") sdDevice[x.device].made++;
+      sdByTime++;
+    }
+  }
   sdLost.sort((a, b) => b.at.localeCompare(a.at));
   const startDropoff: StartDropoff = {
     since: SIGNUP_TRACKED_SINCE,
@@ -763,6 +799,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     madeAccount: sdMade.length,
     noAccount: sdLost.length,
     existing: sdExisting,
+    matchedByTime: sdByTime,
     byDevice: sdDevice,
     stops: DROPOFF_STOPS.map((s) => {
       const of = sdLost.filter((x) => x.stop === s.key);
@@ -774,7 +811,8 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       const siteVids = new Set(siteAccounts.map((u) => u.a.visitorId?.toLowerCase()).filter((v): v is string => !!v));
       return {
         pressed: pressedAny.size,
-        accounts: siteAccounts.length,
+        accounts: accounts.length,
+        otherAccounts: accounts.length - siteAccounts.length,
         pressedBefore: sdLost.filter((x) => x.stop === "before_tracking").length,
         accountsNotFollowed: siteAccounts.filter((u) => !(u.a.visitorId && made.has(u.a.visitorId.toLowerCase()))).length,
         accountsElsewhere: Array.from(made).filter((v) => !siteVids.has(v)).length,
