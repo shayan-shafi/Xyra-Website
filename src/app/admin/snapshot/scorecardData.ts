@@ -4,6 +4,8 @@ import { outreachFor } from "@/lib/kpiSnapshot";
 import { chicagoMidnightIso } from "@/lib/kpiWindows";
 import { SCORECARD, addDay, statusOf, valueOf, weekOneEnd, type Measured, type ScoreDef, type ScoreKey, type ScoreStatus } from "@/lib/scorecard";
 import { cached } from "@/lib/ttlCache";
+import { BASELINE_WINDOW } from "@/lib/kpiBaseline";
+import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import type { GoalInputs } from "@/lib/goalActions";
 import type { OutreachTotals } from "@/lib/growthActivityShared";
 import { dayKey } from "../_ui/format";
@@ -19,6 +21,7 @@ import { dayKey } from "../_ui/format";
 //   ai_connected      Funnel autoSave: connected ÷ new accounts = Snapshot "Connected an AI"
 //   skill             Funnel autoSave: working ÷ connected (said it's automatic AND their AI saved since)
 //   import            Funnel autoSave: import ran ÷ connected
+//   baselines         the same rows over the Snapshot baseline week (Dec 14–20), frozen
 //   outreach          Activity log: DMs and emails sent (= Snapshot "Outreach sent")
 
 export type ScorecardRow = ScoreDef & {
@@ -87,6 +90,36 @@ async function outreachSent(start: string, endExclusive: string, notes: string[]
   }
 }
 
+/**
+ * The "baseline_week" rows' baselines: the scorecard's own measurements over
+ * the Snapshot baseline week, so a baseline and "now" never use different
+ * rules. Frozen in kpi_baseline (id "scorecard") the first time every row
+ * reads, after that week is over; read back from then on.
+ */
+const SCORECARD_BASELINE_ID = "scorecard";
+type BaselineVals = Partial<Record<ScoreKey, number | null>>;
+
+function baselineWeek(notes: string[]): Promise<BaselineVals> {
+  return cached("admin:scorecard:baseline", 3 * 60_000, async () => {
+    if (supabaseAdmin) {
+      const { data, error } = await supabaseAdmin.from("kpi_baseline").select("kpis").eq("id", SCORECARD_BASELINE_ID).maybeSingle();
+      if (!error && data?.kpis) return data.kpis as BaselineVals;
+    }
+    const { fromDay, toDay } = BASELINE_WINDOW;
+    const [f, o] = await Promise.all([funnel(fromDay, toDay, notes), outreachSent(fromDay, toDay, notes)]);
+    const m: Partial<Record<ScoreKey, Measured>> = { ...measuredFrom(f), outreach: o };
+    const vals: BaselineVals = Object.fromEntries(
+      SCORECARD.rows.filter((r) => r.baseline === "baseline_week").map((r) => [r.key, valueOf(m[r.key] ?? null, r.kind)]),
+    );
+    const complete = !!f?.appConnected && Object.values(vals).every((v) => v != null);
+    if (complete && supabaseAdmin && Date.now() >= Date.parse(chicagoMidnightIso(toDay))) {
+      const { error } = await supabaseAdmin.from("kpi_baseline").insert({ id: SCORECARD_BASELINE_ID, from_day: fromDay, to_day: toDay, kpis: vals });
+      if (error && error.code !== "23505") console.error("scorecard baseline freeze:", error.message);
+    }
+    return vals;
+  });
+}
+
 /** The scorecard and the Funnel read behind it (Analytics' "Do this, by goal" uses both). */
 export async function loadScorecardBundle(nowMs = Date.now()): Promise<{ scorecard: ScorecardData; funnel: FunnelData | null }> {
   const cfg = SCORECARD;
@@ -96,10 +129,11 @@ export async function loadScorecardBundle(nowMs = Date.now()): Promise<{ scoreca
   const started = today >= cfg.start;
   const to = [addDay(today, 1), cfg.endExclusive].sort()[0];
 
-  const [cur, weekOne, outreach] = await Promise.all([
+  const [cur, weekOne, outreach, base] = await Promise.all([
     started ? funnel(cfg.start, to, notes) : Promise.resolve(null),
     today >= w1End ? funnel(cfg.start, w1End, notes) : Promise.resolve(null),
     started ? outreachSent(cfg.start, to, notes) : Promise.resolve(null),
+    baselineWeek(notes).catch(() => ({}) as BaselineVals),
   ]);
   const now = { ...measuredFrom(cur), outreach };
   const w1 = measuredFrom(weekOne);
@@ -112,7 +146,7 @@ export async function loadScorecardBundle(nowMs = Date.now()): Promise<{ scoreca
       ...def,
       current: m,
       currentValue,
-      baselineValue: fromWeekOne ? valueOf(w1[def.key] ?? null, def.kind) : def.baseline,
+      baselineValue: fromWeekOne ? valueOf(w1[def.key] ?? null, def.kind) : base[def.key] ?? null,
       baselineFromWeekOne: fromWeekOne,
       status: statusOf(def, currentValue, today, cfg),
     };

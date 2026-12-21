@@ -279,7 +279,11 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
                     selected={metric === key}
                     foot={
                       !known
-                        ? NOT_CONNECTED[SOURCE_OF[key]]
+                        ? row.title === "Outreach" && data.outreach
+                          ? data.outreach.cold.sent + data.outreach.warm.sent === 0
+                            ? "nothing logged yet"
+                            : "no messages of this kind yet"
+                          : NOT_CONNECTED[SOURCE_OF[key]]
                         : baseline && baseline.kpis[key] !== undefined
                           ? `baseline ${fmtKpi(key, baseline.kpis[key], s.currency)}${baseline.frozen ? "" : "*"}`
                           : delta
