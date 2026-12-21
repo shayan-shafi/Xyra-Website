@@ -22,3 +22,13 @@ test("an account older than the first Start press marks a returning user; a newe
   const out = returningStarters([press("old", "2026-12-18T09:00:00Z"), press("new", "2026-12-18T09:00:00Z"), press("new", "2026-12-19T09:00:00Z")], accounts);
   assert.deepEqual([...out], ["old"]);
 });
+
+test("someone who signs up, then presses Start again to get back in, stays a new sign-up", () => {
+  const accounts = new Map([["n", "2026-12-18T09:05:00Z"]]);
+  const out = returningStarters([
+    press("n", "2026-12-18T09:00:00Z"),
+    press("n", "2026-12-19T09:00:00Z"),
+    ev("n", "signup_existing", {}, "2026-12-19T09:00:05Z"),
+  ], accounts);
+  assert.equal(out.has("n"), false);
+});

@@ -44,7 +44,7 @@ export function returningStarters(events: VEv[], accountAtByVisitor?: ReadonlyMa
     if (n === "signup_existing" || n === "signup_to_sign_in") out.add(e.visitor_id);
     else if (n === "signup_view" && m.signed_in_before === true) out.add(e.visitor_id);
     else if (n === "signup_error" && m.code === "already_registered") out.add(e.visitor_id);
-    else if (accountAtByVisitor && startKind(e) !== null) {
+    if (accountAtByVisitor && startKind(e) !== null) {
       const p = firstPress.get(e.visitor_id);
       if (!p || e.created_at < p) firstPress.set(e.visitor_id, e.created_at);
     }
@@ -53,6 +53,9 @@ export function returningStarters(events: VEv[], accountAtByVisitor?: ReadonlyMa
     firstPress.forEach((at, v) => {
       const acc = accountAtByVisitor.get(v.toLowerCase());
       if (acc && acc < at) out.add(v);
+      // Account made after their first press: a new sign-up, even if the
+      // sign-up page later saw them signed in (pressing Start to get back in).
+      else if (acc) out.delete(v);
     });
   }
   return out;

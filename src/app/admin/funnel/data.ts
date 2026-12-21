@@ -600,6 +600,9 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   firstPress.forEach((p, v) => {
     const accAt = accountAtByVisitor.get(v.toLowerCase());
     if (accAt && accAt < p.at) existing.add(v);
+    // Made their account after their first press: new, even if they came back
+    // later and the sign-up page then saw them signed in.
+    else if (accAt) existing.delete(v);
   });
   const isNew = (v: string) => !existing.has(v);
   const newOf = (set: Set<string>) => Array.from(set).filter(isNew).length;
