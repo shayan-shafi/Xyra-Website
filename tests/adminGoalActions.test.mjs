@@ -64,7 +64,9 @@ test("a goal at or past target stays quiet", () => {
 test("site rules go to their goal; the rest are 'not tied to a goal'", () => {
   const g = byKey(goalActions(base()));
   assert.ok(ids(g.site_conversion).includes("bounce"));
-  assert.ok(ids(g.signup).includes("cta-gap"));
+  // With the Funnel's numbers, Analytics' own Start→account rule would contradict the gap line: only without them.
+  assert.ok(!ids(g.signup).includes("cta-gap"));
+  assert.ok(ids(byKey(goalActions(base({ funnel: funnel({ appConnected: false }) }))).signup).includes("cta-gap"));
   assert.deepEqual(otherSiteActions(base().siteActions).map((a) => a.id), ["traffic-fell"]);
 });
 
@@ -86,14 +88,15 @@ test("web and mobile get their own device's drop-off reasons", () => {
 
 test("AI connected: nudge accounts a day old with no AI, with a draft email", () => {
   const nudge = byKey(goalActions(base())).ai_connected.actions.find((a) => a.id === "ai-nudge");
-  assert.equal(nudge.metric, "2 of 3");
+  assert.equal(nudge.metric, "2 of 3 accounts");
+  assert.equal(byKey(goalActions(base({ rangeLabel: "Last 30 days" }))).ai_connected.actions.find((a) => a.id === "ai-nudge").text, "Email the 2 accounts from last 30 days with no AI after a day");
   assert.equal(nudge.draft.playbook, "new-no-ai");
   assert.equal(nudge.draft.recipients.length, 2);
 });
 
 test("skill and import name the step people stop at", () => {
   const g = byKey(goalActions(base()));
-  assert.deepEqual(ids(g.skill), ["skill-open", "skill-silent", "gap-skill"]); // 6 never opened, 1 opened-not-said (<2), 2 said-not-working
+  assert.deepEqual(ids(g.skill), ["skill-open", "skill-finish", "skill-silent"]); // 6 never opened, 1 opened-not-said, 2 said-not-working
   assert.equal(g.skill.actions[0].metric, "6 of 10 never opened it");
   assert.deepEqual(ids(g.import).slice(0, 2), ["import-broken", "import-offer"]);
   assert.equal(g.import.actions[1].metric, "5 of 10 never tried");
@@ -112,6 +115,12 @@ test("outreach: daily pace to the target, and a nudge when nothing is logged", (
 test("presses from before tracking are never named as a drop-off reason", () => {
   const g = byKey(goalActions(base()));
   for (const k of ["signup", "signup_web", "signup_mobile"]) assert.ok(!ids(g[k]).some((id) => id.includes("before_tracking")), k);
+});
+
+test("experiment prompt keeps acronyms: 'AI connected', not 'ai connected'", () => {
+  const g = byKey(goalActions(base({ rows: [row("ai_connected", { metric: "AI connected" }), row("skill", { metric: "Skill connected" })], funnel: null })));
+  assert.match(g.ai_connected.actions.find((a) => a.id === "experiment-ai_connected").text, /for AI connected:/);
+  assert.match(g.skill.actions.find((a) => a.id === "experiment-skill").text, /for skill connected:/);
 });
 
 test("behind with nothing running asks for an experiment; a running one silences it", () => {
