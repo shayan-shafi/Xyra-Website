@@ -90,7 +90,7 @@ export function buildPath(site: PathStep[], cohort: AccountFlags[], live: boolea
       key: "auto",
       label: "Made it automatic",
       n: n((a) => a.autoSave === true),
-      info: "Did the app's \"make it automatic\" step: pasted their AI's rule into its settings and said it's saved, so it saves to xyra without being asked. The app records this from Dec 16; accounts that connected before then can't show it.",
+      info: "Did the app's \"make it automatic\" step AND their AI has saved to xyra since, outside an import: proof the rule works, not just their word. Can lag until they next use that AI. The app records this from Dec 16; accounts that connected before then can't show it.",
     },
     { key: "paying", label: "Paying", n: n((a) => a.paying), info: "An active paid subscription now." },
   ];

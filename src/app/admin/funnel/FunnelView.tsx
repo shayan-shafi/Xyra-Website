@@ -293,7 +293,7 @@ function AutoSaveSection({ a }: { a: AutoSave }) {
           <KpiTile label="Connected an AI" value={fmtInt(a.connected)} foot={`${of(a.connected)} of ${fmtInt(a.newAccounts)} new`} />
           <KpiTile label="Has a memory" value={fmtInt(a.hasMemory)} foot={of(a.hasMemory)} info="At least one memory in their brain, added by them or their AI. Background syncs from connected tools don't count." />
           <KpiTile label="Ran the import" value={fmtInt(a.importRan)} foot={of(a.importRan)} info={`Their AI actually sent over what it knows ("bring over what it knows"). ${fmtInt(a.importPressed)} pressed the button.`} />
-          <KpiTile label="Made it automatic" value={fmtInt(a.said)} foot={of(a.said)} info={`Did "make it automatic", so their AI saves without being asked. ${fmtInt(a.working)} of their AIs have saved on their own since.`} />
+          <KpiTile label="Made it automatic" value={fmtInt(a.working)} foot={of(a.working)} info={`Proven: said "it's saved" in the app AND their AI has saved to xyra since, outside an import. ${fmtInt(a.said)} said it's saved; the rest haven't had their AI save yet (it can lag until they use it).`} />
         </KpiRow>
         {rows.length > 0 && (
           <div className="-mx-4 sm:-mx-5">
