@@ -33,7 +33,7 @@ export const SCORECARD: { title: string; start: string; endExclusive: string; re
   endExclusive: "2027-01-12",
   reportOn: "2027-01-11",
   rows: [
-    { key: "site_conversion", metric: "Site conversion", definition: "Site visits → “Start Your Brain” click", baseline: "baseline_week", target: 10, kind: "rate" },
+    { key: "site_conversion", metric: "Site conversion", definition: "Site visitors → account created", baseline: "baseline_week", target: 10, kind: "rate" },
     { key: "outreach", metric: "Direct outreach", definition: "People contacted 1:1 (DMs, emails)", baseline: "baseline_week", target: 500, kind: "count" },
     { key: "signup", metric: "Signup completion", definition: "Click → account created, all devices", baseline: "baseline_week", target: 75, kind: "rate" },
     { key: "signup_web", metric: "Web", definition: "Desktop click → account", baseline: "baseline_week", target: 90, kind: "rate", sub: true },

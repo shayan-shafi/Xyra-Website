@@ -15,7 +15,8 @@ import { dayKey } from "../_ui/format";
 // same source as the Snapshot tile or Funnel section that already shows it,
 // with team, test and hidden people left out:
 //
-//   site_conversion   Funnel paths.all: Pressed Start ÷ Visitors
+//   site_conversion   Funnel paths.all: Account ÷ Visitors (2026-12-21, Cole: a visit
+//                     that ends in an account, not a Start press) = Snapshot "Visit → account"
 //   signup (+ web,    Funnel startDropoff: made an account ÷ pressed Start
 //     mobile)           (byDevice laptop / phone) = Snapshot "Sign-up conversion"
 //   ai_connected      Funnel autoSave: connected ÷ new accounts = Snapshot "Connected an AI"
@@ -55,7 +56,7 @@ export function measuredFrom(d: FunnelData | null): Partial<Record<ScoreKey, Mea
   const sd = d.startDropoff;
   const a = d.autoSave;
   return {
-    site_conversion: rate(stepN(d, "all", "start"), stepN(d, "all", "visitors")),
+    site_conversion: rate(stepN(d, "all", "account"), stepN(d, "all", "visitors")),
     signup: app ? rate(sd.madeAccount, sd.pressed) : null,
     signup_web: app ? rate(sd.byDevice.laptop.made, sd.byDevice.laptop.pressed) : null,
     signup_mobile: app ? rate(sd.byDevice.phone.made, sd.byDevice.phone.pressed) : null,
