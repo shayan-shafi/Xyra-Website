@@ -7,6 +7,7 @@ import {
   GROWTH_ACTIVITY_SQL,
   KINDS,
   SOURCES,
+  AUDIENCES,
   activityKey,
   countedIds,
   dayBound,
@@ -17,6 +18,7 @@ import {
   type Channel,
   type Kind,
   type Source,
+  type Audience,
 } from "@/lib/growthActivityShared";
 
 // Server-only: the growth activity log (site table growth_activity,
@@ -32,7 +34,11 @@ export { activityTokenMatches } from "@/lib/activityToken";
 export const GROWTH_ACTIVITY_TABLE = "growth_activity";
 export const GROWTH_ACTIVITY_SETUP = `The activity log needs a one-time setup: run ${GROWTH_ACTIVITY_SQL} in the site Supabase project.`;
 
-const COLS = "id, day, person, channel, kind, count, note, source, created_at, updated_at";
+const COLS = "id, day, person, channel, kind, audience, count, note, source, created_at, updated_at";
+/** Before 2026-12-21-outreach-audience-and-baseline.sql: no audience column. */
+const OLD_COLS = "id, day, person, channel, kind, count, note, source, created_at, updated_at";
+export const OUTREACH_SQL = "supabase/migrations/2026-12-21-outreach-audience-and-baseline.sql";
+const isMissingColumn = (e: { code?: string; message?: string }) => e.code === "42703" || /column .*audience/i.test(e.message ?? "");
 const ROW_LIMIT = 5000;
 
 export type GrowthActivity = {
@@ -57,6 +63,7 @@ function toRow(r: Record<string, unknown>): ActivityRow {
     person: String(r.person ?? ""),
     channel: pick<Channel>(CHANNELS, r.channel, "other"),
     kind: pick<Kind>(KINDS, r.kind, "other"),
+    audience: pick<Audience>(AUDIENCES, r.audience, "unknown"),
     count: Number(r.count) || 0,
     note: (r.note as string | null) ?? null,
     source: pick<Source>(SOURCES, r.source, "manual"),
@@ -78,10 +85,15 @@ export async function loadGrowthActivity({ fromIso, toIso }: { fromIso?: string 
   const base: GrowthActivity = { setupNeeded: false, error: null, fromDay, toDay, rows: [], counted: [], totals: EMPTY_TOTALS };
   if (!supabaseAdmin) return { ...base, error: "SUPABASE_SERVICE_ROLE_KEY is not configured." };
   try {
-    let q = supabaseAdmin.from(GROWTH_ACTIVITY_TABLE).select(COLS);
-    if (fromDay) q = q.gte("day", fromDay);
-    if (toDay) q = q.lt("day", toDay);
-    const { data, error } = await q.order("day", { ascending: false }).order("updated_at", { ascending: false }).range(0, ROW_LIMIT - 1);
+    const read = (cols: string) => {
+      let q = supabaseAdmin!.from(GROWTH_ACTIVITY_TABLE).select(cols);
+      if (fromDay) q = q.gte("day", fromDay);
+      if (toDay) q = q.lt("day", toDay);
+      return q.order("day", { ascending: false }).order("updated_at", { ascending: false }).range(0, ROW_LIMIT - 1);
+    };
+    let { data, error } = await read(COLS);
+    // The cold/warm column isn't there until OUTREACH_SQL runs: read without it.
+    if (error && isMissingColumn(error)) ({ data, error } = await read(OLD_COLS));
     if (error) {
       if (isMissingTableError(error)) {
         if (!warned) {
@@ -92,7 +104,7 @@ export async function loadGrowthActivity({ fromIso, toIso }: { fromIso?: string 
       }
       return { ...base, error: error.message };
     }
-    const rows = (data ?? []).map((r) => toRow(r as Record<string, unknown>));
+    const rows = (data ?? []).map((r) => toRow(r as unknown as Record<string, unknown>));
     return { ...base, rows, counted: Array.from(countedIds(rows)), totals: summarizeActivity(rows) };
   } catch (e) {
     return { ...base, error: e instanceof Error ? e.message : String(e) };
@@ -103,6 +115,8 @@ export type WriteResult = { ok: true; rows: ActivityRow[] } | { ok: false; setup
 
 function fail(error: { code?: string; message?: string }, what: string): WriteResult {
   if (isMissingTableError(error)) return { ok: false, setupNeeded: true, error: GROWTH_ACTIVITY_SETUP, status: 503 };
+  if (isMissingColumn(error) || /growth_activity_unique|on conflict/i.test(error.message ?? ""))
+    return { ok: false, setupNeeded: true, error: `Cold/warm and signups need a one-time setup: run ${OUTREACH_SQL} in the site Supabase project.`, status: 503 };
   return { ok: false, error: `Couldn't ${what}: ${error.message ?? "unknown error"}`, status: 500 };
 }
 
@@ -135,7 +149,7 @@ export async function saveGrowthActivity(rows: ActivityInput[], mode: "set" | "a
   const now = new Date().toISOString();
   const { data, error } = await db
     .from(GROWTH_ACTIVITY_TABLE)
-    .upsert(write.map((r) => ({ ...r, updated_at: now })), { onConflict: "day,person,channel,kind,source" })
+    .upsert(write.map((r) => ({ ...r, updated_at: now })), { onConflict: "day,person,channel,kind,audience,source" })
     .select(COLS);
   if (error) return fail(error, "save");
   return { ok: true, rows: (data ?? []).map((r) => toRow(r as Record<string, unknown>)) };
@@ -150,7 +164,7 @@ export async function updateGrowthActivity(id: string, patch: Partial<ActivityIn
     .eq("id", id)
     .select(COLS);
   if (error) {
-    if (error.code === "23505") return { ok: false, error: "There's already a row for that day, person, channel and kind. Edit that one instead.", status: 409 };
+    if (error.code === "23505") return { ok: false, error: "There's already a row for that day, person, channel, kind and cold/warm. Edit that one instead.", status: 409 };
     return fail(error, "update");
   }
   if (!data?.length) return { ok: false, error: "That row is gone.", status: 404 };

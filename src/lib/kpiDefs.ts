@@ -27,7 +27,19 @@ export type KpiKey =
   | "mrr"
   | "newSubs"
   | "canceledSubs"
-  | "codeSignups";
+  | "codeSignups"
+  | "startToAccount"
+  | "startToAccountPhone"
+  | "startToAccountLaptop"
+  | "aiConnected"
+  | "aiHasMemory"
+  | "aiImported"
+  | "aiAutomatic"
+  | "outreachSent"
+  | "coldReplyRate"
+  | "warmReplyRate"
+  | "coldSignupRate"
+  | "warmSignupRate";
 
 export type KpiFormat = "int" | "money" | "ratio";
 
@@ -61,6 +73,18 @@ export const KPI_DEFS: KpiDef[] = [
   { key: "mrr", label: "MRR", format: "money", good: "up", tab: "Revenue", href: "/admin/revenue", info: "Monthly recurring revenue after coupons, at the end of the period (now, if it runs into today). Revenue → MRR." },
   { key: "newSubs", label: "New subscriptions", format: "int", good: "up", tab: "Revenue", href: "/admin/revenue", info: "Subscriptions that started paying in the period (after any trial). Revenue → New." },
   { key: "canceledSubs", label: "Canceled subscriptions", format: "int", good: "down", tab: "Revenue", href: "/admin/revenue", info: "Paying subscriptions that ended in the period. Revenue → Churned." },
+  { key: "startToAccount", label: "Sign-up conversion", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#start-no-account", info: "Of the new people who pressed Start, the share who made an account. People who were only signing back in are left out. Funnel → Pressed Start → made an account?" },
+  { key: "startToAccountPhone", label: "Sign-up conversion, phone", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#start-no-account", info: "The same, for people whose first Start press was on a phone (they get a link to open on a laptop)." },
+  { key: "startToAccountLaptop", label: "Sign-up conversion, laptop", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#start-no-account", info: "The same, for people whose first Start press was on a laptop or desktop." },
+  { key: "aiConnected", label: "Connected an AI", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#auto-save", info: "Of new accounts (made since 2026-12-16), the share that connected an AI. Funnel → New accounts → set up their AI?" },
+  { key: "aiHasMemory", label: "Has a memory", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#auto-save", info: "Of new accounts (since 2026-12-16) that connected an AI, counted against all new accounts: the share with at least one memory in their brain. Background tool syncs don't count." },
+  { key: "aiImported", label: "Ran the import", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#auto-save", info: "Of new accounts (since 2026-12-16), the share whose AI actually sent over what it knows. Pressing the button alone doesn't count." },
+  { key: "aiAutomatic", label: "Made it automatic", format: "ratio", good: "up", tab: "Funnel", href: "/admin/funnel#auto-save", info: "Of new accounts (since 2026-12-16), the share that did \"make it automatic\", so their AI saves without being asked." },
+  { key: "outreachSent", label: "Outreach sent", format: "int", good: "up", tab: "Activity", href: "/admin/activity", info: "DMs and emails sent to people (cold and warm), from the activity log." },
+  { key: "coldReplyRate", label: "Cold reply rate", format: "ratio", good: "up", tab: "Activity", href: "/admin/activity", info: "Replies ÷ messages sent, to people who didn't know us. From the activity log." },
+  { key: "warmReplyRate", label: "Warm reply rate", format: "ratio", good: "up", tab: "Activity", href: "/admin/activity", info: "Replies ÷ messages sent, to people who knew us or asked. From the activity log." },
+  { key: "coldSignupRate", label: "Cold → signup", format: "ratio", good: "up", tab: "Activity", href: "/admin/activity", info: "Signups matched to cold outreach ÷ cold messages sent. Signups are matched by the Claude-in-Chrome review." },
+  { key: "warmSignupRate", label: "Warm → signup", format: "ratio", good: "up", tab: "Activity", href: "/admin/activity", info: "Signups matched to warm outreach ÷ warm messages sent. Signups are matched by the Claude-in-Chrome review." },
   { key: "codeSignups", label: "Code / referral signups", format: "int", good: "up", tab: "Analytics", href: "/admin/referrals", info: "Accounts that came in with a code: a friend's invite, a promo or a trial code (src/lib/codeSource.ts). Analytics → Accounts with an invite code." },
 ];
 

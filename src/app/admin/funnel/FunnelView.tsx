@@ -33,7 +33,7 @@ import {
 } from "../_ui";
 import { relChange } from "../analytics/metrics";
 import { DIRECT_INFO, UNKNOWN_INFO } from "../analytics/sources";
-import type { CreativeRow, DropoffStopKey, FunnelData, RecentAccount, Source, StartDropoff, Step } from "./data";
+import type { AutoSave, AutoSaveStage, CreativeRow, ImportStage, DropoffStopKey, FunnelData, RecentAccount, Source, StartDropoff, Step } from "./data";
 import { FunnelSwitch } from "./FunnelSwitch";
 import { FUNNEL_RULES, PENDING_NOTE, funnelActions, siteOnly, type PathFunnel, type PathKey } from "./steps";
 
@@ -154,90 +154,150 @@ function accountDetail(a: RecentAccount): ReactNode {
 // press Start and then never make an account, and where they stop.
 
 const STOP_SHORT: Record<DropoffStopKey, string> = {
-  phone_no_send: "Closed the email box (phone)",
-  phone_link_unused: "Never opened the laptop link",
-  laptop_never_arrived: "Never reached sign-up page",
-  page_idle: "Left sign-up page untouched",
-  typed_no_press: "Typed, didn't press",
-  pressed_no_finish: "Pressed Google/Create, didn't finish",
+  phone_no_send: "Phone: didn't send themselves the link",
+  phone_link_unused: "Phone: got the link, never opened it",
+  laptop_never_arrived: "Laptop: sign-up page never loaded",
+  page_idle: "Saw the sign-up page, did nothing",
+  typed_no_press: "Started typing, then left",
+  pressed_no_finish: "Clicked Google or Create, didn't finish",
   error: "Got an error",
+  before_tracking: "Before Dec 16 (not tracked)",
 };
 
-function StartDropoffSection({ sd, windowStart }: { sd: StartDropoff; windowStart: string | null }) {
-  const since = fmtDate(sd.since);
-  const clipped = !windowStart || windowStart < sd.since;
+function StartDropoffSection({ sd }: { sd: StartDropoff }) {
+  const f = sd.vsFunnel;
   const stopCols: Column[] = [
     { key: "stop", header: "Where they stopped", sortable: false },
     { key: "n", header: "People", numeric: true, sortable: true },
-    { key: "share", header: "Of those who left", numeric: true, sortable: true, hideBelow: "sm" },
-    { key: "phone", header: "Phone", numeric: true, sortable: true, hideBelow: "md" },
-    { key: "laptop", header: "Laptop", numeric: true, sortable: true, hideBelow: "md" },
+    { key: "phone", header: "Phone", numeric: true, sortable: true, hideBelow: "sm" },
+    { key: "laptop", header: "Laptop", numeric: true, sortable: true, hideBelow: "sm" },
   ];
-  const stopRows: Row[] = sd.stops.map((s, i) => ({
-    id: s.key,
-    muted: s.n === 0,
-    cells: {
-      stop: <CellStack primary={s.label} secondary={s.hint} />,
-      n: fmtInt(s.n),
-      share: rate(s.n, sd.noAccount),
-      phone: s.phone ? fmtInt(s.phone) : "—",
-      laptop: s.laptop ? fmtInt(s.laptop) : "—",
-    },
-    sort: { stop: i, n: s.n, share: s.n, phone: s.phone, laptop: s.laptop },
-  }));
+  const stopRows: Row[] = sd.stops
+    .filter((s) => s.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .map((s) => ({
+      id: s.key,
+      cells: {
+        stop: <span title={s.hint}>{STOP_SHORT[s.key]}</span>,
+        n: fmtInt(s.n),
+        phone: s.phone ? fmtInt(s.phone) : "—",
+        laptop: s.laptop ? fmtInt(s.laptop) : "—",
+      },
+      sort: { n: s.n, phone: s.phone, laptop: s.laptop },
+    }));
   const recentCols: Column[] = [
-    { key: "when", header: "Pressed Start", sortable: true },
+    { key: "when", header: "When", sortable: true },
     { key: "device", header: "On", sortable: true, hideBelow: "sm" },
-    { key: "source", header: "Came from", sortable: true, hideBelow: "sm" },
+    { key: "source", header: "From", sortable: true, hideBelow: "sm" },
     { key: "stop", header: "Stopped at", sortable: true },
   ];
   const recentRows: Row[] = sd.recent.map((r) => ({
-    id: `${r.visitor}`,
+    id: r.visitor,
     cells: {
       when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDateTime(r.at)}</span>,
       device: r.device,
       source: <SourceBadge source={r.source} long />,
-      stop: r.error ? `${STOP_SHORT[r.stop]} (${r.error.replace(/_/g, " ")})` : STOP_SHORT[r.stop],
+      stop: STOP_SHORT[r.stop],
     },
     sort: { when: r.at, device: r.device, source: r.source, stop: STOP_SHORT[r.stop] },
   }));
-  const biggest = sd.stops.reduce((a, b) => (b.n > a.n ? b : a), sd.stops[0]);
 
   return (
     <Section
       id="start-no-account"
-      title="Pressed Start, didn't make an account"
-      aside={clipped ? `since ${since}` : undefined}
-      info={`New people only: anyone who turned out to already have an account is left out (${fmtInt(sd.existing)} this period). Each person is followed from their first Start press to an account by their visitor id, across the phone→laptop email too. The sign-up page started recording on ${since}, so earlier presses aren't counted here.`}
+      title="Pressed Start → made an account?"
+      info="The same people as Pressed Start in the funnel above. People who already had an account are left out. Hover a row to see what it means."
     >
       <Stack>
         <KpiRow>
-          <KpiTile label="Pressed Start" value={fmtInt(sd.pressed)} foot="new people, phone or laptop" />
-          <KpiTile label="Made an account" value={fmtInt(sd.madeAccount)} foot={`${rate(sd.madeAccount, sd.pressed)} of those who pressed`} />
-          <KpiTile label="Left without an account" value={fmtInt(sd.noAccount)} foot={`${rate(sd.noAccount, sd.pressed)} of those who pressed`} attention={sd.noAccount > 0} />
+          <KpiTile label="Pressed Start" value={fmtInt(sd.pressed)} />
+          <KpiTile label="Made an account" value={fmtInt(sd.madeAccount)} foot={rate(sd.madeAccount, sd.pressed)} />
+          <KpiTile label="No account" value={fmtInt(sd.noAccount)} foot={rate(sd.noAccount, sd.pressed)} attention={sd.noAccount > 0} />
         </KpiRow>
-        {sd.pressed === 0 ? (
-          <p className="text-[13px] text-ui-muted">Nobody new pressed Start in this period{clipped ? ` (counted from ${since})` : ""}.</p>
-        ) : (
-          <>
-            <p className="text-[14px] text-ui-fg-2">
-              {fmtInt(sd.pressed)} new {sd.pressed === 1 ? "person" : "people"} pressed Start{clipped ? ` since ${since}` : ""}. {fmtInt(sd.madeAccount)} made an account;{" "}
-              <b className="text-ui-fg">{fmtInt(sd.noAccount)} left without one</b>
-              {sd.noAccount > 0 && biggest.n > 0 ? `. The most common place they stopped: ${biggest.label.toLowerCase()} (${fmtInt(biggest.n)}).` : "."}
-            </p>
+        {f.accounts !== sd.madeAccount && (
+          <p className="text-[12px] text-ui-muted">
+            The funnel&apos;s Account step says {fmtInt(f.accounts)}: it also counts accounts we can&apos;t tie to a Start press.
+          </p>
+        )}
+        {stopRows.length > 0 && (
+          <div className="-mx-4 sm:-mx-5">
+            <DataTable columns={stopCols} rows={stopRows} caption="Where people with no account stopped" />
+          </div>
+        )}
+        {recentRows.length > 0 && (
+          <Details label="Latest who left" hint={count(recentRows.length, "person", "people")}>
             <div className="-mx-4 sm:-mx-5">
-              <DataTable columns={stopCols} rows={stopRows} caption="Where people who pressed Start stopped" empty="Nobody left without an account" />
+              <DataTable columns={recentCols} rows={recentRows} defaultSort={{ key: "when", dir: "desc" }} limit={10} caption="Latest people who pressed Start and left" />
             </div>
-            {sd.recent.length > 0 && (
-              <div>
-                <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Latest who left</h3>
-                <div className="-mx-4 sm:-mx-5">
-                  <DataTable columns={recentCols} rows={recentRows} defaultSort={{ key: "when", dir: "desc" }} limit={8} caption="Latest people who pressed Start and left" />
-                </div>
-                <p className="mt-1 text-[12px] text-ui-muted">Anonymous: they never gave an email, so there&apos;s no one to contact. Times are Chicago.</p>
-              </div>
-            )}
-          </>
+          </Details>
+        )}
+      </Stack>
+    </Section>
+  );
+}
+
+// ── After connecting an AI ─────────────────────────────────────────────────
+// Always open. Of the people who connected an AI: do they have a memory, did
+// their AI run the import, did they make it automatic.
+
+const AUTO_SHORT: Record<AutoSaveStage, { text: string; tone: Tone }> = {
+  not_opened: { text: "no", tone: "warn" },
+  opened: { text: "started, didn't finish", tone: "warn" },
+  said: { text: "yes", tone: "accent" },
+  working: { text: "yes, saving", tone: "good" },
+};
+const IMPORT_SHORT: Record<ImportStage, { text: string; tone: Tone }> = {
+  not_pressed: { text: "no", tone: "warn" },
+  pressed: { text: "pressed, nothing came in", tone: "warn" },
+  ran: { text: "yes", tone: "good" },
+};
+const AUTO_ORDER: AutoSaveStage[] = ["not_opened", "opened", "said", "working"];
+const IMPORT_ORDER: ImportStage[] = ["not_pressed", "pressed", "ran"];
+const APP_NAME: Record<string, string> = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini", perplexity: "Perplexity", grok: "Grok", muse: "Muse" };
+
+function AutoSaveSection({ a }: { a: AutoSave }) {
+  const since = fmtDate(a.since);
+  const cols: Column[] = [
+    { key: "when", header: "Connected", sortable: true },
+    { key: "who", header: "Account", sortable: true },
+    { key: "ai", header: "AI", sortable: true, hideBelow: "md" },
+    { key: "mem", header: "Memories", numeric: true, sortable: true },
+    { key: "import", header: "Ran import", sortable: true, hideBelow: "sm" },
+    { key: "auto", header: "Automatic", sortable: true },
+  ];
+  const rows: Row[] = a.people.map((p) => ({
+    id: p.id,
+    muted: p.internal,
+    cells: {
+      when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDate(p.connectedAt)}</span>,
+      who: p.email || p.id.slice(0, 8),
+      ai: p.apps.length ? p.apps.map((x) => APP_NAME[x] ?? x).join(", ") : "—",
+      mem: fmtInt(p.memories),
+      import: <Pill tone={IMPORT_SHORT[p.importStage].tone}>{IMPORT_SHORT[p.importStage].text}</Pill>,
+      auto: <Pill tone={AUTO_SHORT[p.stage].tone}>{AUTO_SHORT[p.stage].text}</Pill>,
+    },
+    sort: { when: p.connectedAt, who: p.email, ai: p.apps.join(","), mem: p.memories, import: IMPORT_ORDER.indexOf(p.importStage), auto: AUTO_ORDER.indexOf(p.stage) },
+  }));
+  const of = (n: number) => rate(n, a.newAccounts);
+
+  return (
+    <Section
+      id="auto-save"
+      title="New accounts → set up their AI?"
+      aside={`accounts since ${since}`}
+      info={`New accounts from this period, made on or after ${since} (when the app started recording these steps). Each share is of those ${fmtInt(a.newAccounts)} accounts.`}
+    >
+      <Stack>
+        <KpiRow>
+          <KpiTile label="Connected an AI" value={fmtInt(a.connected)} foot={`${of(a.connected)} of ${fmtInt(a.newAccounts)} new`} />
+          <KpiTile label="Has a memory" value={fmtInt(a.hasMemory)} foot={of(a.hasMemory)} info="At least one memory in their brain, added by them or their AI. Background syncs from connected tools don't count." />
+          <KpiTile label="Ran the import" value={fmtInt(a.importRan)} foot={of(a.importRan)} info={`Their AI actually sent over what it knows ("bring over what it knows"). ${fmtInt(a.importPressed)} pressed the button.`} />
+          <KpiTile label="Made it automatic" value={fmtInt(a.said)} foot={of(a.said)} info={`Did "make it automatic", so their AI saves without being asked. ${fmtInt(a.working)} of their AIs have saved on their own since.`} />
+        </KpiRow>
+        {rows.length > 0 && (
+          <div className="-mx-4 sm:-mx-5">
+            <DataTable columns={cols} rows={rows} defaultSort={{ key: "when", dir: "desc" }} limit={8} caption="People who connected an AI and how far they got" />
+          </div>
         )}
       </Stack>
     </Section>
@@ -448,7 +508,9 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
           );
         })()}
 
-        <StartDropoffSection sd={d.startDropoff} windowStart={d.window.startIso} />
+        <StartDropoffSection sd={d.startDropoff} />
+
+        {app && <AutoSaveSection a={d.autoSave} />}
 
         <Grid>
           <Section
@@ -507,7 +569,7 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
         </Details>
 
         <Details
-          label="After connecting an AI"
+          label="After connecting an AI, every step"
           hint={app ? `${fmtOf(d.aiSetup.find((s) => s.label === "Said it's saved")?.n ?? 0, d.aiSetup[0]?.n ?? 0)} set it to save on its own` : "not connected"}
         >
           {app ? <Steps steps={d.aiSetup} /> : <p className="text-[13px] text-ui-muted">App database not connected.</p>}

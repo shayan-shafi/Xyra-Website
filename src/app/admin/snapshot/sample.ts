@@ -29,6 +29,18 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
   set("newSubs", 4, 3);
   set("canceledSubs", 1, 2);
   set("codeSignups", 12, 7);
+  set("startToAccount", 6 / 17, 4 / 15);
+  set("startToAccountPhone", 2 / 8, 1 / 7);
+  set("startToAccountLaptop", 4 / 9, 3 / 8);
+  set("aiConnected", 7 / 10, 5 / 9);
+  set("aiHasMemory", 5 / 10, 3 / 9);
+  set("aiImported", 3 / 10, 2 / 9);
+  set("aiAutomatic", 2 / 10, 1 / 9);
+  set("outreachSent", 64, 40);
+  set("coldReplyRate", 6 / 50, 3 / 32);
+  set("warmReplyRate", 9 / 14, 5 / 8);
+  set("coldSignupRate", 1 / 50, 0);
+  set("warmSignupRate", 3 / 14, 2 / 8);
 
   const ws = lastWeeks(weeks, now);
   const weekly: WeeklyKpiPoint[] = ws.map((w, i) => {
@@ -58,6 +70,18 @@ export function sampleSnapshot(range: SnapshotRange, weeks: number): { snapshot:
       paying: 18 + Math.round(i * 1.8),
       newSubs: Math.round(2 + (i % 4) * part),
       canceledSubs: i % 3 === 0 ? 1 : 0,
+      startToAccount: 0.25 + (i % 4) * 0.03,
+      startToAccountPhone: 0.15 + (i % 3) * 0.03,
+      startToAccountLaptop: 0.35 + (i % 4) * 0.03,
+      aiConnected: 0.5 + (i % 3) * 0.05,
+      aiHasMemory: 0.4 + (i % 3) * 0.05,
+      aiImported: 0.25 + (i % 3) * 0.04,
+      aiAutomatic: 0.15 + (i % 4) * 0.03,
+      outreachSent: v(40),
+      coldReplyRate: 0.08 + (i % 3) * 0.02,
+      warmReplyRate: 0.5 + (i % 3) * 0.05,
+      coldSignupRate: 0.01 + (i % 3) * 0.005,
+      warmSignupRate: 0.15 + (i % 3) * 0.03,
     };
   });
 

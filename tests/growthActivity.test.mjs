@@ -4,6 +4,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  outreachTotals,
   activitySummaryLines,
   addDays,
   chicagoDay,
@@ -40,7 +41,7 @@ test("days: Chicago, validated, window bounds accept dates or instants", () => {
 
 test("a clean row: normalised person/channel/kind, default source and day", () => {
   const c = cleanActivityInput({ person: "  Shayan ", channel: "Instagram", kind: "dms_sent", count: "38" }, API);
-  assert.deepEqual(c, { ok: true, value: { day: "2026-12-09", person: "shayan", channel: "instagram", kind: "dms_sent", count: 38, note: null, source: "review" } });
+  assert.deepEqual(c, { ok: true, value: { day: "2026-12-09", person: "shayan", channel: "instagram", kind: "dms_sent", audience: "unknown", count: 38, note: null, source: "review" } });
 });
 
 test("rejects bad rows with a reason", () => {
@@ -164,4 +165,30 @@ test("token: exact match only, and nobody gets in without one configured", () =>
   assert.equal(activityTokenMatches(null, "s3cret-token"), false);
   assert.equal(activityTokenMatches("Bearer ", undefined), false);
   assert.equal(activityTokenMatches("Bearer ", ""), false);
+});
+
+test("outreach: cold/warm on DMs, replies and signups; other kinds stay unknown", () => {
+  const cold = cleanActivityInput({ person: "cole", channel: "linkedin", kind: "dms_sent", audience: "Cold", count: 20 }, API);
+  assert.equal(cold.ok && cold.value.audience, "cold");
+  const post = cleanActivityInput({ person: "cole", channel: "x", kind: "posts", audience: "warm", count: 1 }, API);
+  assert.equal(post.ok && post.value.audience, "unknown");
+  const bad = cleanActivityInput({ person: "cole", channel: "x", kind: "dms_sent", audience: "lukewarm", count: 1 }, API);
+  assert.equal(bad.ok, false);
+});
+
+test("outreach totals: sent, replies, signups split cold / warm and by channel", () => {
+  const row = (id, channel, kind, audience, count, source = "review") => ({ id, day: "2026-12-20", person: "cole", channel, kind, audience, count, note: null, source, createdAt: null, updatedAt: null });
+  const t = outreachTotals([
+    row("1", "linkedin", "dms_sent", "cold", 20),
+    row("2", "linkedin", "dm_replies", "cold", 3),
+    row("3", "linkedin", "signups", "cold", 1),
+    row("4", "instagram", "dms_sent", "warm", 5),
+    row("5", "instagram", "dm_replies", "warm", 4),
+    row("6", "instagram", "dms_sent", "warm", 3, "manual"), // same key, smaller: not counted twice
+    row("7", "x", "posts", "unknown", 2),
+  ]);
+  assert.deepEqual(t.cold, { sent: 20, replies: 3, signups: 1 });
+  assert.deepEqual(t.warm, { sent: 5, replies: 4, signups: 0 });
+  assert.deepEqual(t.byChannel.linkedin.cold, { sent: 20, replies: 3, signups: 1 });
+  assert.equal(t.byChannel.x, undefined);
 });

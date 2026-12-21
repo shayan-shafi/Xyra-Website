@@ -66,7 +66,45 @@ and `until:` today, e.g. `from:<handle> since:2026-12-08 until:2026-12-09`.
   `https://www.reddit.com/user/<handle>/comments/` (comments).
 - TikTok: the profile grid `https://www.tiktok.com/@<handle>` (posts).
 
+## Outreach: cold vs warm, and signups (2026-12-21)
+
+DMs and emails are counted twice, once per audience: send one `dms_sent` row
+with `"audience": "cold"` and another with `"audience": "warm"` (likewise for
+`dm_replies` and `signups`). The Snapshot shows reply rate and signup rate for
+each, plus a per-channel table.
+
+- **Cold**: the person didn't know Xyra or the founder before this message
+  (found from a post, a comment, a search, a lead list).
+- **Warm**: they knew the founder or Xyra already, or asked first (friends,
+  past users, people who commented "send it" or DMed in, intros).
+- Decide per thread from what's visible in it (earlier messages, a mutual
+  follow, them messaging first). If you can't tell, count it as cold and say
+  how many were unclear in the note.
+
+`signups`: people from outreach who made a Xyra account. Match them by
+context clues: a name, photo, handle or company in the DM thread that matches
+a new account on `/admin/users` (newest first) or `/admin/funnel` → Latest
+accounts. Count a match only when you're confident; mention unclear ones in the
+note. Log each signup on the day the account was made, under the channel and
+audience of the thread it came from. The no-names rule still holds: the POST
+and the note carry counts only, never who matched.
+
 ## Sending the counts
+
+No token is needed for the usual setups:
+
+- **Claude in Chrome**: open https://xyra.dev/admin/activity in the founder's
+  logged-in Chrome and use Quick add (pick Who, Where, What, Cold/Warm,
+  count, day). It saves through the admin login.
+- **Claude Code on the founder's PC**: write the rows straight into the site
+  Supabase table `growth_activity` with the service key from the Xyra-Website
+  `.env.local` (upsert on `day,person,channel,kind,audience,source`, source
+  `"review"`).
+
+The token route below is only for something with no admin login, like a phone
+shortcut.
+
+### Token route (optional)
 
 `POST https://xyra.dev/api/activity-log` with the header
 `Authorization: Bearer <ACTIVITY_LOG_TOKEN>`. The token is set in Vercel (site
@@ -80,7 +118,8 @@ Body: `{ "mode": "set", "rows": [ ... ] }`. Each row:
 | `day` | `YYYY-MM-DD`, the Chicago day counted (yesterday) |
 | `person` | `"cole"` or `"shayan"` (lowercase) |
 | `channel` | `instagram`, `x`, `tiktok`, `linkedin`, `email`, `reddit`, `other` |
-| `kind` | `posts`, `dms_sent`, `dm_replies`, `comments`, `replies`, `follows`, `other` |
+| `kind` | `posts`, `dms_sent`, `dm_replies`, `signups`, `comments`, `replies`, `follows`, `other` |
+| `audience` | for `dms_sent`, `dm_replies`, `signups` only: `"cold"` or `"warm"` (see below). Ignored on other kinds. |
 | `count` | whole number, 0 to 10000 |
 | `source` | `"review"` for this review (`"api"` for a phone shortcut) |
 | `note` | optional, at most 280 characters, no names or message text |
@@ -98,8 +137,11 @@ curl -X POST https://xyra.dev/api/activity-log \
     "mode": "set",
     "rows": [
       { "day": "2026-12-08", "person": "cole", "channel": "instagram", "kind": "posts",      "count": 1,  "source": "review" },
-      { "day": "2026-12-08", "person": "cole", "channel": "instagram", "kind": "dms_sent",   "count": 38, "source": "review" },
-      { "day": "2026-12-08", "person": "cole", "channel": "instagram", "kind": "dm_replies", "count": 9,  "source": "review" },
+      { "day": "2026-12-08", "person": "cole", "channel": "instagram", "kind": "dms_sent",   "audience": "cold", "count": 30, "source": "review" },
+      { "day": "2026-12-08", "person": "cole", "channel": "instagram", "kind": "dms_sent",   "audience": "warm", "count": 8,  "source": "review" },
+      { "day": "2026-12-08", "person": "cole", "channel": "instagram", "kind": "dm_replies", "audience": "cold", "count": 3,  "source": "review" },
+      { "day": "2026-12-08", "person": "cole", "channel": "instagram", "kind": "dm_replies", "audience": "warm", "count": 6,  "source": "review" },
+      { "day": "2026-12-08", "person": "cole", "channel": "instagram", "kind": "signups",    "audience": "warm", "count": 1,  "source": "review" },
       { "day": "2026-12-08", "person": "cole", "channel": "instagram", "kind": "comments",   "count": 12, "source": "review" },
       { "day": "2026-12-08", "person": "cole", "channel": "x",         "kind": "posts",      "count": 2,  "source": "review" },
       { "day": "2026-12-08", "person": "cole", "channel": "x",         "kind": "replies",    "count": 7,  "source": "review",
@@ -128,7 +170,8 @@ Answers:
 - `401`: wrong token, or `ACTIVITY_LOG_TOKEN` isn't set on the server.
 - `503 { setupNeeded: true }`: the table isn't there yet; run
   `supabase/migrations/2026-12-09-growth-activity.sql` in the site Supabase
-  project.
+  project (and `2026-12-21-outreach-audience-and-baseline.sql` for cold/warm
+  and signups).
 
 A phone shortcut ("I just sent 5 DMs") sends one row with `"source": "api"`
 and `"mode": "add"`; `day` can be left out (today, Chicago) and the 5 is added
@@ -138,6 +181,8 @@ to today's count instead of replacing it.
 
 > Using my logged-in Chrome, count my activity for yesterday (America/Chicago)
 > on Instagram (@<handle>) and X (@<handle>) following docs/activity-review.md.
+> Split DMs sent and replies into cold and warm, and match any new accounts
+> to my outreach threads to count signups.
 > Read only: don't click anything that sends, likes, follows, comments or
 > accepts, and don't open message requests. Record counts only, never message
 > text or anyone's name. Then show me the rows and, after I say OK, POST them

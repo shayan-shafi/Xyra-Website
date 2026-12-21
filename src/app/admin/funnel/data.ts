@@ -108,6 +108,8 @@ export type FunnelData = {
   app: Step[];
   /** After connecting an AI: did they finish setting it up (2026-12-16). */
   aiSetup: Step[];
+  /** Connected an AI → made it automatic, for AIs connected since the app started recording it. */
+  autoSave: AutoSave;
   totals: { accounts: number; activated: number; paying: number };
   bySource: Record<Source, number>;
   // "unknown" accounts by what the app stored (phone app, web sign-in…).
@@ -135,7 +137,7 @@ export type FunnelData = {
 // aren't counted here.
 export const SIGNUP_TRACKED_SINCE = "2026-12-17T00:00:00.000Z";
 
-export type DropoffStopKey = "phone_no_send" | "phone_link_unused" | "laptop_never_arrived" | "page_idle" | "typed_no_press" | "pressed_no_finish" | "error";
+export type DropoffStopKey = "before_tracking" | "phone_no_send" | "phone_link_unused" | "laptop_never_arrived" | "page_idle" | "typed_no_press" | "pressed_no_finish" | "error";
 
 export const DROPOFF_STOPS: { key: DropoffStopKey; label: string; hint: string }[] = [
   { key: "phone_no_send", label: "On a phone: closed the box without sending themselves the laptop link", hint: "Start on a phone opens a box asking for their email. They left it." },
@@ -145,20 +147,66 @@ export const DROPOFF_STOPS: { key: DropoffStopKey; label: string; hint: string }
   { key: "typed_no_press", label: "Started typing, then left", hint: "Typed an email or password, never pressed Google or Create account." },
   { key: "pressed_no_finish", label: "Pressed Google or Create account, didn't finish", hint: "Most often Google: they left at Google's own screen." },
   { key: "error", label: "Got an error and gave up", hint: "The page refused them (weak password, bad email…) and they didn't try again successfully." },
+  { key: "before_tracking", label: "Pressed Start before Dec 16: can't see where they stopped", hint: "The sign-up page only started recording on Dec 16, so for earlier presses we only know they made no account." },
 ];
 
 export type StartDropoff = {
   since: string;
-  /** New people (not existing users) who pressed Start in the period, since tracking. */
+  /** New people (not existing users) who pressed Start in the period: the funnel's Pressed Start. */
   pressed: number;
   madeAccount: number;
   noAccount: number;
   /** Pressed Start but turned out to already have an account: left out above. */
   existing: number;
+  /** The same, split by the device of their first press (presses from before the phone/laptop split are in neither). */
+  byDevice: { phone: { pressed: number; made: number }; laptop: { pressed: number; made: number } };
   stops: { key: DropoffStopKey; label: string; hint: string; n: number; phone: number; laptop: number }[];
+  /** How this lines up with the main funnel's Pressed Start → Account (same period). */
+  vsFunnel: {
+    pressed: number;
+    accounts: number;
+    /** Funnel presses before tracking began: not followed here. */
+    pressedBefore: number;
+    /** Funnel accounts not tied to a Start press counted here (pressed earlier, or no visit link). */
+    accountsNotFollowed: number;
+    /** Accounts counted here that the funnel files elsewhere (invite code, typed URL…). */
+    accountsElsewhere: number;
+  };
   /** Most recent people who left, newest first. Anonymous: no email exists yet. */
-  recent: { visitor: string; at: string; device: "phone" | "laptop"; source: string; stop: DropoffStopKey; error: string | null }[];
+  recent: { visitor: string; at: string; device: "phone" | "laptop" | "unknown"; source: string; stop: DropoffStopKey; error: string | null }[];
 };
+
+// ── Connected an AI → made it automatic (2026-12-21) ───────────────────────
+// A connected AI only saves when asked until its rule is pasted into its own
+// settings ("make it automatic" in the app). Counted for accounts whose first
+// AI connection is on or after AI_SETUP_SINCE, when the app started recording
+// the step, so older connections don't drag the share down.
+export type AutoSaveStage = "not_opened" | "opened" | "said" | "working";
+export type ImportStage = "not_pressed" | "pressed" | "ran";
+
+export type AutoSave = {
+  since: string;
+  /** Accounts made in the period, on or after `since`: the base of every share. */
+  newAccounts: number;
+  connected: number;
+  /** Have at least one memory in their brain (by hand or from their AI; background tool syncs don't count). */
+  hasMemory: number;
+  /** Pressed "bring over what it knows". */
+  importPressed: number;
+  /** Their AI actually ran it: memories came in marked as an import. */
+  importRan: number;
+  opened: number;
+  said: number;
+  working: number;
+  /** Newest connection first. */
+  people: { id: string; email: string; name: string | null; internal: boolean; connectedAt: string; stage: AutoSaveStage; importStage: ImportStage; imported: number; memories: number; apps: string[] }[];
+};
+
+const SETUP_KEY = /^ai_setup_(claude|chatgpt|gemini|perplexity|grok|muse)$/;
+/** AIs the person has started setting up in the app (any ai_setup_<app> key). */
+function setupApps(meta: Record<string, unknown> | null | undefined): string[] {
+  return Object.keys(meta ?? {}).map((k) => SETUP_KEY.exec(k)?.[1]).filter((a): a is string => !!a);
+}
 
 type EventRow = {
   visitor_id: string;
@@ -483,6 +531,54 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     { label: "That AI saved something since", n: withAi.filter((u) => setupBy.get(u.id)!.savedSince).length, note: "outside an import; asked for or on its own", ofFirst: true },
   ];
 
+  // New accounts since the app started recording the setup steps; the ones
+  // that connected an AI are followed below.
+  const setupCohort = accounts.filter((u) => u.created_at >= AI_SETUP_SINCE);
+  const autoPeople: AutoSave["people"] = setupCohort
+    .filter((u) => tokenAt.has(u.id))
+    .map((u) => {
+      const st = setupBy.get(u.id)!;
+      const stage: AutoSaveStage = st.savedSince ? "working" : st.saidSaved ? "said" : st.openedRule ? "opened" : "not_opened";
+      const meta = u.user_metadata ?? {};
+      const name = typeof meta.full_name === "string" ? meta.full_name : typeof meta.name === "string" ? meta.name : null;
+      const importStage: ImportStage = st.importRan ? "ran" : st.importPressed ? "pressed" : "not_pressed";
+      return { id: u.id, email: u.email ?? "", name, internal: u.internal, connectedAt: tokenAt.get(u.id)!, stage, importStage, imported: st.imported, memories: 0, apps: st.apps.length ? st.apps : setupApps(meta) };
+    })
+    .sort((x, y) => y.connectedAt.localeCompare(x.connectedAt));
+  // Memories in their brain: user_facts, minus background syncs from connected
+  // tools (source "connector…"), the same rule as the Users tab's Memories.
+  if (supabaseAppAdmin && autoPeople.length) {
+    const app = supabaseAppAdmin;
+    const ids = autoPeople.map((p) => p.id);
+    const chunks: string[][] = [];
+    for (let i = 0; i < ids.length; i += 100) chunks.push(ids.slice(i, i + 100));
+    const rows = (
+      await Promise.all(
+        chunks.map((c) =>
+          fetchAll<{ user_id: string; source: string | null }>(
+            (from, to) => app.from("user_facts").select("user_id, source").in("user_id", c).order("created_at").range(from, to),
+            "funnel/user_facts",
+          ),
+        ),
+      )
+    ).flat();
+    const n = new Map<string, number>();
+    for (const r of rows) if (!(r.source ?? "").startsWith("connector")) n.set(r.user_id, (n.get(r.user_id) ?? 0) + 1);
+    for (const p of autoPeople) p.memories = n.get(p.id) ?? 0;
+  }
+  const autoSave: AutoSave = {
+    since: AI_SETUP_SINCE,
+    newAccounts: setupCohort.length,
+    connected: autoPeople.length,
+    hasMemory: autoPeople.filter((p) => p.memories > 0).length,
+    importPressed: autoPeople.filter((p) => p.importStage !== "not_pressed").length,
+    importRan: autoPeople.filter((p) => p.importStage === "ran").length,
+    opened: autoPeople.filter((p) => p.stage !== "not_opened").length,
+    said: autoPeople.filter((p) => p.stage === "said" || p.stage === "working").length,
+    working: autoPeople.filter((p) => p.stage === "working").length,
+    people: autoPeople,
+  };
+
   const count = (pred: (r: ReturnType<typeof reachedOf>) => boolean) => accounts.filter((u) => pred(reachedOf(u))).length;
 
   const app: Step[] = appConnected
@@ -544,6 +640,9 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   firstPress.forEach((p, v) => {
     const accAt = accountAtByVisitor.get(v.toLowerCase());
     if (accAt && accAt < p.at) existing.add(v);
+    // Made their account after their first press: new, even if they came back
+    // later and the sign-up page then saw them signed in.
+    else if (accAt) existing.delete(v);
   });
   const isNew = (v: string) => !existing.has(v);
   const newOf = (set: Set<string>) => Array.from(set).filter(isNew).length;
@@ -602,6 +701,8 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       tourTimedOut: live ? tour === "timed_out" : null,
       firstAction: live ? !!v?.first_action_at : null,
       ai: r.ai,
+      importRan: setupBy.get(u.id)?.importRan ?? false,
+      autoSave: setupBy.get(u.id)?.saidSaved ?? false,
       paying: r.paid,
       paywall: r.paywall,
       checkout: r.checkout,
@@ -617,29 +718,36 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   // Existing users who pressed Start only to get back in aren't lost sign-ups.
   const pressedAny = new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped)].filter(isNew));
 
+  // Exactly the funnel's Pressed Start people (pressedAny), so the two agree:
+  // each is either made an account, or lost at one stop. Presses from before
+  // the sign-up page recorded can't be placed, so they get their own row.
   let sdExisting = 0;
+  const sdDevice = { phone: { pressed: 0, made: 0 }, laptop: { pressed: 0, made: 0 } };
   const sdMade: string[] = [];
   const sdLost: StartDropoff["recent"] = [];
-  firstPress.forEach((p, v) => {
-    if (p.at < SIGNUP_TRACKED_SINCE) return;
-    const accAt = accountAtByVisitor.get(v.toLowerCase());
+  new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped)]).forEach((v) => {
     if (!isNew(v)) {
       sdExisting++;
       return;
     }
-    if (accAt || suSuccess.has(v)) {
+    const p = firstPress.get(v);
+    const dev = p ? sdDevice[p.device] : null;
+    if (dev) dev.pressed++;
+    if (accountAtByVisitor.has(v.toLowerCase()) || suSuccess.has(v)) {
       sdMade.push(v);
+      if (dev) dev.made++;
       return;
     }
     let stop: DropoffStopKey;
-    if (suError.has(v)) stop = "error";
+    if (!p || p.at < SIGNUP_TRACKED_SINCE) stop = "before_tracking";
+    else if (suError.has(v)) stop = "error";
     else if (suMethod.has(v)) stop = "pressed_no_finish";
     else if (suStart.has(v)) stop = "typed_no_press";
     else if (suView.has(v)) stop = "page_idle";
     else if (p.device === "laptop") stop = "laptop_never_arrived";
     else if (emailSent.has(v)) stop = "phone_link_unused";
     else stop = "phone_no_send";
-    sdLost.push({ visitor: v, at: p.at, device: p.device, source: visitorUntagged.get(v) ?? "direct", stop, error: suError.get(v) ?? null });
+    sdLost.push({ visitor: v, at: p?.at ?? "", device: p?.device ?? "unknown", source: visitorUntagged.get(v) ?? "direct", stop, error: suError.get(v) ?? null });
   });
   sdLost.sort((a, b) => b.at.localeCompare(a.at));
   const startDropoff: StartDropoff = {
@@ -648,11 +756,23 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     madeAccount: sdMade.length,
     noAccount: sdLost.length,
     existing: sdExisting,
+    byDevice: sdDevice,
     stops: DROPOFF_STOPS.map((s) => {
       const of = sdLost.filter((x) => x.stop === s.key);
       return { ...s, n: of.length, phone: of.filter((x) => x.device === "phone").length, laptop: of.filter((x) => x.device === "laptop").length };
     }),
-    recent: sdLost.slice(0, 25),
+    recent: sdLost.filter((x) => x.at).slice(0, 25),
+    vsFunnel: (() => {
+      const made = new Set(sdMade.map((v) => v.toLowerCase()));
+      const siteVids = new Set(siteAccounts.map((u) => u.a.visitorId?.toLowerCase()).filter((v): v is string => !!v));
+      return {
+        pressed: pressedAny.size,
+        accounts: siteAccounts.length,
+        pressedBefore: sdLost.filter((x) => x.stop === "before_tracking").length,
+        accountsNotFollowed: siteAccounts.filter((u) => !(u.a.visitorId && made.has(u.a.visitorId.toLowerCase()))).length,
+        accountsElsewhere: Array.from(made).filter((v) => !siteVids.has(v)).length,
+      };
+    })(),
   };
 
   const otherAccounts = accounts.length - siteAccounts.length;
@@ -820,6 +940,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     startDropoff,
     app,
     aiSetup,
+    autoSave,
     totals: { accounts: accounts.length, activated, paying },
     bySource,
     unknownBreakdown,
