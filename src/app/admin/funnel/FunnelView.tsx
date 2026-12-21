@@ -214,9 +214,10 @@ function StartDropoffSection({ sd }: { sd: StartDropoff }) {
           <KpiTile label="Made an account" value={fmtInt(sd.madeAccount)} foot={rate(sd.madeAccount, sd.pressed)} />
           <KpiTile label="No account" value={fmtInt(sd.noAccount)} foot={rate(sd.noAccount, sd.pressed)} attention={sd.noAccount > 0} />
         </KpiRow>
-        {f.accounts !== sd.madeAccount && (
+        {(f.otherAccounts > 0 || sd.matchedByTime > 0) && (
           <p className="text-[12px] text-ui-muted">
-            The funnel&apos;s Account step says {fmtInt(f.accounts)}: it also counts accounts we can&apos;t tie to a Start press.
+            {f.otherAccounts > 0 && `${count(f.otherAccounts, "more account")} came straight from the app, an invite or a typed URL, with no Start press (funnel Account step: ${fmtInt(f.accounts)}). `}
+            {sd.matchedByTime > 0 && `${count(sd.matchedByTime, "account")} lost the link to their visit, so ${sd.matchedByTime === 1 ? "it is" : "they are"} matched to the closest earlier Start press.`}
           </p>
         )}
         {stopRows.length > 0 && (
