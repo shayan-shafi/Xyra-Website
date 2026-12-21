@@ -1,5 +1,5 @@
 // The Snapshot's baseline (Cole, 2026-12-21): the KPIs of one fixed week,
-// Dec 15–21 2026 (Chicago), so every tile can show where it started.
+// Mon Dec 14 – Sun Dec 20 2026 (Chicago), so every tile can show where it started.
 // SERVER-ONLY.
 //
 // Frozen once in the site table kpi_baseline (supabase/migrations/
@@ -15,7 +15,9 @@ import { chicagoMidnightIso } from "@/lib/kpiWindows";
 import { computeKpis } from "@/lib/kpiSnapshot";
 import type { KpiKey } from "@/lib/kpiDefs";
 
-export const BASELINE_WINDOW = { fromDay: "2026-12-15", toDay: "2026-12-22", label: "Dec 15–21" } as const;
+// A Monday–Sunday week (Cole, 2026-12-21): the same weeks as the Snapshot's
+// chart and its "Last wk" range, so the baseline is a number the page shows.
+export const BASELINE_WINDOW = { fromDay: "2026-12-14", toDay: "2026-12-21", label: "Dec 14–20" } as const;
 const TABLE = "kpi_baseline";
 const ID = "main";
 
