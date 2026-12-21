@@ -204,7 +204,7 @@ const site = (visitors, start, account) => [
 ];
 
 test("buildPath: without the view, first action and side steps are pending", () => {
-  const cohort = [acct({ tourDone: true, ai: true }), acct({ tourDone: true }), acct()];
+  const cohort = [acct({ tourDone: true, ai: true, autoSave: true }), acct({ tourDone: true, ai: true }), acct()];
   const p = buildPath(site(100, 10, 3), cohort, false, NOW);
   assert.deepEqual(p.steps.map((s) => [s.key, s.n, !!s.pending]), [
     ["visitors", 100, false],
@@ -212,7 +212,8 @@ test("buildPath: without the view, first action and side steps are pending", () 
     ["account", 3, false],
     ["tour", 2, false],
     ["first_action", null, true],
-    ["ai", 1, false],
+    ["ai", 2, false],
+    ["auto", 1, false],
     ["paying", 0, false],
   ]);
   assert.ok(p.side.find((s) => s.key === "skipped").pending);
@@ -252,6 +253,7 @@ test("dropText: one imperative per step", () => {
   assert.equal(dropText("start", "account", 31), "Fix sign-up: 31 pressed Start but made no account");
   assert.equal(dropText("laptop_open", "account", 4), "Fix laptop sign-up: 4 opened the link, no account");
   assert.equal(dropText("tour", "ai", 13), "Push AI connect: 13 accounts never connected an AI");
+  assert.equal(dropText("ai", "auto", 4), "Get 4 accounts to make their AI automatic");
 });
 
 test("funnel: drop, nudge, creative and paywall rules", () => {
@@ -313,7 +315,7 @@ test("funnel: without the app database, account steps are pending and not flagge
   const a = funnelActions({ paths: [path], cohort: [], creatives: [], appConnected: false, nowMs: NOW });
   assert.equal(a.find((x) => x.id === "drop"), undefined);
   const s = siteOnly(path);
-  assert.deepEqual(s.steps.map((x) => !!x.pending), [false, false, true, true, true, true, true]);
+  assert.deepEqual(s.steps.map((x) => !!x.pending), [false, false, true, true, true, true, true, true]);
 });
 
 test("funnel: the biggest drop across All / Phone / Laptop is the one named", () => {

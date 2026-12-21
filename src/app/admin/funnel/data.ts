@@ -108,6 +108,8 @@ export type FunnelData = {
   app: Step[];
   /** After connecting an AI: did they finish setting it up (2026-12-16). */
   aiSetup: Step[];
+  /** Connected an AI → made it automatic, for AIs connected since the app started recording it. */
+  autoSave: AutoSave;
   totals: { accounts: number; activated: number; paying: number };
   bySource: Record<Source, number>;
   // "unknown" accounts by what the app stored (phone app, web sign-in…).
@@ -159,6 +161,29 @@ export type StartDropoff = {
   /** Most recent people who left, newest first. Anonymous: no email exists yet. */
   recent: { visitor: string; at: string; device: "phone" | "laptop"; source: string; stop: DropoffStopKey; error: string | null }[];
 };
+
+// ── Connected an AI → made it automatic (2026-12-21) ───────────────────────
+// A connected AI only saves when asked until its rule is pasted into its own
+// settings ("make it automatic" in the app). Counted for accounts whose first
+// AI connection is on or after AI_SETUP_SINCE, when the app started recording
+// the step, so older connections don't drag the share down.
+export type AutoSaveStage = "not_opened" | "opened" | "said" | "working";
+
+export type AutoSave = {
+  since: string;
+  connected: number;
+  opened: number;
+  said: number;
+  working: number;
+  /** Newest connection first. */
+  people: { id: string; email: string; name: string | null; internal: boolean; connectedAt: string; stage: AutoSaveStage; apps: string[] }[];
+};
+
+const SETUP_KEY = /^ai_setup_(claude|chatgpt|gemini|perplexity|grok|muse)$/;
+/** AIs the person has started setting up in the app (any ai_setup_<app> key). */
+function setupApps(meta: Record<string, unknown> | null | undefined): string[] {
+  return Object.keys(meta ?? {}).map((k) => SETUP_KEY.exec(k)?.[1]).filter((a): a is string => !!a);
+}
 
 type EventRow = {
   visitor_id: string;
@@ -483,6 +508,25 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     { label: "That AI saved something since", n: withAi.filter((u) => setupBy.get(u.id)!.savedSince).length, note: "outside an import; asked for or on its own", ofFirst: true },
   ];
 
+  const autoPeople: AutoSave["people"] = withAi
+    .filter((u) => tokenAt.get(u.id)! >= AI_SETUP_SINCE)
+    .map((u) => {
+      const st = setupBy.get(u.id)!;
+      const stage: AutoSaveStage = st.savedSince ? "working" : st.saidSaved ? "said" : st.openedRule ? "opened" : "not_opened";
+      const meta = u.user_metadata ?? {};
+      const name = typeof meta.full_name === "string" ? meta.full_name : typeof meta.name === "string" ? meta.name : null;
+      return { id: u.id, email: u.email ?? "", name, internal: u.internal, connectedAt: tokenAt.get(u.id)!, stage, apps: st.apps.length ? st.apps : setupApps(meta) };
+    })
+    .sort((x, y) => y.connectedAt.localeCompare(x.connectedAt));
+  const autoSave: AutoSave = {
+    since: AI_SETUP_SINCE,
+    connected: autoPeople.length,
+    opened: autoPeople.filter((p) => p.stage !== "not_opened").length,
+    said: autoPeople.filter((p) => p.stage === "said" || p.stage === "working").length,
+    working: autoPeople.filter((p) => p.stage === "working").length,
+    people: autoPeople,
+  };
+
   const count = (pred: (r: ReturnType<typeof reachedOf>) => boolean) => accounts.filter((u) => pred(reachedOf(u))).length;
 
   const app: Step[] = appConnected
@@ -602,6 +646,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       tourTimedOut: live ? tour === "timed_out" : null,
       firstAction: live ? !!v?.first_action_at : null,
       ai: r.ai,
+      autoSave: setupBy.get(u.id)?.saidSaved ?? false,
       paying: r.paid,
       paywall: r.paywall,
       checkout: r.checkout,
@@ -820,6 +865,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     startDropoff,
     app,
     aiSetup,
+    autoSave,
     totals: { accounts: accounts.length, activated, paying },
     bySource,
     unknownBreakdown,

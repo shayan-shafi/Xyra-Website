@@ -33,7 +33,7 @@ import {
 } from "../_ui";
 import { relChange } from "../analytics/metrics";
 import { DIRECT_INFO, UNKNOWN_INFO } from "../analytics/sources";
-import type { CreativeRow, DropoffStopKey, FunnelData, RecentAccount, Source, StartDropoff, Step } from "./data";
+import type { AutoSave, AutoSaveStage, CreativeRow, DropoffStopKey, FunnelData, RecentAccount, Source, StartDropoff, Step } from "./data";
 import { FunnelSwitch } from "./FunnelSwitch";
 import { FUNNEL_RULES, PENDING_NOTE, funnelActions, siteOnly, type PathFunnel, type PathKey } from "./steps";
 
@@ -237,6 +237,90 @@ function StartDropoffSection({ sd, windowStart }: { sd: StartDropoff; windowStar
                 <p className="mt-1 text-[12px] text-ui-muted">Anonymous: they never gave an email, so there&apos;s no one to contact. Times are Chicago.</p>
               </div>
             )}
+          </>
+        )}
+      </Stack>
+    </Section>
+  );
+}
+
+// ── Connected an AI → made it automatic ───────────────────────────────────
+// Always open: a connected AI only saves when asked until its rule is pasted
+// into its own settings, so this is the step that makes xyra work on its own.
+
+const AUTO_STAGE: Record<AutoSaveStage, { label: string; hint: string; short: string; tone: Tone }> = {
+  not_opened: { label: "Never opened the step", hint: "Connected an AI, never opened \"make it automatic\". Their AI only saves when asked.", short: "never opened it", tone: "warn" },
+  opened: { label: "Opened it, didn't finish", hint: "Copied the rule and opened their AI's settings, never said it's saved.", short: "opened, didn't finish", tone: "warn" },
+  said: { label: "Said it's done, nothing saved yet", hint: "Said the rule is saved; their AI hasn't saved anything on its own since. xyra can't see the AI's settings.", short: "said done, no save yet", tone: "accent" },
+  working: { label: "Working: their AI has saved on its own", hint: "Their AI saved something outside an import after they said it's set up.", short: "working", tone: "good" },
+};
+const AUTO_ORDER: AutoSaveStage[] = ["not_opened", "opened", "said", "working"];
+const APP_NAME: Record<string, string> = { claude: "Claude", chatgpt: "ChatGPT", gemini: "Gemini", perplexity: "Perplexity", grok: "Grok", muse: "Muse" };
+
+function AutoSaveSection({ a }: { a: AutoSave }) {
+  const since = fmtDate(a.since);
+  const byStage = (k: AutoSaveStage) => a.people.filter((p) => p.stage === k).length;
+  const stageCols: Column[] = [
+    { key: "stage", header: "Where they are", sortable: false },
+    { key: "n", header: "People", numeric: true, sortable: true },
+    { key: "share", header: "Of those who connected", numeric: true, sortable: true, hideBelow: "sm" },
+  ];
+  const stageRows: Row[] = AUTO_ORDER.map((k, i) => ({
+    id: k,
+    muted: byStage(k) === 0,
+    cells: { stage: <CellStack primary={AUTO_STAGE[k].label} secondary={AUTO_STAGE[k].hint} />, n: fmtInt(byStage(k)), share: rate(byStage(k), a.connected) },
+    sort: { stage: i, n: byStage(k), share: byStage(k) },
+  }));
+  const peopleCols: Column[] = [
+    { key: "when", header: "Connected", sortable: true },
+    { key: "who", header: "Account", sortable: true },
+    { key: "ai", header: "AI", sortable: true, hideBelow: "sm" },
+    { key: "stage", header: "Made it automatic?", sortable: true },
+  ];
+  const peopleRows: Row[] = a.people.map((p) => ({
+    id: p.id,
+    muted: p.internal,
+    cells: {
+      when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDateTime(p.connectedAt)}</span>,
+      who: <CellStack primary={p.email || p.id.slice(0, 8)} secondary={p.name ?? undefined} />,
+      ai: p.apps.length ? p.apps.map((x) => APP_NAME[x] ?? x).join(", ") : "—",
+      stage: <Pill tone={AUTO_STAGE[p.stage].tone}>{AUTO_STAGE[p.stage].short}</Pill>,
+    },
+    sort: { when: p.connectedAt, who: p.email, ai: p.apps.join(","), stage: AUTO_ORDER.indexOf(p.stage) },
+  }));
+  const notYet = a.connected - a.said;
+
+  return (
+    <Section
+      id="auto-save"
+      title="Connected an AI → made it automatic"
+      aside={`AIs connected since ${since}`}
+      info={`Accounts from this period whose first AI connection is on or after ${since}, when the app started recording the "make it automatic" step. "Made it automatic" is their word (xyra can't see an AI's settings); "Working" is proof: that AI saved something on its own afterwards.`}
+    >
+      <Stack>
+        <KpiRow>
+          <KpiTile label="Connected an AI" value={fmtInt(a.connected)} foot={`since ${since}`} />
+          <KpiTile label="Made it automatic" value={fmtInt(a.said)} foot={`${rate(a.said, a.connected)} of those who connected`} attention={notYet > 0} />
+          <KpiTile label="Working on its own" value={fmtInt(a.working)} foot={`${rate(a.working, a.connected)} of those who connected`} />
+        </KpiRow>
+        {a.connected === 0 ? (
+          <p className="text-[13px] text-ui-muted">Nobody in this period connected an AI since {since}.</p>
+        ) : (
+          <>
+            <p className="text-[14px] text-ui-fg-2">
+              {fmtInt(a.connected)} {a.connected === 1 ? "account" : "accounts"} connected an AI. {fmtInt(a.said)} made it automatic
+              {a.said > 0 ? ` and ${fmtInt(a.working)} of those AIs have saved on their own since` : ""};{" "}
+              <b className="text-ui-fg">{fmtInt(notYet)} still have an AI that only saves when asked</b>.
+            </p>
+            <div className="-mx-4 sm:-mx-5">
+              <DataTable columns={stageCols} rows={stageRows} caption="Where people are on making their AI automatic" />
+            </div>
+            <div>
+              <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Who connected an AI</h3>
+              <div className="-mx-4 sm:-mx-5">
+                <DataTable columns={peopleCols} rows={peopleRows} defaultSort={{ key: "when", dir: "desc" }} limit={8} caption="Accounts that connected an AI, and whether they made it automatic" />
+              </div>
+            </div>
           </>
         )}
       </Stack>
@@ -450,6 +534,8 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
 
         <StartDropoffSection sd={d.startDropoff} windowStart={d.window.startIso} />
 
+        {app && <AutoSaveSection a={d.autoSave} />}
+
         <Grid>
           <Section
             title="By origin"
@@ -507,7 +593,7 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
         </Details>
 
         <Details
-          label="After connecting an AI"
+          label="After connecting an AI, every step"
           hint={app ? `${fmtOf(d.aiSetup.find((s) => s.label === "Said it's saved")?.n ?? 0, d.aiSetup[0]?.n ?? 0)} set it to save on its own` : "not connected"}
         >
           {app ? <Steps steps={d.aiSetup} /> : <p className="text-[13px] text-ui-muted">App database not connected.</p>}
