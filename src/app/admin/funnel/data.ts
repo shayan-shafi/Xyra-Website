@@ -158,6 +158,17 @@ export type StartDropoff = {
   /** Pressed Start but turned out to already have an account: left out above. */
   existing: number;
   stops: { key: DropoffStopKey; label: string; hint: string; n: number; phone: number; laptop: number }[];
+  /** How this lines up with the main funnel's Pressed Start → Account (same period). */
+  vsFunnel: {
+    pressed: number;
+    accounts: number;
+    /** Funnel presses before tracking began: not followed here. */
+    pressedBefore: number;
+    /** Funnel accounts not tied to a Start press counted here (pressed earlier, or no visit link). */
+    accountsNotFollowed: number;
+    /** Accounts counted here that the funnel files elsewhere (invite code, typed URL…). */
+    accountsElsewhere: number;
+  };
   /** Most recent people who left, newest first. Anonymous: no email exists yet. */
   recent: { visitor: string; at: string; device: "phone" | "laptop"; source: string; stop: DropoffStopKey; error: string | null }[];
 };
@@ -698,6 +709,17 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       return { ...s, n: of.length, phone: of.filter((x) => x.device === "phone").length, laptop: of.filter((x) => x.device === "laptop").length };
     }),
     recent: sdLost.slice(0, 25),
+    vsFunnel: (() => {
+      const made = new Set(sdMade.map((v) => v.toLowerCase()));
+      const siteVids = new Set(siteAccounts.map((u) => u.a.visitorId?.toLowerCase()).filter((v): v is string => !!v));
+      return {
+        pressed: pressedAny.size,
+        accounts: siteAccounts.length,
+        pressedBefore: Array.from(pressedAny).filter((v) => (firstPress.get(v)?.at ?? "") < SIGNUP_TRACKED_SINCE).length,
+        accountsNotFollowed: siteAccounts.filter((u) => !(u.a.visitorId && made.has(u.a.visitorId.toLowerCase()))).length,
+        accountsElsewhere: Array.from(made).filter((v) => !siteVids.has(v)).length,
+      };
+    })(),
   };
 
   const otherAccounts = accounts.length - siteAccounts.length;

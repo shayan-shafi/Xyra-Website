@@ -163,6 +163,34 @@ const STOP_SHORT: Record<DropoffStopKey, string> = {
   error: "Got an error",
 };
 
+/** Says, in numbers, why this section and the funnel above differ. */
+function VsFunnel({ sd }: { sd: StartDropoff }) {
+  const f = sd.vsFunnel;
+  const since = fmtDate(sd.since);
+  if (f.pressed === sd.pressed && f.accounts === sd.madeAccount) {
+    return <p className="text-[13px] text-ui-muted">Same people as the funnel above: {fmtInt(f.pressed)} pressed Start, {fmtInt(f.accounts)} made an account.</p>;
+  }
+  const why: string[] = [];
+  if (f.pressedBefore > 0) why.push(`${fmtInt(f.pressedBefore)} of the funnel's Start presses were before ${since}, when the sign-up page started recording, so they can't be followed here`);
+  if (f.accountsNotFollowed > 0) why.push(`${fmtInt(f.accountsNotFollowed)} of the funnel's accounts aren't tied to a Start press counted here (they pressed Start before ${since}, or their sign-up wasn't linked to their visit)`);
+  if (f.accountsElsewhere > 0) why.push(`${fmtInt(f.accountsElsewhere)} ${f.accountsElsewhere === 1 ? "person" : "people"} here pressed Start but signed up through an invite or code link, which the funnel files under By origin`);
+  return (
+    <div className="rounded-[8px] border border-ui-line bg-ui-sunken px-3 py-2 text-[13px] text-ui-fg-2">
+      <p>
+        <b className="text-ui-fg">Why this differs from the funnel above.</b> The funnel counts {fmtInt(f.pressed)} pressed Start and {fmtInt(f.accounts)} accounts in this period, as two separate tallies.
+        This section follows each person who pressed Start since {since} to see if <i>they</i> made an account: {fmtInt(sd.pressed)} pressed, {fmtInt(sd.madeAccount)} did.
+      </p>
+      {why.length > 0 && (
+        <ul className="mt-1 list-disc pl-4">
+          {why.map((w) => (
+            <li key={w}>{w}.</li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function StartDropoffSection({ sd, windowStart }: { sd: StartDropoff; windowStart: string | null }) {
   const since = fmtDate(sd.since);
   const clipped = !windowStart || windowStart < sd.since;
@@ -216,6 +244,7 @@ function StartDropoffSection({ sd, windowStart }: { sd: StartDropoff; windowStar
           <KpiTile label="Made an account" value={fmtInt(sd.madeAccount)} foot={`${rate(sd.madeAccount, sd.pressed)} of those who pressed`} />
           <KpiTile label="Left without an account" value={fmtInt(sd.noAccount)} foot={`${rate(sd.noAccount, sd.pressed)} of those who pressed`} attention={sd.noAccount > 0} />
         </KpiRow>
+        <VsFunnel sd={sd} />
         {sd.pressed === 0 ? (
           <p className="text-[13px] text-ui-muted">Nobody new pressed Start in this period{clipped ? ` (counted from ${since})` : ""}.</p>
         ) : (
