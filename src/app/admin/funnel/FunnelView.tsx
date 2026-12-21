@@ -154,105 +154,82 @@ function accountDetail(a: RecentAccount): ReactNode {
 // press Start and then never make an account, and where they stop.
 
 const STOP_SHORT: Record<DropoffStopKey, string> = {
-  phone_no_send: "Closed the email box (phone)",
-  phone_link_unused: "Never opened the laptop link",
-  laptop_never_arrived: "Never reached sign-up page",
-  page_idle: "Left sign-up page untouched",
-  typed_no_press: "Typed, didn't press",
-  pressed_no_finish: "Pressed Google/Create, didn't finish",
+  phone_no_send: "Phone: didn't send themselves the link",
+  phone_link_unused: "Phone: got the link, never opened it",
+  laptop_never_arrived: "Laptop: sign-up page never loaded",
+  page_idle: "Saw the sign-up page, did nothing",
+  typed_no_press: "Started typing, then left",
+  pressed_no_finish: "Clicked Google or Create, didn't finish",
   error: "Got an error",
-  before_tracking: "Before Dec 16 (not recorded)",
+  before_tracking: "Before Dec 16 (not tracked)",
 };
 
-/** Pressed Start always matches the funnel; say why Made an account may not. */
-function VsFunnel({ sd }: { sd: StartDropoff }) {
-  const f = sd.vsFunnel;
-  if (f.accounts === sd.madeAccount) return null;
-  const why: string[] = [];
-  if (f.accountsNotFollowed > 0) why.push(`${fmtInt(f.accountsNotFollowed)} of its accounts belong to people who pressed Start before this period, or whose sign-up isn't linked to their visit`);
-  if (f.accountsElsewhere > 0) why.push(`${fmtInt(f.accountsElsewhere)} ${f.accountsElsewhere === 1 ? "person" : "people"} here pressed Start but signed up through an invite or code link, which the funnel counts under By origin`);
-  return (
-    <p className="text-[13px] text-ui-muted">
-      Pressed Start is the same {fmtInt(f.pressed)} people as the funnel above. Its Account step says {fmtInt(f.accounts)}, not {fmtInt(sd.madeAccount)}, because it counts every account made in the period
-      {why.length ? `: ${why.join("; ")}.` : "."}
-    </p>
-  );
-}
-
 function StartDropoffSection({ sd }: { sd: StartDropoff }) {
-  const since = fmtDate(sd.since);
+  const f = sd.vsFunnel;
   const stopCols: Column[] = [
     { key: "stop", header: "Where they stopped", sortable: false },
     { key: "n", header: "People", numeric: true, sortable: true },
-    { key: "share", header: "Of those who left", numeric: true, sortable: true, hideBelow: "sm" },
-    { key: "phone", header: "Phone", numeric: true, sortable: true, hideBelow: "md" },
-    { key: "laptop", header: "Laptop", numeric: true, sortable: true, hideBelow: "md" },
+    { key: "phone", header: "Phone", numeric: true, sortable: true, hideBelow: "sm" },
+    { key: "laptop", header: "Laptop", numeric: true, sortable: true, hideBelow: "sm" },
   ];
-  const stopRows: Row[] = sd.stops.map((s, i) => ({
-    id: s.key,
-    muted: s.n === 0,
-    cells: {
-      stop: <CellStack primary={s.label} secondary={s.hint} />,
-      n: fmtInt(s.n),
-      share: rate(s.n, sd.noAccount),
-      phone: s.phone ? fmtInt(s.phone) : "—",
-      laptop: s.laptop ? fmtInt(s.laptop) : "—",
-    },
-    sort: { stop: i, n: s.n, share: s.n, phone: s.phone, laptop: s.laptop },
-  }));
+  const stopRows: Row[] = sd.stops
+    .filter((s) => s.n > 0)
+    .sort((a, b) => b.n - a.n)
+    .map((s) => ({
+      id: s.key,
+      cells: {
+        stop: <span title={s.hint}>{STOP_SHORT[s.key]}</span>,
+        n: fmtInt(s.n),
+        phone: s.phone ? fmtInt(s.phone) : "—",
+        laptop: s.laptop ? fmtInt(s.laptop) : "—",
+      },
+      sort: { n: s.n, phone: s.phone, laptop: s.laptop },
+    }));
   const recentCols: Column[] = [
-    { key: "when", header: "Pressed Start", sortable: true },
+    { key: "when", header: "When", sortable: true },
     { key: "device", header: "On", sortable: true, hideBelow: "sm" },
-    { key: "source", header: "Came from", sortable: true, hideBelow: "sm" },
+    { key: "source", header: "From", sortable: true, hideBelow: "sm" },
     { key: "stop", header: "Stopped at", sortable: true },
   ];
   const recentRows: Row[] = sd.recent.map((r) => ({
-    id: `${r.visitor}`,
+    id: r.visitor,
     cells: {
       when: <span className="whitespace-nowrap text-ui-fg-2">{fmtDateTime(r.at)}</span>,
       device: r.device,
       source: <SourceBadge source={r.source} long />,
-      stop: r.error ? `${STOP_SHORT[r.stop]} (${r.error.replace(/_/g, " ")})` : STOP_SHORT[r.stop],
+      stop: STOP_SHORT[r.stop],
     },
     sort: { when: r.at, device: r.device, source: r.source, stop: STOP_SHORT[r.stop] },
   }));
-  const biggest = sd.stops.reduce((a, b) => (b.n > a.n ? b : a), sd.stops[0]);
 
   return (
     <Section
       id="start-no-account"
-      title="Pressed Start, didn't make an account"
-      info={`New people only: anyone who turned out to already have an account is left out (${fmtInt(sd.existing)} this period). The same people as the funnel's Pressed Start. Each is followed from their first Start press to an account by their visitor id, across the phone→laptop email too. The sign-up page started recording on ${since}, so earlier presses are in their own row: we only know they made no account.`}
+      title="Pressed Start → made an account?"
+      info="The same people as Pressed Start in the funnel above. People who already had an account are left out. Hover a row to see what it means."
     >
       <Stack>
         <KpiRow>
-          <KpiTile label="Pressed Start" value={fmtInt(sd.pressed)} foot="new people, phone or laptop" />
-          <KpiTile label="Made an account" value={fmtInt(sd.madeAccount)} foot={`${rate(sd.madeAccount, sd.pressed)} of those who pressed`} />
-          <KpiTile label="Left without an account" value={fmtInt(sd.noAccount)} foot={`${rate(sd.noAccount, sd.pressed)} of those who pressed`} attention={sd.noAccount > 0} />
+          <KpiTile label="Pressed Start" value={fmtInt(sd.pressed)} />
+          <KpiTile label="Made an account" value={fmtInt(sd.madeAccount)} foot={rate(sd.madeAccount, sd.pressed)} />
+          <KpiTile label="No account" value={fmtInt(sd.noAccount)} foot={rate(sd.noAccount, sd.pressed)} attention={sd.noAccount > 0} />
         </KpiRow>
-        <VsFunnel sd={sd} />
-        {sd.pressed === 0 ? (
-          <p className="text-[13px] text-ui-muted">Nobody new pressed Start in this period.</p>
-        ) : (
-          <>
-            <p className="text-[14px] text-ui-fg-2">
-              {fmtInt(sd.pressed)} new {sd.pressed === 1 ? "person" : "people"} pressed Start. {fmtInt(sd.madeAccount)} made an account;{" "}
-              <b className="text-ui-fg">{fmtInt(sd.noAccount)} left without one</b>
-              {sd.noAccount > 0 && biggest.n > 0 ? `. The most common place they stopped: ${biggest.label.toLowerCase()} (${fmtInt(biggest.n)}).` : "."}
-            </p>
+        {f.accounts !== sd.madeAccount && (
+          <p className="text-[12px] text-ui-muted">
+            The funnel&apos;s Account step says {fmtInt(f.accounts)}: it also counts accounts we can&apos;t tie to a Start press.
+          </p>
+        )}
+        {stopRows.length > 0 && (
+          <div className="-mx-4 sm:-mx-5">
+            <DataTable columns={stopCols} rows={stopRows} caption="Where people with no account stopped" />
+          </div>
+        )}
+        {recentRows.length > 0 && (
+          <Details label="Latest who left" hint={count(recentRows.length, "person", "people")}>
             <div className="-mx-4 sm:-mx-5">
-              <DataTable columns={stopCols} rows={stopRows} caption="Where people who pressed Start stopped" empty="Nobody left without an account" />
+              <DataTable columns={recentCols} rows={recentRows} defaultSort={{ key: "when", dir: "desc" }} limit={10} caption="Latest people who pressed Start and left" />
             </div>
-            {sd.recent.length > 0 && (
-              <div>
-                <h3 className="mb-1 text-[13px] font-semibold text-ui-fg">Latest who left</h3>
-                <div className="-mx-4 sm:-mx-5">
-                  <DataTable columns={recentCols} rows={recentRows} defaultSort={{ key: "when", dir: "desc" }} limit={8} caption="Latest people who pressed Start and left" />
-                </div>
-                <p className="mt-1 text-[12px] text-ui-muted">Anonymous: they never gave an email, so there&apos;s no one to contact. Times are Chicago.</p>
-              </div>
-            )}
-          </>
+          </Details>
         )}
       </Stack>
     </Section>
