@@ -278,18 +278,18 @@ function AutoSaveSection({ a }: { a: AutoSave }) {
     },
     sort: { when: p.connectedAt, who: p.email, ai: p.apps.join(","), mem: p.memories, import: IMPORT_ORDER.indexOf(p.importStage), auto: AUTO_ORDER.indexOf(p.stage) },
   }));
-  const of = (n: number) => rate(n, a.connected);
+  const of = (n: number) => rate(n, a.newAccounts);
 
   return (
     <Section
       id="auto-save"
-      title="Connected an AI → set it up?"
-      aside={`since ${since}`}
-      info={`Accounts from this period that connected an AI on or after ${since}, when the app started recording these steps.`}
+      title="New accounts → set up their AI?"
+      aside={`accounts since ${since}`}
+      info={`New accounts from this period, made on or after ${since} (when the app started recording these steps). Each share is of those ${fmtInt(a.newAccounts)} accounts.`}
     >
       <Stack>
         <KpiRow>
-          <KpiTile label="Connected an AI" value={fmtInt(a.connected)} />
+          <KpiTile label="Connected an AI" value={fmtInt(a.connected)} foot={`${of(a.connected)} of ${fmtInt(a.newAccounts)} new`} />
           <KpiTile label="Has a memory" value={fmtInt(a.hasMemory)} foot={of(a.hasMemory)} info="At least one memory in their brain, added by them or their AI. Background syncs from connected tools don't count." />
           <KpiTile label="Ran the import" value={fmtInt(a.importRan)} foot={of(a.importRan)} info={`Their AI actually sent over what it knows ("bring over what it knows"). ${fmtInt(a.importPressed)} pressed the button.`} />
           <KpiTile label="Made it automatic" value={fmtInt(a.said)} foot={of(a.said)} info={`Did "make it automatic", so their AI saves without being asked. ${fmtInt(a.working)} of their AIs have saved on their own since.`} />

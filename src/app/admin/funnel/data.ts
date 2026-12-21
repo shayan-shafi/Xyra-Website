@@ -158,6 +158,8 @@ export type StartDropoff = {
   noAccount: number;
   /** Pressed Start but turned out to already have an account: left out above. */
   existing: number;
+  /** The same, split by the device of their first press (presses from before the phone/laptop split are in neither). */
+  byDevice: { phone: { pressed: number; made: number }; laptop: { pressed: number; made: number } };
   stops: { key: DropoffStopKey; label: string; hint: string; n: number; phone: number; laptop: number }[];
   /** How this lines up with the main funnel's Pressed Start → Account (same period). */
   vsFunnel: {
@@ -184,6 +186,8 @@ export type ImportStage = "not_pressed" | "pressed" | "ran";
 
 export type AutoSave = {
   since: string;
+  /** Accounts made in the period, on or after `since`: the base of every share. */
+  newAccounts: number;
   connected: number;
   /** Have at least one memory in their brain (by hand or from their AI; background tool syncs don't count). */
   hasMemory: number;
@@ -527,8 +531,11 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     { label: "That AI saved something since", n: withAi.filter((u) => setupBy.get(u.id)!.savedSince).length, note: "outside an import; asked for or on its own", ofFirst: true },
   ];
 
-  const autoPeople: AutoSave["people"] = withAi
-    .filter((u) => tokenAt.get(u.id)! >= AI_SETUP_SINCE)
+  // New accounts since the app started recording the setup steps; the ones
+  // that connected an AI are followed below.
+  const setupCohort = accounts.filter((u) => u.created_at >= AI_SETUP_SINCE);
+  const autoPeople: AutoSave["people"] = setupCohort
+    .filter((u) => tokenAt.has(u.id))
     .map((u) => {
       const st = setupBy.get(u.id)!;
       const stage: AutoSaveStage = st.savedSince ? "working" : st.saidSaved ? "said" : st.openedRule ? "opened" : "not_opened";
@@ -561,6 +568,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   }
   const autoSave: AutoSave = {
     since: AI_SETUP_SINCE,
+    newAccounts: setupCohort.length,
     connected: autoPeople.length,
     hasMemory: autoPeople.filter((p) => p.memories > 0).length,
     importPressed: autoPeople.filter((p) => p.importStage !== "not_pressed").length,
@@ -714,6 +722,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   // each is either made an account, or lost at one stop. Presses from before
   // the sign-up page recorded can't be placed, so they get their own row.
   let sdExisting = 0;
+  const sdDevice = { phone: { pressed: 0, made: 0 }, laptop: { pressed: 0, made: 0 } };
   const sdMade: string[] = [];
   const sdLost: StartDropoff["recent"] = [];
   new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped)]).forEach((v) => {
@@ -722,8 +731,11 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       return;
     }
     const p = firstPress.get(v);
+    const dev = p ? sdDevice[p.device] : null;
+    if (dev) dev.pressed++;
     if (accountAtByVisitor.has(v.toLowerCase()) || suSuccess.has(v)) {
       sdMade.push(v);
+      if (dev) dev.made++;
       return;
     }
     let stop: DropoffStopKey;
@@ -744,6 +756,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     madeAccount: sdMade.length,
     noAccount: sdLost.length,
     existing: sdExisting,
+    byDevice: sdDevice,
     stops: DROPOFF_STOPS.map((s) => {
       const of = sdLost.filter((x) => x.stop === s.key);
       return { ...s, n: of.length, phone: of.filter((x) => x.device === "phone").length, laptop: of.filter((x) => x.device === "laptop").length };

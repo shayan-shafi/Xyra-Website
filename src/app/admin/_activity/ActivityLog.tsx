@@ -11,6 +11,7 @@ import {
   KINDS,
   KIND_LABEL,
   NOTE_MAX,
+  OUTREACH_KINDS,
   SOURCE_LABEL,
   activitySummaryLines,
   chicagoDay,
@@ -155,6 +156,8 @@ function QuickAdd({ disabled, onSaved }: { disabled: boolean; onSaved: () => Pro
   const [usingOther, setUsingOther] = useState(false);
   const [channel, setChannel] = useState<Channel>("instagram");
   const [kind, setKind] = useState<Kind>("dms_sent");
+  const [audience, setAudience] = useState<"cold" | "warm">("cold");
+  const isOutreach = (OUTREACH_KINDS as readonly string[]).includes(kind);
   const [count, setCount] = useState("1");
   const [day, setDay] = useState("");
   const [note, setNote] = useState("");
@@ -194,7 +197,7 @@ function QuickAdd({ disabled, onSaved }: { disabled: boolean; onSaved: () => Pro
     setStatus({ tone: "info", text: "Saving…" });
     writePrefs({ person: who, channel, kind });
     try {
-      const r = await call("POST", { mode: "add", rows: [{ day, person: who, channel, kind, count: n, note: note.trim() || null }] });
+      const r = await call("POST", { mode: "add", rows: [{ day, person: who, channel, kind, ...(isOutreach ? { audience } : {}), count: n, note: note.trim() || null }] });
       if (!r.ok) {
         setStatus({ tone: "bad", text: (r.json.error as string) ?? `Couldn't save (HTTP ${r.status})` });
         return;
@@ -203,7 +206,7 @@ function QuickAdd({ disabled, onSaved }: { disabled: boolean; onSaved: () => Pro
       const today = day === chicagoDay();
       setStatus({
         tone: "good",
-        text: `+${n} ${what(channel, kind)} for ${personName(who)}${today ? "" : ` on ${fmtDayKey(day)}`}${saved ? ` · ${saved.count} that day` : ""}`,
+        text: `+${n} ${isOutreach ? `${audience} ` : ""}${what(channel, kind)} for ${personName(who)}${today ? "" : ` on ${fmtDayKey(day)}`}${saved ? ` · ${saved.count} that day` : ""}`,
       });
       setCount("1");
       setNote("");
@@ -256,6 +259,19 @@ function QuickAdd({ disabled, onSaved }: { disabled: boolean; onSaved: () => Pro
             ))}
           </div>
         </div>
+        {isOutreach && (
+          <div className="flex items-start gap-2">
+            <span className={label}>To</span>
+            <div className="flex flex-wrap gap-1.5">
+              <Chip on={audience === "cold"} onClick={() => setAudience("cold")}>
+                Cold
+              </Chip>
+              <Chip on={audience === "warm"} onClick={() => setAudience("warm")}>
+                Warm
+              </Chip>
+            </div>
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2">
           <span className={label}>Count</span>
           <div className="flex items-center gap-1">
@@ -421,7 +437,8 @@ function RowItem({ row, counted, onChanged }: { row: ActivityRow; counted: boole
           <span className="ui-num w-12 shrink-0 text-right font-semibold text-ui-fg">{row.count.toLocaleString("en-US")}</span>
           <div className="min-w-0 flex-1">
             <div className="truncate text-ui-fg">
-              {what(row.channel, row.kind)} <span className="text-ui-muted">· {personName(row.person)}</span>
+              {what(row.channel, row.kind)}
+              {row.audience !== "unknown" && <span className="text-ui-muted"> · {row.audience}</span>} <span className="text-ui-muted">· {personName(row.person)}</span>
             </div>
             <div className="truncate text-[12px] text-ui-muted">
               {SOURCE_LABEL[row.source]}

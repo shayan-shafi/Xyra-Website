@@ -22,7 +22,8 @@ import {
   type Status,
   type TrendSeries,
 } from "../_ui";
-import { KPI_DEF, TREND_METRICS, fmtKpi, kpiDelta, type KpiKey, type TrendMetric } from "@/lib/kpiDefs";
+import { KPI_DEF, TREND_METRICS, fmtKpi, fmtKpiPct, kpiDelta, type KpiKey, type TrendMetric } from "@/lib/kpiDefs";
+import { CHANNELS, CHANNEL_LABEL, type OutreachCounts, type OutreachTotals } from "@/lib/growthActivityShared";
 import {
   DEFAULT_SIGNOFF,
   INVESTOR_FROM,
@@ -48,7 +49,9 @@ const ROWS: { title: string; sub?: string; keys: KpiKey[] }[] = [
   { title: "Growth", keys: ["visitors", "startPressed", "accounts", "conversion"] },
   { title: "Active", sub: "read-only: opened xyra or their AI read the brain, but added nothing", keys: ["dailyReadOnly", "weeklyReadOnly", "monthlyReadOnly"] },
   { title: "Action", sub: "added something: a board row, chat, memory or note, or an AI write. Active + Action = everyone", keys: ["dailyActions", "weeklyActions", "monthlyActions"] },
-  { title: "Getting started", sub: "of new people: Start → account, then of those who connected an AI", keys: ["startToAccount", "aiHasMemory", "aiImported", "aiAutomatic"] },
+  { title: "Sign-up", sub: "of new people who pressed Start (sign-ins left out)", keys: ["startToAccount", "startToAccountPhone", "startToAccountLaptop"] },
+  { title: "Activation", sub: "of new accounts (made since Dec 16)", keys: ["aiConnected", "aiHasMemory", "aiImported", "aiAutomatic"] },
+  { title: "Outreach", sub: "cold = didn't know us · warm = knew us or asked", keys: ["coldReplyRate", "warmReplyRate", "coldSignupRate", "warmSignupRate"] },
   { title: "Product", keys: ["activated", "codeSignups"] },
   { title: "Money", keys: ["mrr", "paying", "newSubs", "canceledSubs"] },
 ];
@@ -75,9 +78,17 @@ const SOURCE_OF: Record<KpiKey, "site" | "app" | "stripe"> = {
   monthlyActions: "app",
   codeSignups: "app",
   startToAccount: "app",
+  startToAccountPhone: "app",
+  startToAccountLaptop: "app",
+  aiConnected: "app",
   aiHasMemory: "app",
   aiImported: "app",
   aiAutomatic: "app",
+  outreachSent: "site",
+  coldReplyRate: "site",
+  warmReplyRate: "site",
+  coldSignupRate: "site",
+  warmSignupRate: "site",
   mrr: "stripe",
   paying: "stripe",
   newSubs: "stripe",
@@ -100,8 +111,39 @@ async function copyRich(html: string, text: string): Promise<"rich" | "plain"> {
   return "plain";
 }
 
+/** Outreach this period per channel: sent → replied → signed up, cold and warm. */
+function OutreachByChannel({ t }: { t: OutreachTotals | null }) {
+  if (!t) return <p className="mt-2 text-[12px] text-ui-muted">Outreach log not set up yet (run the outreach SQL), or it didn&apos;t load.</p>;
+  const rows = CHANNELS.map((c) => ({ c, v: t.byChannel[c] })).filter((r) => r.v && (r.v.cold.sent || r.v.warm.sent || r.v.unknown.sent || r.v.cold.signups || r.v.warm.signups));
+  if (rows.length === 0) return <p className="mt-2 text-[12px] text-ui-muted">No outreach logged this period.</p>;
+  const cell = (x: OutreachCounts) =>
+    x.sent || x.signups ? `${x.sent} → ${x.replies} replied (${x.sent ? fmtKpiPct(x.replies / x.sent) : "—"}) → ${x.signups} signed up` : "—";
+  return (
+    <div className="mt-2 overflow-x-auto rounded-[8px] border border-ui-line">
+      <table className="w-full text-[13px]">
+        <thead className="text-left text-[12px] text-ui-muted">
+          <tr>
+            <th className="px-3 py-1.5 font-medium">Channel</th>
+            <th className="px-3 py-1.5 font-medium">Cold: sent → replied → signed up</th>
+            <th className="px-3 py-1.5 font-medium">Warm: sent → replied → signed up</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(({ c, v }) => (
+            <tr key={c} className="border-t border-ui-line">
+              <td className="px-3 py-1.5 font-medium text-ui-fg">{CHANNEL_LABEL[c]}</td>
+              <td className="ui-num px-3 py-1.5 text-ui-fg-2">{cell(v!.cold)}</td>
+              <td className="ui-num px-3 py-1.5 text-ui-fg-2">{cell(v!.warm)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 export default function SnapshotView({ data, sendsEnabled, testRecipients }: { data: SnapshotPayload; sendsEnabled: boolean; testRecipients: string[] }) {
-  const { snapshot: s, weekly, range } = data;
+  const { snapshot: s, weekly, range, baseline } = data;
   const vs = `vs ${range.prev.label}`;
   // Accounts by default; the first metric that has data when its source is down.
   const [metric, setMetric] = useState<TrendMetric>(() =>
@@ -235,13 +277,28 @@ export default function SnapshotView({ data, sendsEnabled, testRecipients }: { d
                       document.getElementById("snapshot-trend")?.scrollIntoView({ behavior: "smooth", block: "center" });
                     }}
                     selected={metric === key}
-                    foot={!known ? NOT_CONNECTED[SOURCE_OF[key]] : delta ? undefined : `${fmtKpi(key, v.prev, s.currency)} before`}
+                    foot={
+                      !known
+                        ? NOT_CONNECTED[SOURCE_OF[key]]
+                        : baseline && baseline.kpis[key] !== undefined
+                          ? `baseline ${fmtKpi(key, baseline.kpis[key], s.currency)}${baseline.frozen ? "" : "*"}`
+                          : delta
+                            ? undefined
+                            : `${fmtKpi(key, v.prev, s.currency)} before`
+                    }
                   />
                 );
               })}
             </KpiRow>
+            {row.title === "Outreach" && <OutreachByChannel t={data.outreach} />}
           </div>
         ))}
+        {baseline && (
+          <p className="-mt-2 text-[12px] text-ui-muted">
+            Baseline = {baseline.label}, the starting point these numbers are measured against.
+            {baseline.frozen ? "" : " * Not frozen yet: it saves for good once that week is over."}
+          </p>
+        )}
 
         <Section
           id="snapshot-trend"
