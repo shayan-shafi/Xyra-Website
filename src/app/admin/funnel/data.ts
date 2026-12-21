@@ -103,6 +103,8 @@ export type FunnelData = {
     existingUsers: number;
     ctaUntyped: number;
   };
+  /** People who pressed Start but made no account, and where each stopped. */
+  startDropoff: StartDropoff;
   app: Step[];
   /** After connecting an AI: did they finish setting it up (2026-12-16). */
   aiSetup: Step[];
@@ -124,6 +126,38 @@ export type FunnelData = {
   // True once the app's user_activation_v1 view answers.
   activationLive: boolean;
   generatedAt: number;
+};
+
+// ── Pressed Start, no account (2026-12-21) ─────────────────────────────────
+// Follows each new person from their Start press to an account, by visitor
+// id: the sign-up page and the phone→laptop link both carry it (ft_vid). The
+// sign-up page only records from SIGNUP_TRACKED_SINCE, so presses before that
+// aren't counted here.
+export const SIGNUP_TRACKED_SINCE = "2026-12-17T00:00:00.000Z";
+
+export type DropoffStopKey = "phone_no_send" | "phone_link_unused" | "laptop_never_arrived" | "page_idle" | "typed_no_press" | "pressed_no_finish" | "error";
+
+export const DROPOFF_STOPS: { key: DropoffStopKey; label: string; hint: string }[] = [
+  { key: "phone_no_send", label: "On a phone: closed the box without sending themselves the laptop link", hint: "Start on a phone opens a box asking for their email. They left it." },
+  { key: "phone_link_unused", label: "On a phone: sent the laptop link, never opened it", hint: "The email went out; the sign-up page never saw them." },
+  { key: "laptop_never_arrived", label: "On a laptop: never reached the sign-up page", hint: "They pressed Start but app.xyra.dev/create-account never loaded for them: closed the tab, slow load, or an ad blocker." },
+  { key: "page_idle", label: "Saw the sign-up page, left without touching it", hint: "The page loaded; they didn't type or press anything." },
+  { key: "typed_no_press", label: "Started typing, then left", hint: "Typed an email or password, never pressed Google or Create account." },
+  { key: "pressed_no_finish", label: "Pressed Google or Create account, didn't finish", hint: "Most often Google: they left at Google's own screen." },
+  { key: "error", label: "Got an error and gave up", hint: "The page refused them (weak password, bad email…) and they didn't try again successfully." },
+];
+
+export type StartDropoff = {
+  since: string;
+  /** New people (not existing users) who pressed Start in the period, since tracking. */
+  pressed: number;
+  madeAccount: number;
+  noAccount: number;
+  /** Pressed Start but turned out to already have an account: left out above. */
+  existing: number;
+  stops: { key: DropoffStopKey; label: string; hint: string; n: number; phone: number; laptop: number }[];
+  /** Most recent people who left, newest first. Anonymous: no email exists yet. */
+  recent: { visitor: string; at: string; device: "phone" | "laptop"; source: string; stop: DropoffStopKey; error: string | null }[];
 };
 
 type EventRow = {
@@ -299,6 +333,12 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   const suMethod = new Map<string, string>(); // visitor → google | github | email (first pick)
   const suError = new Map<string, string>(); // visitor → error code (latest)
   const suSuccess = new Set<string>();
+  // Each visitor's first Start press in the period (events arrive by id ≈ time).
+  const firstPress = new Map<string, { at: string; device: "phone" | "laptop" }>();
+  const notePress = (v: string, at: string, device: "phone" | "laptop") => {
+    const p = firstPress.get(v);
+    if (!p || at < p.at) firstPress.set(v, { at, device });
+  };
   let deviceTaggedSince: string | null = null;
 
   for (const e of events) {
@@ -314,11 +354,15 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     if (e.event_name === "pageview") pageviewVisitors.add(e.visitor_id);
     else if (e.event_name === "cta_click") {
       const k = startKind(e);
+      if (k === "phone" || k === "laptop") notePress(e.visitor_id, e.created_at, k);
       if (k === "phone") ctaPhone.add(e.visitor_id);
       else if (k === "laptop") ctaLaptop.add(e.visitor_id);
       else if (k === "untyped") ctaUntyped.add(e.visitor_id);
     } else if (e.event_name === "handoff_open") sheetOpened.add(e.visitor_id);
-    else if (e.event_name === "handoff_success") emailSent.add(e.visitor_id);
+    else if (e.event_name === "handoff_success") {
+      emailSent.add(e.visitor_id);
+      notePress(e.visitor_id, e.created_at, "phone");
+    }
     else if (e.event_name.startsWith("signup_")) {
       const m = e.metadata ?? {};
       const v = e.visitor_id;
@@ -544,6 +588,63 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   const cohortOf = (list: typeof accounts) => list.map((u) => flagMap.get(u.id)!);
   // Existing users who pressed Start only to get back in aren't lost sign-ups.
   const pressedAny = new Set([...Array.from(ctaPhone), ...Array.from(ctaLaptop), ...Array.from(ctaUntyped)].filter(isNew));
+
+  // ── Pressed Start, no account ─────────────────────────────────────────
+  // Account ↔ visitor: the account's ft_vid, a claimed phone→laptop link, or
+  // the sign-up page's own success. Not filtered by period: an account made
+  // just after the period still counts as made.
+  const accountAtByVisitor = new Map<string, string>();
+  const noteAccount = (v: string | null | undefined, at: string) => {
+    if (!v) return;
+    const k = v.toLowerCase();
+    const p = accountAtByVisitor.get(k);
+    if (!p || at < p) accountAtByVisitor.set(k, at);
+  };
+  for (const u of users) {
+    if (isHidden(u.email, hidden, u.id)) continue;
+    const provider = typeof u.app_metadata?.provider === "string" ? u.app_metadata.provider : null;
+    noteAccount(accountAttribution(u.user_metadata, provider).visitorId, u.created_at);
+  }
+  for (const h of handoffs) if (h.claimed_at) noteAccount(h.visitor_id, h.claimed_at);
+  let sdExisting = 0;
+  const sdMade: string[] = [];
+  const sdLost: StartDropoff["recent"] = [];
+  firstPress.forEach((p, v) => {
+    if (p.at < SIGNUP_TRACKED_SINCE) return;
+    const accAt = accountAtByVisitor.get(v.toLowerCase());
+    // Already had an account: the page said so, or theirs predates the press.
+    if (suExisting.has(v) || (accAt && accAt < p.at)) {
+      sdExisting++;
+      return;
+    }
+    if (accAt || suSuccess.has(v)) {
+      sdMade.push(v);
+      return;
+    }
+    let stop: DropoffStopKey;
+    if (suError.has(v)) stop = "error";
+    else if (suMethod.has(v)) stop = "pressed_no_finish";
+    else if (suStart.has(v)) stop = "typed_no_press";
+    else if (suView.has(v)) stop = "page_idle";
+    else if (p.device === "laptop") stop = "laptop_never_arrived";
+    else if (emailSent.has(v)) stop = "phone_link_unused";
+    else stop = "phone_no_send";
+    sdLost.push({ visitor: v, at: p.at, device: p.device, source: visitorUntagged.get(v) ?? "direct", stop, error: suError.get(v) ?? null });
+  });
+  sdLost.sort((a, b) => b.at.localeCompare(a.at));
+  const startDropoff: StartDropoff = {
+    since: SIGNUP_TRACKED_SINCE,
+    pressed: sdMade.length + sdLost.length,
+    madeAccount: sdMade.length,
+    noAccount: sdLost.length,
+    existing: sdExisting,
+    stops: DROPOFF_STOPS.map((s) => {
+      const of = sdLost.filter((x) => x.stop === s.key);
+      return { ...s, n: of.length, phone: of.filter((x) => x.device === "phone").length, laptop: of.filter((x) => x.device === "laptop").length };
+    }),
+    recent: sdLost.slice(0, 25),
+  };
+
   const otherAccounts = accounts.length - siteAccounts.length;
   const accountInfo = (what: string) =>
     `${what}${otherAccounts > 0 ? ` ${otherAccounts} more came from the app, an invite or a typed URL (see By origin).` : ""}`;
@@ -706,6 +807,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     appConnected,
     deviceTaggedSince,
     site: { visitors: { total: pageviewVisitors.size, phone: phoneV, desktop: desktopV, untagged }, phone, laptop, signup, existingUsers: suExisting.size, ctaUntyped: ctaUntyped.size },
+    startDropoff,
     app,
     aiSetup,
     totals: { accounts: accounts.length, activated, paying },
