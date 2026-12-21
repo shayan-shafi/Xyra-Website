@@ -1,5 +1,5 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { returningStarters, startKind } from "@/lib/startPress";
+import { INVITE_JOIN, returningStarters, starterIds, startKind } from "@/lib/startPress";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { normalizeSource } from "@/lib/analyticsSource";
 import { accountAttribution, classifySource, referrerHost } from "@/lib/classifySource";
@@ -911,7 +911,8 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     if (!p || w.created_at < p) accountAtByVisitor.set(k, w.created_at);
   }
   const returning = returningStarters(events, accountAtByVisitor);
-  const ctaClickers = new Set(windowedEvents.filter((e) => startKind(e) !== null && !returning.has(e.visitor_id)).map((e) => e.visitor_id)).size;
+  const starters = starterIds(windowedEvents);
+  const ctaClickers = Array.from(starters).filter((v) => !returning.has(v)).length;
   // successfulSignups = tracked only. Used in every conversion ratio.
   const successfulSignups = trackedSignups;
   const conversionRate = pct(successfulSignups, uniqueVisitors);
@@ -1534,7 +1535,7 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   const visitorsByWeek = Object.fromEntries(Object.entries(weekVisitors).map(([wk, v]) => [wk, v.size]));
   // Same per week for Start presses (people, as summary.ctaClickers counts them).
   const weekStarters: Record<string, Set<string>> = {};
-  for (const e of windowedEvents) if (startKind(e) !== null && !returning.has(e.visitor_id)) (weekStarters[mondayOf(chicagoDayKey(e.created_at))] ??= new Set()).add(e.visitor_id);
+  for (const e of windowedEvents) if (starters.has(e.visitor_id) && !returning.has(e.visitor_id) && (startKind(e) !== null || e.event_name === INVITE_JOIN || e.event_name === "signup_view")) (weekStarters[mondayOf(chicagoDayKey(e.created_at))] ??= new Set()).add(e.visitor_id);
   const startersByWeek = Object.fromEntries(Object.entries(weekStarters).map(([wk, v]) => [wk, v.size]));
   // Accounts that came in with a code, per Chicago day (summary.inviteAccounts by day).
   const codeAccountsByDay: Record<string, number> = {};

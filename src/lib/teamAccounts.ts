@@ -9,6 +9,8 @@
 //            @xyra.dev, @xyraapp.test, shayan+anything, and Shayan's test
 //            inboxes (@xyra.now, @puppy.tools, @xrpdomains.xyz, @xrplre.quest,
 //            shayanshafi@gmail.com, puppygamingdev@gmail.com)
+//   bot    – sign-up scripts' dotted Gmail addresses (BOT_EMAIL), hidden
+//            automatically, visits included
 //   hidden – anyone an admin hid by hand (Users → Hide from stats), kept in the
 //            site table admin_hidden_people. The server loads it with
 //            loadHiddenPeople() (src/lib/hiddenPeople.ts) and passes it here.
@@ -29,9 +31,18 @@ export const isInternal = (email: string) => INTERNAL_EMAILS.has(email) || INTER
 export const TEST_EMAIL =
   /test|@example\.com$|@xyra\.dev$|@xyraapp\.test$|^shayan\+|@xyra\.now$|@puppy\.tools$|@xrpdomains\.xyz$|@xrplre\.quest$|^shayanshafi@gmail\.com$|^puppygamingdev@gmail\.com$/i;
 
+/**
+ * Sign-up bots (2026-12-21): a Gmail address with dots scattered through it
+ * (b.ak.er.p.wl.wjiant.ho.n.y@gmail.com). Gmail ignores dots, so scripts use
+ * them to make endless "new" addresses; four or more is never a real person's
+ * habit. Treated as hidden everywhere (widenHidden), their visits included.
+ */
+export const BOT_EMAIL = /^[^@]*(?:\.[^@.]*){4,}@(?:gmail|googlemail)\.com$/i;
+export const isBotEmail = (email: string | null | undefined) => !!email && BOT_EMAIL.test(email.trim());
+
 export const isTeamOrTest = (email: string) => {
   const e = email.trim().toLowerCase();
-  return isInternal(e) || TEST_EMAIL.test(e);
+  return isInternal(e) || TEST_EMAIL.test(e) || BOT_EMAIL.test(e);
 };
 
 /** People hidden by hand: lowercased emails, plus app user ids when known. */
@@ -86,9 +97,11 @@ export const hidesNobody = (h: HiddenSet | null | undefined): boolean => !h || (
  * sign-up carried. Pure.
  */
 export function widenHidden(hidden: HiddenSet | null | undefined, accounts: readonly AccountLike[] = []): HiddenScope {
-  if (!hidden || hidesNobody(hidden)) return NO_HIDDEN_SCOPE;
-  const emails = new Set(Array.from(hidden.emails, (e) => e.trim().toLowerCase()));
-  const userIds = new Set(hidden.userIds);
+  // Sign-up bots are hidden without anyone pressing Hide (isBotEmail).
+  const bots = accounts.filter((a) => isBotEmail(a.email));
+  if ((!hidden || hidesNobody(hidden)) && bots.length === 0) return NO_HIDDEN_SCOPE;
+  const emails = new Set([...Array.from(hidden?.emails ?? [], (e) => e.trim().toLowerCase()), ...bots.map((a) => a.email!.trim().toLowerCase())]);
+  const userIds = new Set(hidden?.userIds ?? []);
   const visitorIds = new Set<string>();
   const handoffTokens = new Set<string>();
   for (const a of accounts) {

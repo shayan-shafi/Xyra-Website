@@ -50,6 +50,10 @@ export function returningStarters(events: VEv[], accountAtByVisitor?: ReadonlyMa
     }
   }
   if (accountAtByVisitor) {
+    extraStarts(events).forEach((p, v) => {
+      const cur = firstPress.get(v);
+      if (!cur || p.at < cur) firstPress.set(v, p.at);
+    });
     firstPress.forEach((at, v) => {
       const acc = accountAtByVisitor.get(v.toLowerCase());
       if (acc && acc < at) out.add(v);
@@ -58,5 +62,46 @@ export function returningStarters(events: VEv[], accountAtByVisitor?: ReadonlyMa
       else if (acc) out.delete(v);
     });
   }
+  return out;
+}
+
+// ── Starts the site's own Start events miss (2026-12-21) ──────────────────
+// Reconstructing Dec 15–21 by hand found two kinds of people who began
+// signing up from xyra.dev with no Start press on record:
+//   - the invite page's Join button (/invite/<CODE>, invite_join_click):
+//     it opens sign-up like Start does but was never counted;
+//   - visitors with Do Not Track on: the site records nothing for them
+//     (lib/analytics isOptedOut), but the app's sign-up page still sends
+//     signup_view with from_site: true under the same visitor id.
+// Each counts as a Start, once, for visitors with no Start press of their
+// own; device from the event (phone, else laptop).
+
+export const INVITE_JOIN = "invite_join_click";
+
+export function extraStarts(events: VEv[]): Map<string, { at: string; device: "phone" | "laptop" }> {
+  const pressed = new Set<string>();
+  const seenBySite = new Set<string>();
+  for (const e of events) {
+    if (startKind(e) !== null) pressed.add(e.visitor_id);
+    if (!e.event_name.startsWith("signup_")) seenBySite.add(e.visitor_id);
+  }
+  const out = new Map<string, { at: string; device: "phone" | "laptop" }>();
+  for (const e of events) {
+    const v = e.visitor_id;
+    if (pressed.has(v)) continue;
+    const m = e.metadata ?? {};
+    const isStart =
+      e.event_name === INVITE_JOIN || (e.event_name === "signup_view" && m.from_site === true && !seenBySite.has(v));
+    if (!isStart) continue;
+    const p = out.get(v);
+    if (!p || e.created_at < p.at) out.set(v, { at: e.created_at, device: m.device === "phone" ? "phone" : "laptop" });
+  }
+  return out;
+}
+
+/** Everyone who started from xyra.dev: a Start press (startKind) or an extra start above. */
+export function starterIds(events: VEv[]): Set<string> {
+  const out = new Set<string>(extraStarts(events).keys());
+  for (const e of events) if (startKind(e) !== null) out.add(e.visitor_id);
   return out;
 }
