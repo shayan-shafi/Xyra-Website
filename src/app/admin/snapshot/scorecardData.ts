@@ -1,10 +1,11 @@
-import { resolveWindow } from "@/app/admin/analytics/data";
+import { resolveWindow, type ResolvedWindow } from "@/app/admin/analytics/data";
 import { fetchFunnelData, type FunnelData } from "@/app/admin/funnel/data";
 import { outreachFor } from "@/lib/kpiSnapshot";
 import { chicagoMidnightIso } from "@/lib/kpiWindows";
 import { SCORECARD, addDay, statusOf, valueOf, weekOneEnd, type Measured, type ScoreDef, type ScoreKey, type ScoreStatus } from "@/lib/scorecard";
 import { cached } from "@/lib/ttlCache";
 import type { GoalInputs } from "@/lib/goalActions";
+import type { OutreachTotals } from "@/lib/growthActivityShared";
 import { dayKey } from "../_ui/format";
 
 // Server-only: the goals scorecard's measured numbers (definitions and rules:
@@ -127,22 +128,58 @@ export async function loadScorecard(): Promise<ScorecardData> {
   return (await loadScorecardBundle()).scorecard;
 }
 
-/** Everything "Do this, by goal" needs except Analytics' own site rules (the view adds those). */
-export function goalInputsFrom(b: { scorecard: ScorecardData; funnel: FunnelData | null }, goalsWithExperiment: ScoreKey[]): Omit<GoalInputs, "siteActions"> {
-  const f = b.funnel;
-  const n = (key: string) => (f ? stepN(f, "phone", key) ?? 0 : 0);
+/** The Funnel and activity log for any window (Analytics' range): what "Do this, by goal" reads. */
+export async function loadRangeInputs(w: ResolvedWindow): Promise<{ funnel: FunnelData | null; outreach: OutreachTotals | null; label: string }> {
+  const key = `${w.startIso ?? "all"}:${w.endIso ?? (w.startDateCT ? "" : dayKey(Date.now()))}`;
+  const [funnel, outreach] = await Promise.all([
+    cached(`admin:goals:funnel:${key}`, 3 * 60_000, () => fetchFunnelData(w, false)).catch((e) => {
+      console.error("admin/goals/funnel:", e);
+      return null;
+    }),
+    outreachFor({ fromIso: w.startIso ?? "2026-01-01T00:00:00.000Z", toIso: w.endIso ?? new Date().toISOString() })
+      .then((o) => o.totals)
+      .catch(() => null),
+  ]);
+  return { funnel, outreach, label: w.label };
+}
+
+/**
+ * Everything "Do this, by goal" needs except Analytics' own site rules (the
+ * view adds those). The rules read `range` (the data on screen). Status and
+ * "now" are the scorecard's once it has started; before that, rates come from
+ * the range (preview) and counts stay at the scorecard's 0.
+ */
+export function goalInputsFrom(
+  b: { scorecard: ScorecardData; funnel: FunnelData | null },
+  goalsWithExperiment: ScoreKey[],
+  range?: { funnel: FunnelData | null; outreach: OutreachTotals | null; label: string },
+): Omit<GoalInputs, "siteActions"> {
+  const sc = b.scorecard;
+  const preview = sc.today < sc.start;
+  const f = range?.funnel ?? b.funnel;
+  const rangeNow = preview ? measuredFrom(range?.funnel ?? null) : {};
+  const n = (path: "phone" | "laptop", key: string) => (f ? stepN(f, path, key) ?? 0 : 0);
   return {
-    today: b.scorecard.today,
-    start: b.scorecard.start,
-    endExclusive: b.scorecard.endExclusive,
-    reportOn: b.scorecard.reportOn,
-    rows: b.scorecard.rows.map((r) => ({ key: r.key, metric: r.metric, sub: r.sub, kind: r.kind, target: r.target, currentValue: r.currentValue, current: r.current, status: r.status })),
+    today: sc.today,
+    start: sc.start,
+    endExclusive: sc.endExclusive,
+    reportOn: sc.reportOn,
+    rangeLabel: range?.label,
+    preview,
+    rows: sc.rows.map((r) => {
+      if (!preview) return { key: r.key, metric: r.metric, sub: r.sub, kind: r.kind, target: r.target, currentValue: r.currentValue, current: r.current, status: r.status };
+      if (r.kind === "count") return { key: r.key, metric: r.metric, sub: r.sub, kind: r.kind, target: r.target, currentValue: 0, current: { n: 0, of: null }, status: "not_started" as const };
+      const m = rangeNow[r.key] ?? null;
+      const v = valueOf(m, r.kind);
+      // Judged as if the scorecard had started: at target or not.
+      return { key: r.key, metric: r.metric, sub: r.sub, kind: r.kind, target: r.target, currentValue: v, current: m, status: statusOf(r, v, sc.start) };
+    }),
     funnel: f
       ? {
           appConnected: f.appConnected,
           stops: f.startDropoff.stops.map((s) => ({ key: s.key, n: s.n, phone: s.phone, laptop: s.laptop })),
           refusedNote: f.site.signup.find((s) => s.label === "Refused and didn't finish")?.note ?? null,
-          phone: { pressed: n("start"), emailSent: n("email"), laptopOpened: n("laptop_open"), accounts: n("account") },
+          phone: { pressed: n("phone", "start"), emailSent: n("phone", "email"), laptopOpened: n("phone", "laptop_open"), accounts: n("phone", "account") },
           cohort: f.cohort,
           ai: {
             connected: f.autoSave.connected,
@@ -152,8 +189,14 @@ export function goalInputsFrom(b: { scorecard: ScorecardData; funnel: FunnelData
             said: f.autoSave.said,
             working: f.autoSave.working,
           },
+          devices: {
+            phone: { visitors: n("phone", "visitors"), start: n("phone", "start") },
+            laptop: { visitors: n("laptop", "visitors"), start: n("laptop", "start") },
+          },
+          byOrigin: f.byOrigin,
         }
       : null,
+    outreach: range?.outreach ?? null,
     goalsWithExperiment,
   };
 }

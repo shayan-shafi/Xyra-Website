@@ -408,7 +408,7 @@ export default function AnalyticsView({ data: d, goals = null }: { data: Dashboa
         }
         actions={
           goals && goalGroups ? (
-            <GoalActions groups={goalGroups} other={otherSiteActions(siteRules)} reportOn={goals.reportOn} start={goals.start} />
+            <GoalActions groups={goalGroups} other={otherSiteActions(siteRules)} reportOn={goals.reportOn} start={goals.start} preview={goals.preview} rangeLabel={goals.rangeLabel} />
           ) : (
             <ActionList items={actions} empty="Nothing needs you: no source is wasting visits and traffic is holding" />
           )

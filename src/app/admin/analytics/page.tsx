@@ -14,7 +14,7 @@ import {
 import { fetchDashboardData, resolveWindow, type DashboardData } from "./data";
 import LoginForm from "./LoginForm";
 import AnalyticsView from "./AnalyticsView";
-import { goalInputsFrom, loadScorecardBundle } from "../snapshot/scorecardData";
+import { goalInputsFrom, loadRangeInputs, loadScorecardBundle } from "../snapshot/scorecardData";
 import { fetchExperiments } from "../experiments/data";
 import { goalsWithExperiment } from "@/lib/experiments";
 import type { GoalInputs } from "@/lib/goalActions";
@@ -69,8 +69,8 @@ export default async function AnalyticsPage({
   let data: DashboardData | null = null;
   let error: string | null = null;
   // "Do this, by goal" reads the scorecard's own period beside the page's range; if it fails, the old list shows instead.
-  const goalsP: Promise<Omit<GoalInputs, "siteActions"> | null> = Promise.all([loadScorecardBundle(), fetchExperiments().catch(() => ({ rows: [] }))])
-    .then(([b, x]) => goalInputsFrom(b, goalsWithExperiment(x.rows)))
+  const goalsP: Promise<Omit<GoalInputs, "siteActions"> | null> = Promise.all([loadScorecardBundle(), fetchExperiments().catch(() => ({ rows: [] })), loadRangeInputs(window)])
+    .then(([b, x, range]) => goalInputsFrom(b, goalsWithExperiment(x.rows), range))
     .catch((e) => {
       console.error("admin/analytics/goals:", e);
       return null;
