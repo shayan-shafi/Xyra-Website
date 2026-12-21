@@ -9,6 +9,8 @@ import LoginForm from "../analytics/LoginForm";
 import { LoadError, Page, PageHeader, RangeControl, fmtAgo } from "../_ui";
 import { loadSnapshot, type SnapshotPayload } from "./load";
 import SnapshotView from "./SnapshotView";
+import Scorecard from "./Scorecard";
+import { loadScorecard, type ScorecardData } from "./scorecardData";
 
 // /admin/snapshot: the company KPIs at a glance for a period, how they moved
 // against the period before, the 12-week trend, what we shipped, and the
@@ -30,12 +32,20 @@ export default async function SnapshotPage({ searchParams }: { searchParams: Sea
   const demo = searchParams.demo === "1";
   let data: SnapshotPayload | null = null;
   let error: string | null = null;
+  // The goals scorecard has its own period and loads beside the snapshot: one failing never blanks the other.
+  const scorecardP: Promise<ScorecardData | null> = demo
+    ? Promise.resolve(null)
+    : loadScorecard().catch((e) => {
+        console.error("admin/snapshot/scorecard:", e);
+        return null;
+      });
   try {
     data = await loadSnapshot(searchParams, demo);
   } catch (e) {
     console.error("admin/snapshot:", e);
     error = e instanceof Error ? e.message : String(e);
   }
+  const scorecard = await scorecardP;
 
   const range = data?.range;
   return (
@@ -67,6 +77,11 @@ export default async function SnapshotPage({ searchParams }: { searchParams: Sea
           </>
         }
       />
+      {scorecard && (
+        <div className="mb-5">
+          <Scorecard data={scorecard} />
+        </div>
+      )}
       {error || !data ? (
         <LoadError what="the snapshot" error={error ?? "No data"} />
       ) : (
