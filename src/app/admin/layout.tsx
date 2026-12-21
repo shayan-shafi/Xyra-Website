@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cookies } from "next/headers";
 import { ADMIN_COOKIE, isValidAdminToken } from "@/lib/adminAuth";
 import { AdminShell } from "./_ui/AdminShell";
+import { TeamBrowser } from "./_ui/TeamBrowser";
 import { uiFont } from "./_ui/fonts";
 import "./_ui/tokens.css";
 
@@ -24,6 +25,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div className={`ui-root min-h-screen ${uiFont.variable}`} suppressHydrationWarning>
       <script dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }} />
+      {authed && <TeamBrowser />}
       {authed ? <AdminShell>{children}</AdminShell> : children}
     </div>
   );
