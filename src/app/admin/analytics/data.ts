@@ -856,7 +856,7 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
     : loadEvents(prevWin?.startIso ?? rangeStart, rangeStart, rangeEnd, trackingStart, accountsPromise);
   const [loadedEvents, { rows: allAccounts, hidden, owners: codeOwners }, activation] = await Promise.all([eventsPromise, accountsAndHidden, fetchActivation()]);
   // A hidden person's own visits are not traffic either (their accounts are already out).
-  const allEvents = hidesNobody(hidden) ? loadedEvents : loadedEvents.filter((e) => !isHiddenVisitor(hidden, e.visitor_id));
+  const allEvents = hidesNobody(hidden) && hidden.visitorIds.size === 0 ? loadedEvents : loadedEvents.filter((e) => !isHiddenVisitor(hidden, e.visitor_id));
   const appConnected = !!supabaseAppAdmin;
   const waitlist = allAccounts.filter(w => inRange(w.created_at, rangeStart, rangeEnd));
   const isActivated = (w: AccountRow) => activation.aiAt.has(w.user_id);
@@ -888,7 +888,9 @@ export async function readDashboardData(window: ResolvedWindow, opts: { fullHist
   const legacySignups = realSignupCount - trackedSignups;
 
   // ── Per-event sets ───────────────────────────────────────────
-  const allVisitors = new Set(windowedEvents.map(e => e.visitor_id));
+  // A visitor = someone who loaded a page in the period (2026-12-21), the
+  // Funnel's rule: not a tab left open from before, nor the app's sign-up page.
+  const allVisitors = new Set(windowedEvents.filter(e => e.event_name === "pageview").map(e => e.visitor_id));
   const allSessions = new Set(windowedEvents.map(e => e.session_id));
 
   const evVisitors: Record<string, Set<string>> = {};

@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { hidesNobody, widenHidden, withHandoffVisitors, type HiddenScope, type HiddenSet } from "@/lib/teamAccounts";
+import { hidesNobody, isTeamOrTest, widenHidden, withHandoffVisitors, type HiddenScope, type HiddenSet } from "@/lib/teamAccounts";
+import { cached } from "@/lib/ttlCache";
 
 // Server-only: the "hidden from stats" list (site table admin_hidden_people,
 // supabase/migrations/2026-12-03-admin-hidden-people.sql). Every admin tab
@@ -69,6 +70,40 @@ export async function hiddenScope(
   hidden: HiddenSet,
   accounts: Parameters<typeof widenHidden>[1],
   opts: { visitors?: boolean } = {},
+): Promise<HiddenScope> {
+  const scope = await hiddenPeopleScope(hidden, accounts, opts);
+  if (!opts.visitors) return scope;
+  // Team browsers' visits are never traffic (Cole, 2026-12-21): any browser
+  // that has opened /admin (its events there carry its visitor id; since
+  // 2026-12-21 opening /admin also turns tracking off in it, AdminShell), and
+  // the visitor ids team and test accounts signed up with.
+  const team = new Set(await teamBrowsers());
+  for (const a of accounts ?? []) {
+    if (!isTeamOrTest(a.email ?? "")) continue;
+    const vid = (a.user_metadata?.signup_attribution as Record<string, unknown> | undefined)?.ft_vid;
+    if (typeof vid === "string" && vid) team.add(vid.toLowerCase());
+  }
+  if (team.size === 0) return scope;
+  return { ...scope, visitorIds: new Set([...Array.from(scope.visitorIds), ...Array.from(team)]) };
+}
+
+/** Visitor ids that have ever loaded an /admin page: the team's own browsers. */
+export function teamBrowsers(): Promise<string[]> {
+  return cached("admin:team-browsers", 10 * 60_000, async () => {
+    if (!supabaseAdmin) return [];
+    const { data, error } = await supabaseAdmin.from("analytics_events").select("visitor_id").like("path", "/admin%").limit(20000);
+    if (error) {
+      console.error("admin/team browsers:", error.message);
+      return [];
+    }
+    return Array.from(new Set((data ?? []).map((r: { visitor_id: string | null }) => (r.visitor_id ?? "").toLowerCase()).filter(Boolean)));
+  });
+}
+
+async function hiddenPeopleScope(
+  hidden: HiddenSet,
+  accounts: Parameters<typeof widenHidden>[1],
+  opts: { visitors?: boolean },
 ): Promise<HiddenScope> {
   const scope = widenHidden(hidden, accounts);
   if (!opts.visitors || hidesNobody(scope) || !supabaseAdmin) return scope;
