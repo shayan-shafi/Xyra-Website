@@ -716,7 +716,8 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
       firstAction: live ? !!v?.first_action_at : null,
       ai: r.ai,
       importRan: setupBy.get(u.id)?.importRan ?? false,
-      autoSave: setupBy.get(u.id)?.saidSaved ?? false,
+      // Proven (2026-12-21, Cole): said it's saved AND that AI has saved since, outside an import.
+      autoSave: setupBy.get(u.id)?.savedSince ?? false,
       paying: r.paid,
       paywall: r.paywall,
       checkout: r.checkout,

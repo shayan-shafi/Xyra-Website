@@ -155,7 +155,7 @@ async function funnelFor(w: KpiWindowInfo, notes: string[]): Promise<FunnelKpis>
       aiConnected: aiOn ? share(a.connected, a.newAccounts) : null,
       aiHasMemory: aiOn ? share(a.hasMemory, a.newAccounts) : null,
       aiImported: aiOn ? share(a.importRan, a.newAccounts) : null,
-      aiAutomatic: aiOn ? share(a.said, a.newAccounts) : null,
+      aiAutomatic: aiOn ? share(a.working, a.newAccounts) : null,
     };
   } catch (e) {
     notes.push(`Funnel didn't load (${w.label}): ${e instanceof Error ? e.message : String(e)}`);
