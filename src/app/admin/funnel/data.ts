@@ -1,6 +1,6 @@
 import { AI_SETUP_SINCE, aiSetupOf, type AgentWrite, type AiSetup } from "./aiSetup";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
-import { startKind } from "@/lib/startPress";
+import { extraStarts, startKind } from "@/lib/startPress";
 import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { fetchAll, fetchAllParallel } from "@/lib/fetchAll";
 import { cached } from "@/lib/ttlCache";
@@ -433,6 +433,13 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   // Sending yourself the laptop link (e.g. from an /invite or /x page, with no
   // start press) is a phone start, so Phone + Laptop add up to All.
   emailSent.forEach((v) => { if (!ctaLaptop.has(v)) ctaPhone.add(v); });
+  // The invite page's Join button, and Do Not Track visitors the sign-up page
+  // saw coming from the site (lib/startPress extraStarts): Starts too.
+  extraStarts(events).forEach((p, v) => {
+    if (ctaPhone.has(v) || ctaLaptop.has(v) || ctaUntyped.has(v)) return;
+    (p.device === "phone" ? ctaPhone : ctaLaptop).add(v);
+    notePress(v, p.at, p.device);
+  });
 
   let phoneV = 0, desktopV = 0, untagged = 0;
   pageviewVisitors.forEach((v) => {
