@@ -53,7 +53,8 @@ async function handle(request: Request): Promise<NextResponse> {
     if (!user.email || !user.email_confirmed_at) return no("no confirmed email", 409);
 
     if (kind === "ready") {
-      const { count, error: countErr } = await db.from("user_facts").select("id", { count: "exact", head: true }).eq("user_id", user.id);
+      const { count, error: countErr } = await db.from("user_facts").select("id", { count: "exact", head: true }).eq("user_id", user.id)
+        .like("source", "agent:%"); // from their AI: what they answered before signing up isn't "your ai started filling your brain"
       if (countErr) { console.error("brain email count:", countErr.message); return no("something went wrong", 500); }
       if (!count) return no("nothing saved yet", 409);
     }

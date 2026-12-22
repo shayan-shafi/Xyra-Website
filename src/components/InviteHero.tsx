@@ -69,7 +69,7 @@ export default function InviteHero({ code, title, line, note, qr = false, phoneA
     if (here) track("cta_click", { cta_location: location, button_label: "start my brain", destination: "phone_signup", via });
     else if (code) track("invite_join_click", { code, qr, via });
     else track("cta_click", { cta_location: location, button_label: "start your brain", destination: "app_signup", via });
-    window.location.href = withCode(signUpHref(from, google));
+    window.location.href = withCode(signUpHref(from, google, here));
   };
 
   return (

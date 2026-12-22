@@ -17,6 +17,8 @@ export function absoluteUrl(path: string): string {
 export const APP_ORIGIN = "https://app.xyra.dev";
 /** Where a "start your brain" button on the site lands. `from` names the button, so the app's logs can tell them apart. */
 export const signUpUrl = (from: string) => `${APP_ORIGIN}/create-account?src=${encodeURIComponent(`site_${from}`)}`;
+/** Where a phone starts: five questions that begin its brain, then sign-up (the app's pages/Quiz, 2026-12-22). */
+export const phoneStartUrl = (from: string) => signUpUrl(from).replace("/create-account?", "/begin?");
 export const SIGN_IN_URL = `${APP_ORIGIN}/sign-in`;
 
 // docs.xyra.dev, served by this same app (src/middleware.ts rewrites the docs
