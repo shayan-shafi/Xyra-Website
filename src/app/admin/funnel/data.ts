@@ -96,6 +96,8 @@ export type FunnelData = {
   site: {
     visitors: { total: number; phone: number; desktop: number; untagged: number };
     phone: Step[];
+    /** Signing up on the phone itself (app.xyra.dev/start). */
+    phoneStart: Step[];
     laptop: Step[];
     /** app.xyra.dev/create-account, from the app's sign-up events (2026-12-13). */
     signup: Step[];
@@ -137,10 +139,11 @@ export type FunnelData = {
 // aren't counted here.
 export const SIGNUP_TRACKED_SINCE = "2026-12-17T00:00:00.000Z";
 
-export type DropoffStopKey = "before_tracking" | "phone_no_send" | "phone_link_unused" | "laptop_never_arrived" | "page_idle" | "typed_no_press" | "pressed_no_finish" | "error";
+export type DropoffStopKey = "before_tracking" | "phone_no_send" | "phone_link_unused" | "phone_never_arrived" | "laptop_never_arrived" | "page_idle" | "typed_no_press" | "pressed_no_finish" | "error";
 
 export const DROPOFF_STOPS: { key: DropoffStopKey; label: string; hint: string }[] = [
   { key: "phone_no_send", label: "On a phone: closed the box without sending themselves the laptop link", hint: "Start on a phone opens a box asking for their email. They left it." },
+  { key: "phone_never_arrived", label: "On a phone: pressed Start, the sign-up page never loaded", hint: "They were sent to sign up on the phone and it never saw them." },
   { key: "phone_link_unused", label: "On a phone: sent the laptop link, never opened it", hint: "The email went out; the sign-up page never saw them." },
   { key: "laptop_never_arrived", label: "On a laptop: never reached the sign-up page", hint: "They pressed Start but app.xyra.dev/create-account never loaded for them: closed the tab, slow load, or an ad blocker." },
   { key: "page_idle", label: "Saw the sign-up page, left without touching it", hint: "The page loaded; they didn't type or press anything." },
@@ -263,6 +266,15 @@ function eventSource(e: EventRow): string {
 
 // The app's sign-up page (lib/signupEvents.ts in the app, 2026-12-13).
 const SIGNUP_EVENTS = ["signup_view", "signup_existing", "signup_start", "signup_method", "signup_error", "signup_success", "signup_to_sign_in"];
+/** app.xyra.dev/start on a phone (2026-12-22), in order. */
+const PHONE_START: [string, string][] = [
+  ["phone_ai_pick", "Picked an AI"],
+  ["phone_ai_open", "Opened it to connect"],
+  ["phone_ai_connected", "AI connected"],
+  ["phone_import_open", "Opened the import chat"],
+  ["phone_memories_landed", "Came back to memories in"],
+  ["phone_email_sent", "Emailed for their computer"],
+];
 
 // `fromIso` may reach back before the window (the previous period, for deltas).
 function siteEvents(w: ResolvedWindow, fromIso: string | null) {
@@ -272,7 +284,7 @@ function siteEvents(w: ResolvedWindow, fromIso: string | null) {
     let q = db
       .from("analytics_events")
       .select("visitor_id, event_name, utm_source, utm_campaign, utm_content, referrer, metadata, created_at")
-      .in("event_name", ["pageview", "cta_click", "handoff_open", "handoff_success", INVITE_JOIN, ...SIGNUP_EVENTS]);
+      .in("event_name", ["pageview", "cta_click", "handoff_open", "handoff_success", INVITE_JOIN, ...SIGNUP_EVENTS, ...PHONE_START.map(([e]) => e)]);
     if (fromIso) q = q.gte("created_at", fromIso);
     if (w.endIso) q = q.lt("created_at", w.endIso);
     return q.order("id", { ascending: true }).range(from, to);
@@ -394,8 +406,12 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     if (!p || at < p.at) firstPress.set(v, { at, device });
   };
   let deviceTaggedSince: string | null = null;
+  const phoneDirect = new Set<string>(); // pressed Start and signed up on the phone itself
+  const phoneSteps = new Map(PHONE_START.map(([k]) => [k, new Set<string>()]));
 
   for (const e of events) {
+    phoneSteps.get(e.event_name)?.add(e.visitor_id);
+    if (e.event_name === "cta_click" && e.metadata?.destination === "phone_signup") phoneDirect.add(e.visitor_id);
     const device = typeof e.metadata?.device === "string" ? e.metadata.device : null;
     if (device) {
       if (!visitorDevice.has(e.visitor_id)) visitorDevice.set(e.visitor_id, device);
@@ -669,6 +685,12 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     { label: "Link opened on a laptop", n: handoffs.filter((h) => h.laptop_opened_at).length },
     { label: "Account created", n: handoffs.filter((h) => h.claimed_at).length, note: `${handoffAccounts.length} accounts carry a link token` },
   ];
+  const phoneStart: Step[] = [
+    { label: "Pressed start, signing up on the phone", n: newOf(phoneDirect) },
+    { label: "Opened the sign-up page", n: Array.from(phoneDirect).filter((v) => isNew(v) && suView.has(v)).length },
+    { label: "Account made", n: Array.from(phoneDirect).filter((v) => isNew(v) && (suSuccess.has(v) || accountAtByVisitor.has(v.toLowerCase()))).length },
+    ...PHONE_START.map(([k, label]) => ({ label, n: newOf(phoneSteps.get(k)!) })),
+  ];
   // New people only: anyone who already had an account is left out.
   const newOn = Array.from(suView).filter(isNew);
   const touched = newOn.filter((v) => suStart.has(v) || suMethod.has(v));
@@ -761,6 +783,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     else if (suView.has(v)) stop = "page_idle";
     else if (p.device === "laptop") stop = "laptop_never_arrived";
     else if (emailSent.has(v)) stop = "phone_link_unused";
+    else if (phoneDirect.has(v)) stop = "phone_never_arrived";
     else stop = "phone_no_send";
     sdLost.push({ visitor: v, at: p?.at ?? "", device: p?.device ?? "unknown", source: visitorUntagged.get(v) ?? "direct", stop, error: suError.get(v) ?? null });
   });
@@ -982,7 +1005,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
     includeInternal,
     appConnected,
     deviceTaggedSince,
-    site: { visitors: { total: pageviewVisitors.size, phone: phoneV, desktop: desktopV, untagged }, phone, laptop, signup, existingUsers: Array.from(suView).filter((v) => !isNew(v)).length, ctaUntyped: ctaUntyped.size },
+    site: { visitors: { total: pageviewVisitors.size, phone: phoneV, desktop: desktopV, untagged }, phone, phoneStart, laptop, signup, existingUsers: Array.from(suView).filter((v) => !isNew(v)).length, ctaUntyped: ctaUntyped.size },
     startDropoff,
     app,
     aiSetup,

@@ -20,7 +20,7 @@ import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { AnimatePresence } from "framer-motion";
 import { GoogleMark } from "@/components/BrainHero";
-import { HandoffSheet, isPhone, signUpHref } from "@/components/StartButton";
+import { HandoffSheet, isPhone, phoneStartsHere, signUpHref } from "@/components/StartButton";
 import { track, trackOncePerSession } from "@/lib/analytics";
 import { SIGN_IN_URL, signUpUrl } from "@/lib/site";
 import { isWebGLAvailable } from "@/lib/webgl";
@@ -59,13 +59,15 @@ export default function InviteHero({ code, title, line, note, qr = false, phoneA
   const withCode = (url: string) => (code ? `${url}&invite=${encodeURIComponent(code)}` : url);
 
   const start = (via: Via) => {
-    if (phone) {
+    const here = phone && phoneStartsHere();
+    if (phone && !here) {
       track("handoff_open", { cta_location: location });
       setSheet(true);
       return;
     }
-    const google = via !== "email";
-    if (code) track("invite_join_click", { code, qr, via });
+    const google = via !== "email" && !phone;
+    if (here) track("cta_click", { cta_location: location, button_label: "start my brain", destination: "phone_signup", via });
+    else if (code) track("invite_join_click", { code, qr, via });
     else track("cta_click", { cta_location: location, button_label: "start your brain", destination: "app_signup", via });
     window.location.href = withCode(signUpHref(from, google));
   };

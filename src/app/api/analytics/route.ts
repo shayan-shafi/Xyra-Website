@@ -57,6 +57,13 @@ const ALLOWED_EVENTS = new Set([
   "signup_error",
   "signup_success",
   "signup_to_sign_in",
+  // app.xyra.dev/start, a new account on a phone (2026-12-22), each with { ai }
+  "phone_ai_pick",
+  "phone_ai_open",
+  "phone_ai_connected",
+  "phone_import_open",
+  "phone_memories_landed",
+  "phone_email_sent",
 ]);
 
 const UUID_RE =

@@ -171,7 +171,7 @@ const COPY: Record<EmailNumber, Copy> = {
     preview: "start your brain in about two minutes.",
     lines: [
       "hey, here's your link to start your brain.",
-      "xyra is built for a laptop, so open this email there. it takes about two minutes: make an account, connect claude or chatgpt, and what they already know about you comes over.",
+      "xyra is best on a computer, so open this email there if you can. it takes about two minutes: make an account, connect claude or chatgpt, and what they already know about you comes over.",
       "no card until you've seen it.",
     ],
     button: "start your brain",
