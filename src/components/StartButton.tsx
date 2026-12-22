@@ -40,11 +40,14 @@ export function isPhone(): boolean {
   return window.matchMedia("(pointer: coarse) and (max-width: 767px)").matches;
 }
 
+/** The switch itself, the same on the server and in the browser. */
+export const PHONE_SIGNUP_ON = process.env.NEXT_PUBLIC_PHONE_SIGNUP === "on";
+
 /** This phone can sign up here and now, instead of emailing itself the link (lib/phoneSignup). */
 export function phoneStartsHere(): boolean {
   if (typeof window === "undefined") return false;
   return phoneCanSignUp({
-    on: process.env.NEXT_PUBLIC_PHONE_SIGNUP === "on" || new URLSearchParams(window.location.search).get("phone_signup") === "1",
+    on: PHONE_SIGNUP_ON || new URLSearchParams(window.location.search).get("phone_signup") === "1",
     userAgent: navigator.userAgent,
     sources: [getCurrentTouch().utm_source, getFirstTouch().utm_source],
     xClick: !!getXAttribution().twclid,
@@ -123,7 +126,7 @@ export default function StartButton({
   label?: string;
   className?: string;
   children?: ReactNode;
-  /** Laptop: the app's sign-up opens google by itself (?go=google). */
+  /** The app's sign-up opens google by itself (?go=google). */
   google?: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -138,14 +141,13 @@ export default function StartButton({
         onClick={(e) => {
           const phone = isPhone();
           const sheet = phone && !phoneStartsHere();
-          track("cta_click", { cta_location: where, button_label: label, destination: sheet ? "handoff" : phone ? "phone_signup" : "app_signup", ...(google && !phone ? { method: "google" } : {}) });
+          track("cta_click", { cta_location: where, button_label: label, destination: sheet ? "handoff" : phone ? "phone_signup" : "app_signup", ...(google && !sheet ? { method: "google" } : {}) });
           if (sheet) {
             e.preventDefault();
             track("handoff_open", { cta_location: where });
             setOpen(true);
           } else {
-            // A phone sees the sign-up page first: it says what comes next, and has the email way out.
-            e.currentTarget.href = signUpHref(from, google && !phone);
+            e.currentTarget.href = signUpHref(from, google);
           }
         }}
         className={className}

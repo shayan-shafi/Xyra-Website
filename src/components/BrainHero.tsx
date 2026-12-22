@@ -13,13 +13,14 @@
 // to the app's sign-up with ?go=google, with "or use your email" under it for
 // people who'd rather not; going back from Google also lands on the email form.
 // ?go=google opens google by itself (an app that doesn't know ?go yet just shows its
-// sign-up page). On a phone every Start button opens StartButton's "send it to
-// my laptop" sheet.
+// sign-up page). A phone that can sign up here (lib/phoneSignup) gets the same two;
+// any other phone gets "sign up free", which opens StartButton's email sheet.
 
+import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
 import { track } from "@/lib/analytics";
 import { SIGN_IN_URL } from "@/lib/site";
-import StartButton from "@/components/StartButton";
+import StartButton, { PHONE_SIGNUP_ON, phoneStartsHere } from "@/components/StartButton";
 import { useSectionView } from "@/lib/useSectionView";
 
 const HeroBrain = dynamic(() => import("./hero/HeroBrain"), { ssr: false });
@@ -80,6 +81,8 @@ export const GoogleMark = ({ size = 19 }: { size?: number | string }) => (
 
 export default function BrainHero() {
   const sectionRef = useSectionView<HTMLElement>("brain_hero");
+  const [phoneGoogle, setPhoneGoogle] = useState(PHONE_SIGNUP_ON);
+  useEffect(() => setPhoneGoogle(phoneStartsHere()), []);
 
   return (
     <section ref={sectionRef} id="waitlist" className={`${SANS} relative h-[100svh] max-h-[1100px] min-h-[600px] w-full overflow-hidden text-[#111]`}>
@@ -90,7 +93,7 @@ export default function BrainHero() {
           one brain. <span className="block md:inline">every ai.</span>
         </h1>
         <div className="mt-5 md:mt-7">
-          <span className="phone:hidden flex flex-col items-center gap-1">
+          <span className={`${phoneGoogle ? "" : "phone:hidden"} flex flex-col items-center gap-1`}>
             <StartButton from="hero" location="brain_hero" google className={PILL}>
               <span className="-ml-4 flex h-8 w-8 items-center justify-center rounded-full bg-white"><GoogleMark /></span>
               continue with google
@@ -98,9 +101,11 @@ export default function BrainHero() {
             {/* Not everyone wants Google: the app's sign-up page, email and password. */}
             <StartButton from="hero_email" location="brain_hero" label="or use your email" className={`pointer-events-auto py-2 text-[15px] underline decoration-black/25 underline-offset-4 ${MUTED} transition-colors hover:text-[#141414]`} />
           </span>
-          <span className="hidden phone:inline">
-            <StartButton from="hero" location="brain_hero" className={PILL}>sign up free</StartButton>
-          </span>
+          {!phoneGoogle && (
+            <span className="hidden phone:inline">
+              <StartButton from="hero" location="brain_hero" className={PILL}>sign up free</StartButton>
+            </span>
+          )}
         </div>
       </div>
     </section>
