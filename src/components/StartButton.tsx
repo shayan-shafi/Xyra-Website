@@ -3,9 +3,9 @@
 // ─── StartButton ─────────────────────────────────────────────────────────────
 // Every "start your brain" on the site. On a laptop it's a plain link to app
 // sign-up (the href, so it works before JS too). On a phone it opens the
-// "send it to my laptop" sheet instead: one email field, and we email the
-// link (src/lib/handoff.ts). No "start on this phone anyway" (2026-12-07):
-// sign-up only ever happens on a laptop, the phone app comes after.
+// link too (2026-12-22, src/lib/phoneSignup.ts), except in another app's browser
+// or from an X ad: those open the "send it to my laptop" sheet, one email
+// field, and we email the link (src/lib/handoff.ts).
 //
 // `from` names the button (site_<from> on the app side, cta_location here).
 
@@ -25,6 +25,7 @@ import {
 } from "@/lib/analytics";
 import { signupAttributionParams } from "@/lib/classifySource";
 import { signUpUrl } from "@/lib/site";
+import { phoneCanSignUp } from "@/lib/phoneSignup";
 
 const MONO_FONT = "font-[family-name:var(--font-jetbrains)]";
 const SERIF_FONT = "font-[family-name:var(--font-playfair)]";
@@ -37,6 +38,17 @@ export function isPhone(): boolean {
   const ua = navigator.userAgent;
   if (/iPhone|iPod|Android.+Mobile|Windows Phone|Mobile.+Firefox/i.test(ua)) return true;
   return window.matchMedia("(pointer: coarse) and (max-width: 767px)").matches;
+}
+
+/** This phone can sign up here and now, instead of emailing itself the link (lib/phoneSignup). */
+export function phoneStartsHere(): boolean {
+  if (typeof window === "undefined") return false;
+  return phoneCanSignUp({
+    on: process.env.NEXT_PUBLIC_PHONE_SIGNUP === "on" || new URLSearchParams(window.location.search).get("phone_signup") === "1",
+    userAgent: navigator.userAgent,
+    sources: [getCurrentTouch().utm_source, getFirstTouch().utm_source],
+    xClick: !!getXAttribution().twclid,
+  });
 }
 
 /** The visit's attribution: this page's ad tags if it has any (the ad they just
@@ -124,13 +136,16 @@ export default function StartButton({
       <a
         href={signUpUrl(from) + (google ? "&go=google" : "")}
         onClick={(e) => {
-          track("cta_click", { cta_location: where, button_label: label, destination: isPhone() ? "handoff" : "app_signup", ...(google && !isPhone() ? { method: "google" } : {}) });
-          if (isPhone()) {
+          const phone = isPhone();
+          const sheet = phone && !phoneStartsHere();
+          track("cta_click", { cta_location: where, button_label: label, destination: sheet ? "handoff" : phone ? "phone_signup" : "app_signup", ...(google && !phone ? { method: "google" } : {}) });
+          if (sheet) {
             e.preventDefault();
             track("handoff_open", { cta_location: where });
             setOpen(true);
           } else {
-            e.currentTarget.href = signUpHref(from, google);
+            // A phone sees the sign-up page first: it says what comes next, and has the email way out.
+            e.currentTarget.href = signUpHref(from, google && !phone);
           }
         }}
         className={className}

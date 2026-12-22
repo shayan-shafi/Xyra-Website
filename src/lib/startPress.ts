@@ -16,7 +16,8 @@ export function startKind(e: Ev): StartKind {
   if (e.event_name === "handoff_success") return "phone";
   if (e.event_name !== "cta_click") return null;
   const dest = e.metadata?.destination;
-  if (dest === "handoff") return "phone";
+  // phone_signup = signs up on the phone itself (2026-12-22, lib/phoneSignup)
+  if (dest === "handoff" || dest === "phone_signup") return "phone";
   if (dest === "app_signup") return "laptop";
   if (e.created_at < START_SPLIT && !NOT_START.test(String(e.metadata?.button_label ?? ""))) return "untyped";
   return null;

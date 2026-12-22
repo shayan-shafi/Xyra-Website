@@ -156,6 +156,7 @@ function accountDetail(a: RecentAccount): ReactNode {
 const STOP_SHORT: Record<DropoffStopKey, string> = {
   phone_no_send: "Phone: didn't send themselves the link",
   phone_link_unused: "Phone: got the link, never opened it",
+  phone_never_arrived: "Phone: sign-up page never loaded",
   laptop_never_arrived: "Laptop: sign-up page never loaded",
   page_idle: "Saw the sign-up page, did nothing",
   typed_no_press: "Started typing, then left",
@@ -553,6 +554,9 @@ export default function FunnelView({ data: d }: { data: FunnelData }) {
           </Details>
         </div>
 
+        <Details label="Started on the phone, step by step" hint="app.xyra.dev/start">
+          <Steps steps={d.site.phoneStart} />
+        </Details>
         <Details label="Phone → laptop, step by step" hint={`${fmtInt(d.site.visitors.phone)} phone visitors`}>
           <Steps steps={d.site.phone} />
         </Details>

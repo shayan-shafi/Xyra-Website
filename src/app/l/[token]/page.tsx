@@ -9,7 +9,8 @@ import { TOKEN_RE, appSignupUrl, handoffAttribution, isPhoneUserAgent, type Hand
 // /l/<token>?e=<1|2|3> — the link in the "send it to my laptop" emails.
 // Records the open (and whether it was on a laptop), then:
 //   laptop → straight to app sign-up, carrying the token and the visit's UTMs
-//   phone  → a short "open it on your laptop" page, with a way to go on anyway
+//   phone  → the same, once NEXT_PUBLIC_PHONE_SIGNUP is on; before that, a short
+//            "open it on your laptop" page
 // Unknown token → plain app sign-up, so an old or mangled link still works.
 //
 // Opens are approximate: some mail security scanners fetch links before the
@@ -66,7 +67,8 @@ export default async function HandoffLink({
   }
 
   const target = appSignupUrl(row, n, await handoffAttribution(supabaseAdmin, row));
-  if (!phone) redirect(target);
+  // A phone goes on too once phones can sign up (2026-12-22): opened from their mail app, this is their own browser.
+  if (!phone || process.env.NEXT_PUBLIC_PHONE_SIGNUP === "on") redirect(target);
 
   return (
     <main className="min-h-screen bg-[#fbfaf8] px-6 py-20">
