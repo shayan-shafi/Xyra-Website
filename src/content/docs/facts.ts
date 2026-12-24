@@ -11,6 +11,8 @@ export const DOCS_FACTS = `
 - xyra is one memory ("your brain") for every AI you use. You tell it about yourself once; Claude, ChatGPT, Gemini, Perplexity, Grok, Cursor, Claude Code and any MCP client read the same brain, and (if you allow it) add to it.
 - Web app at app.xyra.dev (laptop). iPhone app in TestFlight beta (iPhone only). Sign-up happens on a laptop: a phone browser gets "send me the link" and finishes on the laptop.
 - Laptop shortcuts: ⌘K finds anything; ⌘J opens xyra docked beside whatever you're on.
+- ⌘K reads plain sentences: days, kinds (meeting, note, memory, board) and people ("meeting on december 22nd").
+- Voice mode (laptop web only, best in Chrome): press "voice" at the top of the brain. Opens, closes, spins, zooms, scrolls, searches, types and presses buttons by name or number; deleting, sending, sharing or paying asks yes or no first. No dragging by voice.
 
 ## The brain
 - 8 folders (life areas): Health, Work, Finance, Personal, Goals, Learning, Social, Other (the catch-all). Plus up to 12 folders of your own ("music", "side projects"): the brain's "+" → "+ new category", or ask "move guitar to a new folder called music". Names: letters and numbers, up to 24 characters. xyra and connected AIs file into your own folders but never make one unless asked (outside AIs see them as /side-projects/).
