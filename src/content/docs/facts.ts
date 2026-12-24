@@ -55,9 +55,9 @@ export const DOCS_FACTS = `
 - Imports from the chat paperclip: a syllabus (web + phone) becomes classes and due dates; a workout plan and a photo of a planner page (phone).
 
 ## Upload files (web, laptop)
-- "Upload files" at the bottom left, or drag files anywhere onto xyra: ChatGPT and Claude export zips as they are, Gemini (Google Takeout, JSON), Notion (markdown & csv export), an Obsidian vault ("pick a folder"), PDF, Word, markdown, text, CSV, HTML. Any size. Keep the tab open while it sends, then it can be closed.
-- xyra keeps what matters as memories (up to 150 per upload) and notes on your shelves, shows the list when done, with an undo. All the text is searchable: in xyra's chat, by connected AIs (xyra_search), and with "ask your files something".
-- Kept memories and notes count toward the plan. File text has its own room: 5 million characters free, 40 million unlimited. Only text is sent, minus passwords and card numbers xyra spots. Deleting a file leaves what was kept from it.
+- "Upload files" at the bottom left, or drag files anywhere onto xyra: ChatGPT and Claude export zips as they are, Gemini (Google Takeout, JSON), Notion (markdown & csv export), an Obsidian vault ("pick a folder"), PDF, Word, PowerPoint (speaker notes too), Excel (hidden sheets left out), markdown, text, CSV, HTML. Any size. Not photos, scans, audio, video or old .doc/.ppt/.xls. Keep the tab open while it sends, then it can be closed.
+- When it's read, xyra shows how many memories (up to 150 per upload) and notes it found, the list, and what they'd use of the plan. Nothing is saved until "save to my brain" (or "save the best N" when it doesn't all fit); "not now" keeps it for later. After saving there's an undo. All the text is searchable: in xyra's chat, by connected AIs (xyra_search), and with "ask your files something".
+- Saved memories and notes count toward the plan (a note: 1 per 280 characters). File text has its own room: 5 million characters free, 40 million unlimited. Only text is sent, minus passwords and card numbers xyra spots. Deleting a file leaves what was kept from it.
 
 ## Plans
 - Free: 100 memories. One memory = one fact, one board row, or every 280 characters of a note. Reading, editing, deleting and asking xyra never count. At the cap you can still read, edit and delete; only adding stops.
