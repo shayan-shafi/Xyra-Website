@@ -60,6 +60,7 @@ const ALLOWED_EVENTS = new Set([
   // app.xyra.dev/start, a new account on a phone (2026-12-22), each with { ai }
   "quiz_step",
   "phone_call_open",
+  "phone_brain_send",
   "phone_ai_pick",
   "phone_ai_open",
   "phone_ai_connected",

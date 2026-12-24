@@ -284,6 +284,7 @@ const PHONE_START: [string, string][] = [
   ["phone_memories_landed", "Came back to memories in"],
   ["phone_email_sent", "Emailed for their computer"],
   ["phone_call_open", "Opened the free call page"],
+  ["phone_brain_send", "Sent their brain to a computer"],
 ];
 
 // `fromIso` may reach back before the window (the previous period, for deltas).
