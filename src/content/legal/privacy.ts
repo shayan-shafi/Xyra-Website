@@ -7,7 +7,7 @@
 // web/src/lib/library on 2026-12-22) — change the code and this
 // together. Google's OAuth review reads §3 and §4 line by line.
 
-export const PRIVACY_UPDATED = "22 December 2026";
+export const PRIVACY_UPDATED = "24 December 2026";
 
 export const PRIVACY_MD = `
 ## The short version
@@ -37,7 +37,7 @@ When you create an account we collect your **email address**, **name**, **age**,
 
 ### What you tell Xyra
 - **Your messages.** Every message you send Xyra, typed or spoken, is stored.
-- **Voice.** When you speak, the audio is sent to a transcription provider (see §5). We do not keep the audio. We do keep the transcript.
+- **Voice.** When you speak, the audio is sent to a transcription provider (see §5). In the web app, your browser's own speech recognition also turns it into live words while the microphone is on. In Chrome, that means your audio goes to Google; other browsers use their own speech service. That service belongs to your browser and follows your browser maker's privacy policy. We do not keep the audio. We do keep the transcript of what you tell Xyra. In voice mode, commands like "open health" and talk that isn't meant for Xyra are not saved.
 - **Your boards and everything in them.** Titles, entries, notes, numbers, dates, and tags.
 - **A rolling summary of your conversations**, so Xyra does not lose the thread.
 - **Your notes.** Text you want kept word for word, such as a script, an outline, or meeting notes, up to 20,000 characters each, filed in your Brain. You can write one yourself. When you send Xyra a long piece of writing, it keeps it as a note and tells you. AI apps you allow to write can save and edit notes too (§3). Xyra never rewrites or summarises a note: it changes only when you, or an AI app you allowed to write, edit it. Up to five memories may be taken from a note, and each one points back to it.
@@ -179,6 +179,7 @@ Xyra is an AI product, so your information is processed by service providers act
 | **Vercel** | Requests to our website and web app | Hosting |
 | **X (Twitter)** | On xyra.dev only: pixel page visits, and at signup (including "send it to my laptop") a hashed email, IP address, user agent, and X click ID (§2, Our website) | Measuring our ads on X |
 | **Google** | Your Google access token | Reading and updating your calendar (§3) |
+| **Your browser's speech service** (Google, in Chrome) | Your voice audio while the microphone is on in the web app | Showing your words live and running voice commands (§2) |
 | **Granola** | Your Granola access token | Reading your meeting notes (§3) |
 | **Wispr Flow** | Your Wispr Flow access token | Reading your Notetaker meetings (§3) |
 
