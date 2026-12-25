@@ -266,6 +266,15 @@ function eventSource(e: EventRow): string {
 
 // The app's sign-up page (lib/signupEvents.ts in the app, 2026-12-13).
 const SIGNUP_EVENTS = ["signup_view", "signup_existing", "signup_start", "signup_method", "signup_error", "signup_success", "signup_to_sign_in"];
+/** app.xyra.dev/begin, the questions before sign-up: quiz_step's { step }, in order. */
+const QUIZ: [string, string][] = [
+  ["ai", "Question 1: which AI"],
+  ["life", "Question 2: your life"],
+  ["uses", "Question 3: what for"],
+  ["repeat", "Question 4: re-explaining"],
+  ["now", "Question 5: working on"],
+  ["brain", "Saw their brain"],
+];
 /** app.xyra.dev/start on a phone (2026-12-22), in order. */
 const PHONE_START: [string, string][] = [
   ["phone_ai_pick", "Picked an AI"],
@@ -274,6 +283,8 @@ const PHONE_START: [string, string][] = [
   ["phone_import_open", "Opened the import chat"],
   ["phone_memories_landed", "Came back to memories in"],
   ["phone_email_sent", "Emailed for their computer"],
+  ["phone_call_open", "Opened the free call page"],
+  ["phone_brain_send", "Sent their brain to a computer"],
 ];
 
 // `fromIso` may reach back before the window (the previous period, for deltas).
@@ -284,7 +295,7 @@ function siteEvents(w: ResolvedWindow, fromIso: string | null) {
     let q = db
       .from("analytics_events")
       .select("visitor_id, event_name, utm_source, utm_campaign, utm_content, referrer, metadata, created_at")
-      .in("event_name", ["pageview", "cta_click", "handoff_open", "handoff_success", INVITE_JOIN, ...SIGNUP_EVENTS, ...PHONE_START.map(([e]) => e)]);
+      .in("event_name", ["pageview", "cta_click", "handoff_open", "handoff_success", INVITE_JOIN, ...SIGNUP_EVENTS, "quiz_step", ...PHONE_START.map(([e]) => e)]);
     if (fromIso) q = q.gte("created_at", fromIso);
     if (w.endIso) q = q.lt("created_at", w.endIso);
     return q.order("id", { ascending: true }).range(from, to);
@@ -407,9 +418,11 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   };
   let deviceTaggedSince: string | null = null;
   const phoneDirect = new Set<string>(); // pressed Start and signed up on the phone itself
+  const quizSteps = new Map(QUIZ.map(([k]) => [k, new Set<string>()]));
   const phoneSteps = new Map(PHONE_START.map(([k]) => [k, new Set<string>()]));
 
   for (const e of events) {
+    if (e.event_name === "quiz_step") quizSteps.get(String(e.metadata?.step ?? ""))?.add(e.visitor_id);
     phoneSteps.get(e.event_name)?.add(e.visitor_id);
     if (e.event_name === "cta_click" && e.metadata?.destination === "phone_signup") phoneDirect.add(e.visitor_id);
     const device = typeof e.metadata?.device === "string" ? e.metadata.device : null;
@@ -687,6 +700,7 @@ async function readFunnelData(w: ResolvedWindow, includeInternal: boolean): Prom
   ];
   const phoneStart: Step[] = [
     { label: "Pressed start, signing up on the phone", n: newOf(phoneDirect) },
+    ...QUIZ.map(([k, label]) => ({ label, n: newOf(quizSteps.get(k)!) })),
     { label: "Opened the sign-up page", n: Array.from(phoneDirect).filter((v) => isNew(v) && suView.has(v)).length },
     { label: "Account made", n: Array.from(phoneDirect).filter((v) => isNew(v) && (suSuccess.has(v) || accountAtByVisitor.has(v.toLowerCase()))).length },
     ...PHONE_START.map(([k, label]) => ({ label, n: newOf(phoneSteps.get(k)!) })),

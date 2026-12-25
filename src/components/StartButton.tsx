@@ -24,7 +24,7 @@ import {
   track,
 } from "@/lib/analytics";
 import { signupAttributionParams } from "@/lib/classifySource";
-import { signUpUrl } from "@/lib/site";
+import { phoneStartUrl, signUpUrl } from "@/lib/site";
 import { phoneCanSignUp } from "@/lib/phoneSignup";
 
 const MONO_FONT = "font-[family-name:var(--font-jetbrains)]";
@@ -106,8 +106,8 @@ export function signupAttribution(): [string, string][] {
 }
 
 /** The app sign-up link for this button, carrying the visit's attribution. */
-export function signUpHref(from: string, google = false): string {
-  const base = signUpUrl(from) + (google ? "&go=google" : "");
+export function signUpHref(from: string, google = false, phone = false): string {
+  const base = phone ? phoneStartUrl(from) : signUpUrl(from) + (google ? "&go=google" : "");
   const q = new URLSearchParams(signupAttribution()).toString();
   return q ? `${base}&${q}` : base;
 }
@@ -141,13 +141,13 @@ export default function StartButton({
         onClick={(e) => {
           const phone = isPhone();
           const sheet = phone && !phoneStartsHere();
-          track("cta_click", { cta_location: where, button_label: label, destination: sheet ? "handoff" : phone ? "phone_signup" : "app_signup", ...(google && !sheet ? { method: "google" } : {}) });
+          track("cta_click", { cta_location: where, button_label: label, destination: sheet ? "handoff" : phone ? "phone_signup" : "app_signup", ...(google && !phone ? { method: "google" } : {}) });
           if (sheet) {
             e.preventDefault();
             track("handoff_open", { cta_location: where });
             setOpen(true);
           } else {
-            e.currentTarget.href = signUpHref(from, google);
+            e.currentTarget.href = signUpHref(from, google, phone);
           }
         }}
         className={className}
