@@ -71,13 +71,13 @@ const lastSent = new Map([
   ["recent@gmail.com", { at: iso(5) }],
   ["old@gmail.com", { at: iso(40) }],
 ]);
-const base = { accounts, waitlist, excluded: (e, id) => isExcluded(e, hidden, id), valid, lastSent, now: NOW };
+const base = { optedOut: new Set(), accounts, waitlist, excluded: (e, id) => isExcluded(e, hidden, id), valid, lastSent, now: NOW };
 
 test("audience: waitlist, never made an account, skip emailed in the last 14 days", () => {
   const r = buildAudience({ ...base, key: "waitlist-no-account", skipDays: 14 });
   assert.deepEqual(r.members.map((m) => m.email), ["new@gmail.com", "old@gmail.com"]);
   assert.equal(r.members[0].name, "New", "first row for an address wins");
-  assert.deepEqual(r.counts, { base: 6, excluded: 2, recent: 1, invalid: 1, members: 2 });
+  assert.deepEqual(r.counts, { base: 6, excluded: 2, optedOut: 0, recent: 1, invalid: 1, members: 2 });
 });
 
 test("audience: skipDays 0 keeps recently emailed people; a longer window drops more", () => {
@@ -89,6 +89,12 @@ test("audience: accounts leave out team, test and hidden (by user id too)", () =
   const r = buildAudience({ ...base, key: "accounts", skipDays: null });
   assert.deepEqual(r.members, [{ email: "has-account@gmail.com", name: "Acc" }]);
   assert.equal(r.counts.excluded, 2);
+});
+
+test("audience: people who opted out are never loaded, even with skipDays 0", () => {
+  const r = buildAudience({ ...base, optedOut: new Set(["new@gmail.com"]), key: "waitlist-no-account", skipDays: 0 });
+  assert.deepEqual(r.members.map((m) => m.email), ["recent@gmail.com", "old@gmail.com"]);
+  assert.equal(r.counts.optedOut, 1);
 });
 
 test("parseSkipDays clamps and defaults", () => {

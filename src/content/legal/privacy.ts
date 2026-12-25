@@ -3,10 +3,11 @@
 // section against granola-sync on 2026-10-22, AI apps against api/mcp and
 // settings → agents on 2026-10-23, Wispr Flow against wispr-sync /
 // wisprText.ts on 2026-10-23, notes against brain_notes / chatNotes.ts
-// on 2026-11-06) — change the code and this
+// on 2026-11-06, uploaded files against functions/library and
+// web/src/lib/library on 2026-12-22) — change the code and this
 // together. Google's OAuth review reads §3 and §4 line by line.
 
-export const PRIVACY_UPDATED = "17 December 2026";
+export const PRIVACY_UPDATED = "25 December 2026";
 
 export const PRIVACY_MD = `
 ## The short version
@@ -36,10 +37,15 @@ When you create an account we collect your **email address**, **name**, **age**,
 
 ### What you tell Xyra
 - **Your messages.** Every message you send Xyra, typed or spoken, is stored.
-- **Voice.** When you speak, the audio is sent to a transcription provider (see §5). We do not keep the audio. We do keep the transcript.
+- **Voice.** When you speak, the audio is sent to a transcription provider (see §5). In the web app, your browser's own speech recognition also turns it into live words while the microphone is on. In Chrome, that means your audio goes to Google; other browsers use their own speech service. That service belongs to your browser and follows your browser maker's privacy policy. We do not keep the audio. We do keep the transcript of what you tell Xyra. In voice mode, commands like "open health" and talk that isn't meant for Xyra are not saved.
 - **Your boards and everything in them.** Titles, entries, notes, numbers, dates, and tags.
 - **A rolling summary of your conversations**, so Xyra does not lose the thread.
 - **Your notes.** Text you want kept word for word, such as a script, an outline, or meeting notes, up to 20,000 characters each, filed in your Brain. You can write one yourself. When you send Xyra a long piece of writing, it keeps it as a note and tells you. AI apps you allow to write can save and edit notes too (§3). Xyra never rewrites or summarises a note: it changes only when you, or an AI app you allowed to write, edit it. Up to five memories may be taken from a note, and each one points back to it.
+
+### Files you upload
+You can give Xyra files: an export of your ChatGPT, Claude, or Gemini chats, an Obsidian vault, a Notion export, or documents such as PDFs and Word files. Your browser opens the file on your computer and sends us only its **text**, with titles, dates, and file names. The file itself, and any pictures in it, never leave your computer. Before sending, Xyra leaves out passwords, keys, and card numbers it recognises. It will not catch every one, so check a file you are unsure about.
+
+We store that text so you can search it. All of it is sent to OpenAI (see §5) to make it searchable by meaning, and parts of it are sent to OpenAI to write up to 150 memories and a few notes for your Brain. When it finishes, Xyra shows you what it kept, and you can take all of it back out at once. When you chat with Xyra, short passages that match your message are used to answer it. If your files mention other people, what they say about them is stored too, so upload only what you are happy for Xyra to hold.
 
 ### What Xyra learns about you
 Xyra keeps short written memories about you (for example "prefers morning workouts" or "sister is named Ana"), the message each one came from, and where it is filed in your Brain. You can see, edit, move, and delete every memory in the app.
@@ -55,6 +61,9 @@ If you subscribe, payment is handled by Stripe. Your card details go to Stripe d
 
 ### Feedback
 If you send feedback we store your message, the board you were on, your app version, and device details, plus any screenshot you attach. Screenshots are stored at a long, unguessable link, and they are not removed automatically when you delete your account. Email us and we will delete them.
+
+### Emails from us
+If you have an account or joined our waitlist, we may email you news about Xyra and help getting started. We keep a log of which of these emails we sent you. Every one has an unsubscribe link, and we also stop if you mark one as spam or your address stops working. You will still get the emails your account needs, such as sign-in links.
 
 ### Usage analytics
 We record a small, fixed set of product events (for example "a board was created"). This is restricted in our database to a list of allowed event names and simple values. **Your board titles, entries, messages, Xyra's replies, and your email address cannot enter our analytics.**
@@ -111,7 +120,7 @@ As with Granola, Xyra saves each meeting it keeps as a note on your Meetings she
 
 You can let an AI app you already use, such as **Claude**, **ChatGPT**, **Gemini**, or Meta's **Muse**, or a coding agent like Claude Code, read your Brain. You start this yourself, from Settings → agents, and approve it on a Xyra sign-in page.
 
-**What it can see:** your memories, your notes, your boards, and your Apple Health summaries if you've connected Health, the same things you see in the Brain. **Passwords boards are never shown.** It can add or change anything only if you allowed writing when you connected it, and every change it makes is listed in Settings → agents with an undo.
+**What it can see:** your memories, your notes, your boards, the text of files you uploaded, and your Apple Health summaries if you've connected Health, the same things you see in the Brain. **Passwords boards are never shown.** It can add or change anything only if you allowed writing when you connected it, and every change it makes is listed in Settings → agents with an undo.
 
 **Where your data goes:** what the app reads leaves Xyra and is handled under **that company's** terms and privacy policy, not ours. Check them before you connect. In particular, **Meta says it uses what Muse reads through a connector to improve AI at Meta.**
 
@@ -164,15 +173,16 @@ Xyra is an AI product, so your information is processed by service providers act
 | Provider | What it receives | Why |
 |---|---|---|
 | **Supabase** | Everything in §2 | Our database, sign-in, and servers |
-| **OpenAI** | Your messages, board contents, your memories and notes, Google and Apple Calendar event titles, Granola and Wispr Flow meeting summaries and notes, and recent Apple Health summaries when you ask about your health (§3) | Understanding what you say, writing memories, and drafting emails you ask for (Xyra never sends them) |
+| **OpenAI** | Your messages, board contents, your memories and notes, the text of files you upload, Google and Apple Calendar event titles, Granola and Wispr Flow meeting summaries and notes, and recent Apple Health summaries when you ask about your health (§3) | Understanding what you say, writing memories, and drafting emails you ask for (Xyra never sends them) |
 | **Anthropic** | Your messages and the same context | Writing Xyra's replies |
 | **Groq** | Your voice audio | Speech to text |
 | **Expo** | Your push token and notification text | Delivering notifications |
-| **Resend** | Your email address and name | Sign-in and account emails, and the "send it to my laptop" link and reminders (§2, Our website) |
+| **Resend** | Your email address, your name, and the text of the emails we send you | Sign-in and account emails, news about Xyra (§2, Emails from us), and the "send it to my laptop" link and reminders (§2, Our website) |
 | **Stripe** | Your payment details | Subscriptions |
 | **Vercel** | Requests to our website and web app | Hosting |
 | **X (Twitter)** | On xyra.dev only: pixel page visits, and at signup (including "send it to my laptop") a hashed email, IP address, user agent, and X click ID (§2, Our website) | Measuring our ads on X |
 | **Google** | Your Google access token | Reading and updating your calendar (§3) |
+| **Your browser's speech service** (Google, in Chrome) | Your voice audio while the microphone is on in the web app | Showing your words live and running voice commands (§2) |
 | **Granola** | Your Granola access token | Reading your meeting notes (§3) |
 | **Wispr Flow** | Your Wispr Flow access token | Reading your Notetaker meetings (§3) |
 
@@ -202,9 +212,13 @@ We keep your information for as long as your account exists. Memories you correc
 
 **Notes.** A note you delete disappears at once and is erased for good about five minutes later, which is the time you have to undo it. A note an AI app you connected deletes is hidden, not erased, so you can bring it back from Settings → agents.
 
+**Uploaded files.** Delete an upload in the app and its text can no longer be searched, by you, Xyra, or an AI app. It is then erased, usually within minutes. Memories and notes taken from it stay until you delete them or take them back out.
+
 **"Send it to my laptop" emails.** Your email address is erased as soon as you make your account from the link, and the whole entry is deleted after 30 days if you never do (§2, Our website).
 
-**Deleting your account** from Settings in the app removes your boards, conversations, memories, notes, connection tokens, and reminders. You do not need to email anyone. Feedback screenshots are the exception (§2): email us and we will remove them.
+**Unsubscribing.** We keep your email address on a "do not email" list, even if you delete your account, so that we don't email you again by mistake. The log of news emails we sent you is kept too; email us and we will delete it.
+
+**Deleting your account** from Settings in the app removes your boards, conversations, memories, notes, uploaded files, connection tokens, and reminders. You do not need to email anyone. Feedback screenshots are the exception (§2): email us and we will remove them.
 
 ---
 
@@ -212,6 +226,7 @@ We keep your information for as long as your account exists. Memories you correc
 
 - **See and edit what Xyra knows**, in the Brain.
 - **Disconnect Google Calendar, Granola, Wispr Flow, Apple Health, Apple Calendar, or any AI app** at any time.
+- **Stop emails about Xyra** with the unsubscribe link in any of them.
 - **Turn off notifications**, set quiet hours, or pause check-ins.
 - **Delete your account** from Settings.
 - **Get a copy of your data** by emailing privacy@xyra.dev.

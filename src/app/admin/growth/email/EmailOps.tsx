@@ -51,6 +51,7 @@ import type { EmailOpsData } from "./data";
 import { AutoTextarea, ImageField, ImageGalleryField } from "./fields";
 import { AUDIENCES, DEFAULT_SKIP_DAYS, type AudienceKey } from "./audiences";
 import { SentHistory } from "./Sent";
+import { OptOuts } from "./OptOuts";
 import { DRAFT_KEY, DRAFT_TEMPLATE, draftCampaignKey, draftValues, playbook, type DraftMeta, type Playbook } from "../../_ui/emailDraft";
 
 // Email Ops: send the right email to the right people, safely.
@@ -70,12 +71,14 @@ const DAY = 86_400_000;
 type StagedRecipient = { name: string | null; email: string; refCode: string | null };
 type Draft = { subject: string; values: Record<string, string>; sections: Record<string, boolean> };
 type DryRunResult = {
-  counts: { requested: number; valid: number; willSend: number; skippedDuplicate: number; skippedUnknown: number; skippedInvalid: number; skippedExcluded?: number; placeholderName: number };
+  counts: { requested: number; valid: number; willSend: number; skippedDuplicate: number; skippedUnknown: number; skippedInvalid: number; skippedExcluded?: number; skippedOptedOut?: number; placeholderName: number };
   willSend: string[];
   skippedDuplicate: string[];
   skippedUnknown: string[];
   skippedInvalid: string[];
   skippedExcluded?: string[];
+  skippedOptedOut?: string[];
+  missingAddress?: boolean;
   placeholderNameRecipients: string[];
   missingGlobals?: string[];
   inviteFallback?: { code: string | null; people: number; live: boolean } | null;
@@ -299,7 +302,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
   const tested = testedSig === contentSig;
   const contentReady = !subjectMissing && missing.length === 0;
   const willSend = dryRunResult?.counts.willSend ?? 0;
-  const dryBlocked = (dryRunResult?.missingGlobals?.length ?? 0) > 0;
+  const dryBlocked = (dryRunResult?.missingGlobals?.length ?? 0) > 0 || !!dryRunResult?.missingAddress;
   const canRealSend = config.sendsEnabled && !!dryRunResult && willSend > 0 && !dryBlocked && !busy;
 
   const fromLine = (() => {
@@ -472,6 +475,7 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
           c.skippedDuplicate ? `${c.skippedDuplicate} already had it` : "",
           c.skippedUnknown ? `${c.skippedUnknown} not xyra users` : "",
           c.skippedExcluded ? `${c.skippedExcluded} team/test/hidden skipped` : "",
+          c.skippedOptedOut ? `${c.skippedOptedOut} opted out` : "",
         ].filter(Boolean);
         say("send", c.failed ? "bad" : "good", parts.join(" · "));
         setDry(null);
@@ -543,10 +547,11 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
         /* ignore */
       }
       setLoadedGroupName(json.label ?? null);
-      const c = json.counts as { excluded: number; recent: number; invalid: number };
+      const c = json.counts as { excluded: number; optedOut: number; recent: number; invalid: number };
       const left = [
         c.recent ? `${c.recent} emailed in the last ${json.skipDays} days` : "",
         c.excluded ? `${c.excluded} team/test/hidden` : "",
+        c.optedOut ? `${c.optedOut} opted out` : "",
         c.invalid ? `${c.invalid} bad addresses` : "",
       ].filter(Boolean);
       say("who", "good", `Loaded ${people(staged.length)}${left.length ? ` · left out ${left.join(", ")}` : ""}. Nothing was sent`);
@@ -1253,6 +1258,9 @@ export default function EmailOps({ data }: { data: EmailOpsData }) {
           canRetry={(id) => getGrowthTemplate(id) !== null}
         />
       </div>
+      <div className="mt-3">
+        <OptOuts />
+      </div>
     </>
   );
 }
@@ -1264,6 +1272,8 @@ function DryRunSummary({ r, labelOf }: { r: DryRunResult; labelOf: (key: string)
   if (r.skippedUnknown.length > 0) lines.push({ tone: "warn", text: `${r.skippedUnknown.length} aren't xyra users: skipped` });
   if (r.skippedInvalid.length > 0) lines.push({ tone: "bad", text: `${r.skippedInvalid.length} aren't real addresses: skipped` });
   if ((r.skippedExcluded?.length ?? 0) > 0) lines.push({ tone: "info", text: `${r.skippedExcluded!.length} are team, test or hidden: skipped (they get tests)` });
+  if ((r.skippedOptedOut?.length ?? 0) > 0) lines.push({ tone: "info", text: `${r.skippedOptedOut!.length} opted out: skipped` });
+  if (r.missingAddress) lines.push({ tone: "bad", text: "No postal address set (EMAIL_POSTAL_ADDRESS): real sends are blocked" });
   if (r.counts.placeholderName > 0) lines.push({ tone: "info", text: `${r.counts.placeholderName} have no name: greeting says “Hey,”` });
   const f = r.inviteFallback;
   if (f && f.people > 0) {
@@ -1273,7 +1283,7 @@ function DryRunSummary({ r, labelOf }: { r: DryRunResult; labelOf: (key: string)
   }
   if ((r.missingGlobals?.length ?? 0) > 0) lines.push({ tone: "bad", text: `Fill first: ${r.missingGlobals!.map(labelOf).join(", ")}` });
   const DOT = { good: "bg-ui-good", warn: "bg-ui-warn-mark", bad: "bg-ui-bad", info: "bg-ui-muted" } as const;
-  const skippedAny = r.skippedDuplicate.length + r.skippedUnknown.length + r.skippedInvalid.length + (r.skippedExcluded?.length ?? 0) > 0;
+  const skippedAny = r.skippedDuplicate.length + r.skippedUnknown.length + r.skippedInvalid.length + (r.skippedExcluded?.length ?? 0) + (r.skippedOptedOut?.length ?? 0) > 0;
 
   return (
     <div className="mt-3 rounded-md border border-ui-line bg-ui-sunken/50 px-3 py-2" role="status">
@@ -1294,6 +1304,7 @@ function DryRunSummary({ r, labelOf }: { r: DryRunResult; labelOf: (key: string)
             {r.skippedUnknown.length > 0 && <p><span className="font-sans text-ui-muted">Not xyra users: </span>{r.skippedUnknown.join(", ")}</p>}
             {r.skippedInvalid.length > 0 && <p><span className="font-sans text-ui-muted">Not real addresses: </span>{r.skippedInvalid.join(", ")}</p>}
             {(r.skippedExcluded?.length ?? 0) > 0 && <p><span className="font-sans text-ui-muted">Team, test or hidden: </span>{r.skippedExcluded!.join(", ")}</p>}
+            {(r.skippedOptedOut?.length ?? 0) > 0 && <p><span className="font-sans text-ui-muted">Opted out: </span>{r.skippedOptedOut!.join(", ")}</p>}
           </div>
         </details>
       )}

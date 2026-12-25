@@ -1,7 +1,7 @@
 // What xyra does today, for the admin Docs tab's "draft with AI" button: the
 // draft may only describe what's written here, so it never invents a feature.
 // Keep it TRUE to the live app (app.xyra.dev + the iPhone app). When a
-// feature ships or changes, change it here too. Checked 2026-12-10 against
+// feature ships or changes, change it here too. Checked 2026-12-24 against
 // the live web app bundle (connect steps, connectors, plans, invites, pages).
 
 export const DOCS_FACTS = `
@@ -27,18 +27,19 @@ export const DOCS_FACTS = `
 - In xyra chat: "add X to our <node>" (says who can see it; "undo" takes it back). Per person, from the node's menu: "my AIs: on/off", "texts: on/off" (a text when someone else adds), leave; the starter can close it.
 - A free shared node holds 100 memories, its own count (never uses your personal memories). If anyone in it is unlimited, it has no cap for everyone.
 
-## Connecting an AI (Settings → agents & connectors, bottom left → "agents")
-- Every connection is read-only or read + write, chosen when you connect. Every write an AI makes shows in "what they changed" with an undo; "undo all from <app>" exists. Passwords boards are never shown. Disconnect any time in Settings → agents.
-- Claude (claude.ai and its phone app): the button opens Claude's "add custom connector" with xyra and the URL filled in → press Add → sign in to xyra and choose what Claude can do. Works in Claude's phone app too.
-- ChatGPT (Plus or Pro): "connect to chatgpt" copies a message and opens a new ChatGPT chat → type @, pick plugin creator, paste the message and send → press "open your xyra plugin" (Safari may block the sign-in pop-up: click the windows icon in the address bar, or allow pop-ups for chatgpt.com) → sign in to xyra and choose what ChatGPT can do → type @xyra in a chat. The message: "Create a private plugin for Xyra, my personal brain. It's an existing remote MCP server: https://app.xyra.dev/api/mcp. Transport: streamable HTTP. Auth: OAuth sign-in (no API key). Connect to the existing server and its tools; don't rebuild them." ChatGPT's dots (Pro or Business) use whatever is connected to ChatGPT.
-- Gemini (US personal Google accounts, on a computer; work and school accounts don't get custom apps): connected apps → custom apps → add one, paste the URL → sign in to xyra. Type @ to use it, on the phone too.
-- Perplexity (Pro, Max or Enterprise, on the web): connectors → + custom connector → remote, name it xyra, paste the URL → tick the risk box, add → open the xyra card, + add connector, sign in. In a chat: + → connectors → xyra.
-- Grok (web): connectors → new connector → custom, name it xyra, paste the URL, sign in. Grok bot (xAI's desktop or phone app): send it the message xyra copies, check the name and URL, press add it, authorize, sign in; it lands under settings → plugins, use it with @.
+## Connecting an AI ("agents & connectors" at the bottom left of the web app, its own page, not inside Settings → "connect an ai")
+- Pick an AI, press "connect": it opens in a window beside xyra, with the steps in xyra. Started from xyra, claude, chatgpt, gemini, grok and perplexity connect with read + write by themselves ("stop" on that screen lets you choose; untick "let it write too" for read only). A connected AI's box has: "bring over what it knows" → start; "save on its own" → turn on; "xyra skill"; reconnect; disconnect.
+- Every connection is read-only or read + write. Every write an AI makes shows in "what they changed" with an undo; "undo all from <app>" exists. Passwords boards are never shown. Disconnect any time in agents & connectors.
+- Claude (claude.ai and its phone app): opens Claude's add box with xyra and the URL filled in → add → connect. If it isn't filled in: add → add custom connector → paste the URL → continue → add → connect. On team or enterprise plans only an owner can add it.
+- ChatGPT: opens on plugins → add → add custom mcp server → name it xyra, paste the URL (copied) → tick the box → create as a plugin → sign in to xyra. Type @xyra in a chat. Safari may block the sign-in pop-up. ChatGPT's dots (Pro or Business) use whatever is connected to ChatGPT.
+- Gemini (US personal Google accounts, on a computer; no work or school accounts): opens with the URL filled in → next → sign in to xyra. Google hasn't reviewed xyra. Type @xyra to use it, on the phone too.
+- Perplexity (Pro, Max or Enterprise, on the web): plugins → add custom (top right) → add mcp connector → remote, name it xyra, paste the URL → tick the box → add as plugin → connect. In a chat: + → use a plugin.
+- Grok (web): + in the message box → add connector → at the very bottom, add a custom connector → name it xyra, paste the server URL, headers empty → add mcp → sign in. Grok bot (xAI's desktop or phone app): send it the message xyra copies, check the name and URL, press add it, authorize, sign in; it lands under settings → plugins, use it with @.
 - Muse (Meta's, web, app or WhatsApp): paste the message xyra copies into a chat, tap add on the secure credentials card, sign in. Meta says it uses what Muse reads through connectors to improve its AI.
 - Instinct (iMessage or WhatsApp): text it the message xyra copies, open the sign-in link it texts back, sign in; then text it "put this in my xyra".
-- Claude Code, Cursor, Hermes and any MCP client: "connect an agent" makes a personal token (starts with xyra_pat_, shown once; tick "can write" to let it add). Claude Code: run the command xyra shows (claude mcp add --scope user --transport http xyra https://app.xyra.dev/api/mcp --header "Authorization: Bearer <token>"), then open a new session. Others: add an HTTP MCP server at https://app.xyra.dev/api/mcp with the header Authorization: Bearer <token>.
+- Claude Code, Cursor, Codex, Hermes, VS Code, Goose, LM Studio ("claude code, cursor, hermes" in the list): a button or one terminal line adds xyra, then sign in through the browser, no token. Claude Code: claude mcp add --scope user --transport http xyra https://app.xyra.dev/api/mcp, then /mcp → xyra → sign in. Anything else: "make a token" (starts with xyra_pat_, shown once; tick "can write" to let it save) and send it as Authorization: Bearer <token>.
 - First thing to try after connecting: ask your AI "send everything you know about me to xyra". It arrives in about a minute.
-- "Make it automatic": paste xyra's standing rule into the AI's instructions (Claude: settings → instructions; ChatGPT: personalization → custom instructions; Gemini, Perplexity, Grok similar), and optionally add the xyra skill (Claude paid plans: upload; Gemini: SKILL.md).
+- "Save on its own" → turn on: copies a standing rule and opens that AI's settings to paste it (Claude: settings → your claude → instructions; ChatGPT: personalization → custom instructions; Gemini: personal intelligence → instructions for gemini → add → submit; Perplexity: personalization; Grok: customize → custom; Muse: send it as a message). Then "i saved it" in xyra. The xyra skill is optional (Claude paid plans and Gemini: download then upload; Grok: a form).
 
 ## What a connected AI can do (MCP tools)
 - Read: list folders/shelves, read any file (shelf, note, board), search by words (shared nodes included), list upcoming reminders.
@@ -52,6 +53,11 @@ export const DOCS_FACTS = `
 - Granola and Wispr Flow: meeting / dictation summaries go to Work → Meetings, action items onto To-Do.
 - Canvas: paste your Canvas calendar feed link (Canvas → Calendar → Calendar Feed) on the web.
 - Imports from the chat paperclip: a syllabus (web + phone) becomes classes and due dates; a workout plan and a photo of a planner page (phone).
+
+## Upload files (web, laptop)
+- "Upload files" at the bottom left, or drag files anywhere onto xyra: ChatGPT and Claude export zips as they are, Gemini (Google Takeout, JSON), Notion (markdown & csv export), an Obsidian vault ("pick a folder"), PDF, Word, PowerPoint (speaker notes too), Excel (hidden sheets left out), markdown, text, CSV, HTML. Any size. Not photos, scans, audio, video or old .doc/.ppt/.xls. Keep the tab open while it sends, then it can be closed.
+- When it's read, xyra shows how many memories (up to 150 per upload) and notes it found, the list, and what they'd use of the plan. Nothing is saved until "save to my brain" (or "save the best N" when it doesn't all fit); "not now" keeps it for later. After saving there's an undo. All the text is searchable: in xyra's chat, by connected AIs (xyra_search), and with "ask your files something".
+- Saved memories and notes count toward the plan (a note: 1 per 280 characters). File text has its own room: 5 million characters free, 40 million unlimited. Only text is sent, minus passwords and card numbers xyra spots. Deleting a file leaves what was kept from it.
 
 ## Plans
 - Free: 100 memories. One memory = one fact, one board row, or every 280 characters of a note. Reading, editing, deleting and asking xyra never count. At the cap you can still read, edit and delete; only adding stops.

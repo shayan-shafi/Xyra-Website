@@ -4,6 +4,7 @@ import { supabaseAppAdmin } from "@/lib/supabaseAppAdmin";
 import { isValidEmail } from "@/lib/emailValidation";
 import { isExcluded, type HiddenSet } from "@/lib/teamAccounts";
 import { loadHiddenPeople } from "@/lib/hiddenPeople";
+import { loadOptOuts } from "@/lib/emailOptOuts";
 import { loadAccounts, loadRuns, loadSendRows, loadWaitlist } from "./history";
 
 // Server-side, READ-ONLY data for Email Ops: config flags, every send with
@@ -131,7 +132,8 @@ async function allRuns(): Promise<{ runs: RecentRun[]; error: string | null; log
 async function audience(hidden: HiddenSet): Promise<{ audience: Audience | null; error: string | null }> {
   try {
     if (!supabaseAppAdmin && !supabaseAdmin) return { audience: null, error: "No database keys configured." };
-    const [accountList, waitlistList] = await Promise.all([loadAccounts(), loadWaitlist()]);
+    const [accountList, waitlistList, optOuts] = await Promise.all([loadAccounts(), loadWaitlist(), loadOptOuts()]);
+    const optedOut = new Set(optOuts?.map((o) => o.email));
     if (supabaseAppAdmin && !accountList) return { audience: null, error: "Could not read app accounts." };
     if (supabaseAdmin && !waitlistList) return { audience: null, error: "Could not read the waitlist." };
     const accounts = new Set<string>();
@@ -139,7 +141,7 @@ async function audience(hidden: HiddenSet): Promise<{ audience: Audience | null;
     for (const a of accountList ?? []) {
       if (!isValidEmail(a.email) || accounts.has(a.email)) continue;
       if (isExcluded(a.email, hidden, a.userId)) excluded++;
-      else accounts.add(a.email);
+      else if (!optedOut.has(a.email)) accounts.add(a.email);
     }
     const waitlist = new Set<string>();
     const seen = new Set(accountList?.map((a) => a.email) ?? []);
@@ -147,7 +149,7 @@ async function audience(hidden: HiddenSet): Promise<{ audience: Audience | null;
       if (!isValidEmail(w.email) || seen.has(w.email) || waitlist.has(w.email)) continue;
       seen.add(w.email);
       if (isExcluded(w.email, hidden)) excluded++;
-      else waitlist.add(w.email);
+      else if (!optedOut.has(w.email)) waitlist.add(w.email);
     }
     return {
       audience: { total: accounts.size + waitlist.size, accounts: accounts.size, waitlistOnly: waitlist.size, excluded, accountsReadable: !!supabaseAppAdmin },
