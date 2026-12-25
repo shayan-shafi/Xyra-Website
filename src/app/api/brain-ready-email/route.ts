@@ -11,7 +11,7 @@ import { buildBrainEmail, isBrainEmailKind, sendOnce } from "@/lib/brainReadyEma
 //   - the app's AI connector (api/_lib/phoneBrainEmail), with BRAIN_EMAIL_SECRET
 //     and { user_id }: "ready" only, and only an account made on a phone
 // It only ever writes to the account's own confirmed address, once per kind,
-// and "ready" needs a memory to really be there.
+// and "ready" needs a real batch of memories to be there.
 
 export async function OPTIONS(request: Request) {
   return new NextResponse(null, { status: 204, headers: appCors(request) });
@@ -22,6 +22,9 @@ export async function POST(request: Request) {
   for (const [k, v] of Object.entries(appCors(request))) res.headers.set(k, v);
   return res;
 }
+
+/** One stray memory isn't a brain to look at (2026-12-25: ChatGPT that knew nobody saved one). Same as the app's lib/phoneStart. */
+const ENOUGH = 5;
 
 const no = (error: string, status: number) => NextResponse.json({ error }, { status });
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -56,7 +59,7 @@ async function handle(request: Request): Promise<NextResponse> {
       const { count, error: countErr } = await db.from("user_facts").select("id", { count: "exact", head: true }).eq("user_id", user.id)
         .like("source", "agent:%"); // from their AI: what they answered before signing up isn't "your ai started filling your brain"
       if (countErr) { console.error("brain email count:", countErr.message); return no("something went wrong", 500); }
-      if (!count) return no("nothing saved yet", 409);
+      if ((count ?? 0) < ENOUGH) return no("not enough saved yet", 409); // the next save asks again
     }
 
     const col = kind === "ready" ? "ready_sent_at" : "finish_sent_at";
