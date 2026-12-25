@@ -7,7 +7,7 @@
 // web/src/lib/library on 2026-12-22) — change the code and this
 // together. Google's OAuth review reads §3 and §4 line by line.
 
-export const PRIVACY_UPDATED = "24 December 2026";
+export const PRIVACY_UPDATED = "25 December 2026";
 
 export const PRIVACY_MD = `
 ## The short version
@@ -61,6 +61,9 @@ If you subscribe, payment is handled by Stripe. Your card details go to Stripe d
 
 ### Feedback
 If you send feedback we store your message, the board you were on, your app version, and device details, plus any screenshot you attach. Screenshots are stored at a long, unguessable link, and they are not removed automatically when you delete your account. Email us and we will delete them.
+
+### Emails from us
+If you have an account or joined our waitlist, we may email you news about Xyra and help getting started. We keep a log of which of these emails we sent you. Every one has an unsubscribe link, and we also stop if you mark one as spam or your address stops working. You will still get the emails your account needs, such as sign-in links.
 
 ### Usage analytics
 We record a small, fixed set of product events (for example "a board was created"). This is restricted in our database to a list of allowed event names and simple values. **Your board titles, entries, messages, Xyra's replies, and your email address cannot enter our analytics.**
@@ -174,7 +177,7 @@ Xyra is an AI product, so your information is processed by service providers act
 | **Anthropic** | Your messages and the same context | Writing Xyra's replies |
 | **Groq** | Your voice audio | Speech to text |
 | **Expo** | Your push token and notification text | Delivering notifications |
-| **Resend** | Your email address and name | Sign-in and account emails, and the "send it to my laptop" link and reminders (§2, Our website) |
+| **Resend** | Your email address, your name, and the text of the emails we send you | Sign-in and account emails, news about Xyra (§2, Emails from us), and the "send it to my laptop" link and reminders (§2, Our website) |
 | **Stripe** | Your payment details | Subscriptions |
 | **Vercel** | Requests to our website and web app | Hosting |
 | **X (Twitter)** | On xyra.dev only: pixel page visits, and at signup (including "send it to my laptop") a hashed email, IP address, user agent, and X click ID (§2, Our website) | Measuring our ads on X |
@@ -213,6 +216,8 @@ We keep your information for as long as your account exists. Memories you correc
 
 **"Send it to my laptop" emails.** Your email address is erased as soon as you make your account from the link, and the whole entry is deleted after 30 days if you never do (§2, Our website).
 
+**Unsubscribing.** We keep your email address on a "do not email" list, even if you delete your account, so that we don't email you again by mistake. The log of news emails we sent you is kept too; email us and we will delete it.
+
 **Deleting your account** from Settings in the app removes your boards, conversations, memories, notes, uploaded files, connection tokens, and reminders. You do not need to email anyone. Feedback screenshots are the exception (§2): email us and we will remove them.
 
 ---
@@ -221,6 +226,7 @@ We keep your information for as long as your account exists. Memories you correc
 
 - **See and edit what Xyra knows**, in the Brain.
 - **Disconnect Google Calendar, Granola, Wispr Flow, Apple Health, Apple Calendar, or any AI app** at any time.
+- **Stop emails about Xyra** with the unsubscribe link in any of them.
 - **Turn off notifications**, set quiet hours, or pause check-ins.
 - **Delete your account** from Settings.
 - **Get a copy of your data** by emailing privacy@xyra.dev.

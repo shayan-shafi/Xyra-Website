@@ -3,6 +3,7 @@ import { tagEmailHtml, tagEmailText } from "@/lib/emailLinkTags";
 import { resend } from "@/lib/resend";
 import { isAdminRequest } from "@/lib/adminApiAuth";
 import { getGrowthTemplate, resolveSenderFrom } from "@/lib/growthEmailTemplates";
+import { unsubscribeUrl } from "@/lib/emailSafety";
 import { internalTestRecipients } from "@/lib/emailTestRecipients";
 
 // ── Test send ────────────────────────────────────────────────────────────────
@@ -53,6 +54,10 @@ export async function POST(request: Request) {
       if (typeof v === "string") values[k] = v;
     }
   }
+
+  // The real footer, with a link that opens the page but changes nothing.
+  values.unsubscribe_link = unsubscribeUrl("https://xyra.dev", "test");
+  values.postal_address = process.env.EMAIL_POSTAL_ADDRESS ?? "";
 
   // Subject is editable in the Email Ops editor; fall back to the template default.
   const subjectOverride = typeof body.subject === "string" && body.subject.trim() ? body.subject.trim() : null;

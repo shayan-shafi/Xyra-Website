@@ -299,8 +299,22 @@ function greetingText(v: Record<string, string>): string {
   return greetingLine(v);
 }
 
-function emailShell(opts: { kicker: string; preheader?: string; bodyHtml: string }): string {
-  const { kicker, preheader, bodyHtml } = opts;
+// The opt-out line and postal address US law asks for on every marketing email.
+// The send routes fill both (SERVER_KEYS); the editor's preview shows stand-ins.
+function optOutParts(v: Record<string, string>): { link: string; address: string } {
+  return { link: (v.unsubscribe_link ?? "").trim() || "#", address: (v.postal_address ?? "").trim() || "[postal address]" };
+}
+function optOutHtml(v: Record<string, string>): string {
+  const { link, address } = optOutParts(v);
+  return `<a href="${esc(link)}" style="color:${FAINT};text-decoration:underline;">Unsubscribe</a> &middot; Xyra AI, Inc., ${esc(address)}`;
+}
+function optOutText(v: Record<string, string>): string[] {
+  const { link, address } = optOutParts(v);
+  return [`Unsubscribe: ${link}`, `Xyra AI, Inc., ${address}`];
+}
+
+function emailShell(opts: { kicker: string; preheader?: string; bodyHtml: string; values: Record<string, string> }): string {
+  const { kicker, preheader, bodyHtml, values } = opts;
   const kickerText = kicker.trim();
   return `<!DOCTYPE html>
 <html lang="en">
@@ -344,7 +358,8 @@ function emailShell(opts: { kicker: string; preheader?: string; bodyHtml: string
             <td style="padding:20px 40px 26px;border-top:1px solid ${HAIRLINE};">
               <p style="margin:0;font-family:${SANS};font-size:12px;line-height:1.6;color:${FAINT};">
                 <a href="${XYRA_ORIGIN}" style="font-family:${WORDMARK};font-size:14px;font-weight:600;color:${INK};text-decoration:none;">xyra</a>&nbsp; ${TAGLINE}<br>
-                You're getting this because you signed up for xyra. Just reply if you'd rather not hear from us.
+                You're getting this because you signed up for xyra.<br>
+                ${optOutHtml(values)}
               </p>
             </td>
           </tr>
@@ -357,13 +372,14 @@ function emailShell(opts: { kicker: string; preheader?: string; bodyHtml: string
 </html>`;
 }
 
-function textFooter(): string[] {
+function textFooter(v: Record<string, string>): string[] {
   return [
     ``,
     `--`,
     `xyra, ${TAGLINE}`,
     XYRA_ORIGIN,
-    `You're getting this because you signed up for xyra. Just reply if you'd rather not hear from us.`,
+    `You're getting this because you signed up for xyra.`,
+    ...optOutText(v),
   ];
 }
 
@@ -502,7 +518,7 @@ const newsletter: GrowthTemplate = {
       ...(on("referral") ? [inviteBlock(v, "Know someone who'd love this? Your invite link gives a friend 200 free memories instead of 100, and you get 200 more once they've saved 10:")] : []),
       signoffHtml(v),
     ].join("");
-    return emailShell({ kicker: v.eyebrow ?? "", preheader: preheaderOf(v, (v.opening || v.quick_update || "").trim().slice(0, 120)), bodyHtml: body });
+    return emailShell({ kicker: v.eyebrow ?? "", preheader: preheaderOf(v, (v.opening || v.quick_update || "").trim().slice(0, 120)), bodyHtml: body, values: v });
   },
   buildText: (v, sections) => {
     const on = makeOn(sections);
@@ -526,7 +542,7 @@ const newsletter: GrowthTemplate = {
       ...(on("ask") && has(v, "ask") ? [``, `What we need from you:`, v.ask.trim()] : []),
       ...(on("referral") ? inviteText(v, "Know someone who'd love this? Your invite link gives a friend 200 free memories instead of 100, and you get 200 more once they've saved 10:") : []),
       ...signoffText(v),
-      ...textFooter(),
+      ...textFooter(v),
     ].join("\n");
   },
 };
@@ -577,7 +593,7 @@ const generalMessage: GrowthTemplate = {
       referral,
       signoffHtml(v),
     ].join("");
-    return emailShell({ kicker: v.eyebrow ?? "", preheader: preheaderOf(v, (v.message_body ?? "").slice(0, 120)), bodyHtml: body });
+    return emailShell({ kicker: v.eyebrow ?? "", preheader: preheaderOf(v, (v.message_body ?? "").slice(0, 120)), bodyHtml: body, values: v });
   },
   buildText: (v, sections) => {
     const on = makeOn(sections);
@@ -594,14 +610,14 @@ const generalMessage: GrowthTemplate = {
       ...cta,
       ...referral,
       ...signoffText(v),
-      ...textFooter(),
+      ...textFooter(v),
     ].join("\n");
   },
 };
 
 // ── Template 4: Plain personal message ──────────────────────────────────────
-// No branded shell, no logo, no gold rule, no footer boilerplate. Reads like a
-// real one-to-one email. Sends from a whitelisted address (server-enforced).
+// No branded shell, no logo. Reads like a real one-to-one email, with one small
+// opt-out line at the end (the law asks for it here too). Sends from a whitelisted address (server-enforced).
 
 export const PLAIN_FROM_WHITELIST = ["team@xyra.dev", "cole@xyra.dev", "shayan@xyra.dev"] as const;
 
@@ -684,6 +700,7 @@ const plainMessage: GrowthTemplate = {
 <body style="margin:0;padding:16px;font-family:${SANS};font-size:15px;line-height:1.6;color:#111;">
 <p style="margin:0 0 14px;">${esc(greeting)}</p>
 ${paraHtml}${ctaHtml}<p style="margin:14px 0 0;">${closingLine}${esc(name)}</p>${psHtml}
+<p style="margin:28px 0 0;font-size:12px;color:${FAINT};">${optOutHtml(v)}</p>
 </body></html>`;
   },
   buildText: (v) => {
@@ -699,7 +716,7 @@ ${paraHtml}${ctaHtml}<p style="margin:14px 0 0;">${closingLine}${esc(name)}</p>$
     const signoffLines = closing ? [``, closing, name] : [``, name];
     const postscript = (v.postscript ?? "").trim();
     const psLines = postscript ? [``, postscript] : [];
-    return [greeting, ``, ...bodyParas.flatMap(p => [p, ``]), ...ctaLines, ...signoffLines, ...psLines].join("\n");
+    return [greeting, ``, ...bodyParas.flatMap(p => [p, ``]), ...ctaLines, ...signoffLines, ...psLines, ``, `--`, ...optOutText(v)].join("\n");
   },
 };
 
@@ -712,6 +729,8 @@ export function getGrowthTemplate(id: string): GrowthTemplate | null {
 }
 
 export const PER_RECIPIENT_KEYS = ["first_name", "referral_link"] as const;
+/** Filled only by the send routes; anything a browser sends for these is dropped. */
+export const SERVER_KEYS: readonly string[] = ["unsubscribe_link", "postal_address"];
 
 export function defaultValues(tpl: GrowthTemplate): Record<string, string> {
   return Object.fromEntries(tpl.placeholders.map(p => [p.key, p.example]));

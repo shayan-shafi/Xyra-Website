@@ -57,6 +57,8 @@ export type AudienceInput = {
   waitlist: Person[];
   /** The rule: team, test, or hidden. Always left out. */
   excluded: (email: string, userId?: string | null) => boolean;
+  /** Unsubscribed, reported us as spam, or bounced. Always left out. */
+  optedOut: ReadonlySet<string>;
   /** Address check (src/lib/emailValidation.ts). */
   valid: (email: string) => boolean;
   /** Latest delivered email per lowercased address. */
@@ -68,7 +70,7 @@ export type AudienceInput = {
 
 export type AudienceResult = {
   members: Person[];
-  counts: { base: number; excluded: number; recent: number; invalid: number; members: number };
+  counts: { base: number; excluded: number; optedOut: number; recent: number; invalid: number; members: number };
 };
 
 export function buildAudience(input: AudienceInput): AudienceResult {
@@ -85,11 +87,15 @@ export function buildAudience(input: AudienceInput): AudienceResult {
   }
 
   const cutoff = input.skipDays && input.skipDays > 0 ? input.now - input.skipDays * DAY : null;
-  const counts = { base: base.length, excluded: 0, recent: 0, invalid: 0, members: 0 };
+  const counts = { base: base.length, excluded: 0, optedOut: 0, recent: 0, invalid: 0, members: 0 };
   const members: Person[] = [];
   for (const p of base) {
     if (input.excluded(p.email, p.userId ?? null)) {
       counts.excluded++;
+      continue;
+    }
+    if (input.optedOut.has(p.email)) {
+      counts.optedOut++;
       continue;
     }
     if (!input.valid(p.email)) {

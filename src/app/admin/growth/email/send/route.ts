@@ -3,12 +3,14 @@ import { tagEmailHtml, tagEmailText } from "@/lib/emailLinkTags";
 import { resend } from "@/lib/resend";
 import { supabaseAdmin } from "@/lib/supabaseAdmin";
 import { isAdminRequest } from "@/lib/adminApiAuth";
-import { getGrowthTemplate, buildRecipientValues, cleanCode, missingRequiredGlobals, PER_RECIPIENT_KEYS, NAME_PLACEHOLDER, resolveSenderFrom } from "@/lib/growthEmailTemplates";
+import { getGrowthTemplate, buildRecipientValues, cleanCode, missingRequiredGlobals, PER_RECIPIENT_KEYS, SERVER_KEYS, NAME_PLACEHOLDER, resolveSenderFrom } from "@/lib/growthEmailTemplates";
 import { issueDryRunToken, verifyDryRunToken } from "@/lib/growthDryRunToken";
 import { isValidEmail } from "@/lib/emailValidation";
 import { resolveRecipients, isLiveInviteCode, type KnownRecipient } from "@/lib/emailRecipients";
 import { isExcluded } from "@/lib/teamAccounts";
 import { loadHiddenPeople } from "@/lib/hiddenPeople";
+import { loadOptOuts } from "@/lib/emailOptOuts";
+import { unsubscribeHeaders, unsubscribeUrl } from "@/lib/emailSafety";
 
 // ── Guarded real send to SELECTED people (accounts or waitlist) ─────────────
 //
@@ -27,6 +29,10 @@ import { loadHiddenPeople } from "@/lib/hiddenPeople";
 //     so the same campaign can never email the same person twice.
 //  8. Team, test and hidden people (isExcluded, src/lib/teamAccounts.ts) are
 //     never emailed for real; they get test sends instead.
+// 10. Anyone in email_optouts (unsubscribed, spam report, bounced) is skipped,
+//     the list is re-read right before each email, and a list we can't read
+//     stops the send. Every email carries an unsubscribe link and the postal
+//     address (EMAIL_POSTAL_ADDRESS); without the address nothing is sent.
 //  9. Per-recipient personalization (first_name, referral_link) is derived from
 //     their account / waitlist data here — never trusted from the client.
 
@@ -108,7 +114,7 @@ export async function POST(request: Request) {
   const globalValues: Record<string, string> = {};
   if (body.values && typeof body.values === "object") {
     for (const [k, v] of Object.entries(body.values as Record<string, unknown>)) {
-      if (typeof v === "string" && !PER_RECIPIENT_KEYS.includes(k as (typeof PER_RECIPIENT_KEYS)[number])) {
+      if (typeof v === "string" && !PER_RECIPIENT_KEYS.includes(k as (typeof PER_RECIPIENT_KEYS)[number]) && !SERVER_KEYS.includes(k)) {
         globalValues[k] = v;
       }
     }
@@ -144,7 +150,11 @@ export async function POST(request: Request) {
 
   // Authoritative recipient data: only people with a xyra account or a
   // waitlist row can be emailed (see lib/emailRecipients.ts).
-  const [{ known: byEmail, error: lookupErr }, hidden] = await Promise.all([resolveRecipients(recipients), loadHiddenPeople()]);
+  const [{ known: byEmail, error: lookupErr }, hidden, optOuts] = await Promise.all([resolveRecipients(recipients), loadHiddenPeople(), loadOptOuts()]);
+  if (!optOuts) {
+    return NextResponse.json({ error: "Couldn't read who opted out, so nothing can be sent. Run supabase/migrations/2026-12-25-email-safety.sql if it hasn't been." }, { status: 503 });
+  }
+  const postalAddress = (process.env.EMAIL_POSTAL_ADDRESS ?? "").trim();
   if (lookupErr) {
     return NextResponse.json({ error: "Failed to look up recipients.", detail: lookupErr }, { status: 500 });
   }
@@ -162,6 +172,9 @@ export async function POST(request: Request) {
 
   const skippedExcluded = recipients.filter(e => isExcluded(e, hidden));
   const excludedSet = new Set(skippedExcluded);
+  const optedOut = new Set(optOuts.map(o => o.email));
+  const skippedOptedOut = recipients.filter(e => !excludedSet.has(e) && optedOut.has(e));
+  for (const e of skippedOptedOut) excludedSet.add(e);
   const skippedUnknown = recipients.filter(e => !excludedSet.has(e) && !byEmail.has(e));
   const skippedDuplicate = recipients.filter(e => !excludedSet.has(e) && byEmail.has(e) && alreadySent.has(e));
   const willSend = recipients.filter(e => !excludedSet.has(e) && byEmail.has(e) && !alreadySent.has(e));
@@ -207,6 +220,7 @@ export async function POST(request: Request) {
       campaignKey,
       subject,
       missingGlobals,
+      missingAddress: !postalAddress,
       inviteFallback,
       counts: {
         requested: allRecipients.length,
@@ -216,6 +230,7 @@ export async function POST(request: Request) {
         skippedUnknown: skippedUnknown.length,
         skippedInvalid: skippedInvalid.length,
         skippedExcluded: skippedExcluded.length,
+        skippedOptedOut: skippedOptedOut.length,
         placeholderName: placeholderNameRecipients.length,
       },
       willSend,
@@ -223,6 +238,7 @@ export async function POST(request: Request) {
       skippedUnknown,
       skippedInvalid,
       skippedExcluded,
+      skippedOptedOut,
       placeholderNameRecipients,
       dryRunToken: issueDryRunToken(fingerprintInput),
     });
@@ -235,6 +251,10 @@ export async function POST(request: Request) {
   const dryRunCheck = verifyDryRunToken(dryRunToken, fingerprintInput);
   if (!dryRunCheck.ok) {
     return NextResponse.json({ error: dryRunCheck.reason }, { status: 400 });
+  }
+
+  if (!postalAddress) {
+    return NextResponse.json({ error: "Set EMAIL_POSTAL_ADDRESS first: marketing email must show a postal address." }, { status: 400 });
   }
 
   const expected = tpl.confirmPhrase;
@@ -251,7 +271,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "RESEND_API_KEY is not configured." }, { status: 500 });
   }
   if (willSend.length === 0) {
-    return NextResponse.json({ error: "Nothing to send — all recipients are unknown, team/test/hidden, or already sent.", skippedDuplicate, skippedUnknown, skippedExcluded }, { status: 400 });
+    return NextResponse.json({ error: "Nothing to send — all recipients are unknown, team/test/hidden, opted out, or already sent.", skippedDuplicate, skippedUnknown, skippedExcluded, skippedOptedOut }, { status: 400 });
   }
 
   // Growth emails send from GROWTH_EMAIL_FROM (separate from the analytics/
@@ -280,33 +300,49 @@ export async function POST(request: Request) {
   const sent: string[] = [];
   const failed: { email: string; detail: Record<string, unknown> }[] = [];
 
+  let optedOutMeanwhile = 0;
+
   for (const email of willSend) {
+    // A long send takes minutes: someone may have unsubscribed since it began.
+    const { data: gone, error: goneErr } = await supabaseAdmin.from("email_optouts").select("email").eq("email", email).maybeSingle();
+    if (goneErr) {
+      failed.push({ email, detail: { message: `opt-out check failed: ${goneErr.message}` } });
+      continue;
+    }
+    if (gone) {
+      optedOutMeanwhile++;
+      continue;
+    }
     const who: KnownRecipient = byEmail.get(email)!;
 
     // Claim the recipient first (unique index on campaign_key+email). A
     // unique-violation here means a concurrent run already claimed it — skip.
-    const { error: claimErr } = await supabaseAdmin
+    const { data: claim, error: claimErr } = await supabaseAdmin
       .from("email_campaign_recipients")
-      .insert({ campaign_key: campaignKey, template_id: templateId, email, run_id: runId, status: "pending" });
+      .insert({ campaign_key: campaignKey, template_id: templateId, email, run_id: runId, status: "pending" })
+      .select("unsub_token")
+      .single();
     if (claimErr) {
       if (claimErr.code === "23505") continue; // already sent by a concurrent run
       failed.push({ email, detail: { message: claimErr.message } });
       continue;
     }
 
-    const values = buildRecipientValues(globalValues, { name: who.name, inviteCode: who.inviteCode }, base);
+    const unsubscribe = unsubscribeUrl(base, claim.unsub_token as string);
+    const values = { ...buildRecipientValues(globalValues, { name: who.name, inviteCode: who.inviteCode }, base), unsubscribe_link: unsubscribe, postal_address: postalAddress };
     // Every xyra link says it came from this email (src/lib/emailLinkTags.ts),
     // so clicks land as Email · <campaign> on Analytics instead of "direct".
     const tag = { campaign: campaignKey };
     const html = tagEmailHtml(tpl.buildHtml(values, sections), tag);
     const text = tagEmailText(tpl.buildText(values, sections), tag);
 
-    const { error: sendErr } = await resend.emails.send({
+    const { data: accepted, error: sendErr } = await resend.emails.send({
       from,
       to: email,
       subject,
       html,
       text,
+      headers: unsubscribeHeaders(unsubscribe),
     });
 
     if (sendErr) {
@@ -318,10 +354,16 @@ export async function POST(request: Request) {
 
     await supabaseAdmin
       .from("email_campaign_recipients")
-      .update({ status: "sent" })
+      .update({ status: "sent", resend_id: accepted?.id ?? null })
       .eq("campaign_key", campaignKey)
       .eq("email", email);
     sent.push(email);
+  }
+
+  // People who opted out mid-send were left out on purpose: don't let the log
+  // call them "didn't get it" and offer a retry.
+  if (optedOutMeanwhile > 0 && runId != null) {
+    await supabaseAdmin.from("email_campaign_runs").update({ recipient_count: willSend.length - optedOutMeanwhile }).eq("id", runId);
   }
 
   return NextResponse.json({
@@ -339,6 +381,7 @@ export async function POST(request: Request) {
       skippedUnknown: skippedUnknown.length,
       skippedInvalid: skippedInvalid.length,
       skippedExcluded: skippedExcluded.length,
+      skippedOptedOut: skippedOptedOut.length + optedOutMeanwhile,
       placeholderName: placeholderNameRecipients.length,
     },
     failed,
