@@ -119,6 +119,7 @@ export default function StartButton({
   className,
   children,
   google = false,
+  phoneOnly = false,
 }: {
   from: string;
   /** cta_location in the site's analytics; defaults to `from`. */
@@ -128,6 +129,8 @@ export default function StartButton({
   children?: ReactNode;
   /** The app's sign-up opens google by itself (?go=google). */
   google?: boolean;
+  /** Only phones see this one, so a tap before the page has loaded opens the quiz too. */
+  phoneOnly?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false); // the portal needs <body>, so only after hydration
@@ -137,7 +140,7 @@ export default function StartButton({
   return (
     <>
       <a
-        href={signUpUrl(from) + (google ? "&go=google" : "")}
+        href={phoneOnly && PHONE_SIGNUP_ON ? phoneStartUrl(from) : signUpUrl(from) + (google ? "&go=google" : "")}
         onClick={(e) => {
           const phone = isPhone();
           const sheet = phone && !phoneStartsHere();

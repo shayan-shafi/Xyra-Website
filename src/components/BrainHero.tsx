@@ -103,7 +103,7 @@ export default function BrainHero() {
             <StartButton from="hero_email" location="brain_hero" label="or use your email" className={`pointer-events-auto py-2 text-[15px] underline decoration-black/25 underline-offset-4 ${MUTED} transition-colors hover:text-[#141414]`} />
           </span>
           <span className="hidden phone:inline">
-            <StartButton from="hero" location="brain_hero" className={PILL}>{phoneStarts ? "start my brain" : "sign up free"}</StartButton>
+            <StartButton from="hero" location="brain_hero" phoneOnly className={PILL}>{phoneStarts ? "start my brain" : "sign up free"}</StartButton>
           </span>
         </div>
       </div>
